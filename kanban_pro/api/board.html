@@ -287,7 +287,11 @@
   .agentAnim svg { width: 44px; height: 44px; overflow: visible; }
   /* the icons ship #000 strokes on #fff "paper" — recolour to the agent's hue on our panel */
   .agentAnim svg .line { stroke: oklch(0.82 0.13 var(--chip-h, 260)); }
-  .agentAnim svg .fill { fill: oklch(0.82 0.13 var(--chip-h, 260)); }
+  /* `.fill` (icon set v1) and `.solid` (v2) are the same thing under different names — both are a
+     filled black shape, i.e. invisible on our dark panel until recoloured. Cover both, so swapping
+     icon generations cannot silently ship a black blob. */
+  .agentAnim svg .fill,
+  .agentAnim svg .solid { fill: oklch(0.82 0.13 var(--chip-h, 260)); }
   .agentAnim svg .paper { fill: oklch(0.26 0.02 var(--chip-h, 260));
                           stroke: oklch(0.7 0.11 var(--chip-h, 260)); }
   /* meta reads as labelled columns (LABEL above value), not a run of "key: value" pairs */

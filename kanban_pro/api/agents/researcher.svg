@@ -1,21 +1,51 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Research agent working">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="Research agent working">
 <style>
 
-  .line { fill: none; stroke: #000; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .fill { fill: #000; }
-  .paper { fill: #fff; stroke: #000; stroke-width: 2; stroke-linejoin: round; }
+  :root { color-scheme: light; }
+  .line {
+    fill: none;
+    stroke: #000;
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .thin { stroke-width: 2; }
+  .paper { fill: #fff; stroke: #000; stroke-width: 2.4; stroke-linejoin: round; }
+  .solid { fill: #000; }
   @media (prefers-reduced-motion: reduce) {
     * { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; }
   }
 
-  #scan { animation: scan 1.7s ease-in-out infinite; }
-  #head { transform-box: fill-box; transform-origin: center bottom; animation: nod 1.7s ease-in-out infinite; }
-  @keyframes scan { 0%,100% { transform: translateY(-7px); } 50% { transform: translateY(10px); } }
-  @keyframes nod { 0%,100% { transform: rotate(-3deg); } 50% { transform: rotate(4deg); } }
+  #person { transform-box: fill-box; transform-origin: 50% 95%; animation: sway 2.6s ease-in-out infinite; }
+  #head { transform-box: fill-box; transform-origin: 50% 90%; animation: readNod 2.6s ease-in-out infinite; }
+  #page { transform-box: fill-box; transform-origin: 100% 50%; animation: turnPage 2.6s ease-in-out infinite; }
+  #finger { transform-box: fill-box; transform-origin: 15% 15%; animation: trace 2.6s ease-in-out infinite; }
+  @keyframes sway { 0%,100% { transform: translateX(-1px); } 50% { transform: translateX(1px); } }
+  @keyframes readNod { 0%,100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+  @keyframes turnPage {
+    0%,55% { transform: rotateY(0deg); }
+    78% { transform: rotateY(-55deg); }
+    100% { transform: rotateY(0deg); }
+  }
+  @keyframes trace { 0%,100% { transform: translate(-2px,-1px); } 50% { transform: translate(11px,6px); } }
 </style>
-<g id="head"><circle class="line" cx="19" cy="15" r="6"/><path class="line" d="M9 35c1-9 5-14 10-14s9 5 10 14"/></g>
-<path class="paper" d="M29 19c7-3 13-3 18 0v30c-5-3-11-3-18 0z"/>
-<path class="paper" d="M47 19c5-3 10-3 14 0v30c-4-3-9-3-14 0z"/>
-<path class="line" d="M34 26h9M34 32h8M51 26h6M51 32h7"/>
-<path id="scan" class="line" d="M31 35h28"/>
+<g id="person">
+  <g id="head">
+    <circle class="line" cx="26" cy="18" r="8"/>
+    <path class="line thin" d="M22 20c3 1 5 1 7 0"/>
+  </g>
+  <path class="line" d="M22 28c-5 7-7 17-7 28"/>
+  <path class="line" d="M32 29c6 7 8 16 7 27"/>
+  <path class="line" d="M16 55c7 4 15 4 23 0"/>
+  <path class="line" d="M20 58c-4 8-8 15-12 20"/>
+  <path class="line" d="M34 58c3 7 7 13 12 19"/>
+  <path class="line" d="M8 78c-3 2-6 2-9 0M46 77c4 2 8 2 11 0"/>
+</g>
+<path class="paper" d="M46 30c10-4 19-4 27 0v38c-8-4-17-4-27 0z"/>
+<g id="page">
+  <path class="paper" d="M73 30c8-4 15-4 21 0v38c-6-4-13-4-21 0z"/>
+  <path class="line thin" d="M78 39h11M78 46h9M78 53h12"/>
+</g>
+<path class="line thin" d="M52 39h14M52 46h12M52 53h15"/>
+<path id="finger" class="line" d="M38 39c6 5 10 10 12 17"/>
 </svg>

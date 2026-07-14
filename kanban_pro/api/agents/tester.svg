@@ -1,25 +1,59 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Test agent working">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="Testing agent working">
 <style>
 
-  .line { fill: none; stroke: #000; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .fill { fill: #000; }
-  .paper { fill: #fff; stroke: #000; stroke-width: 2; stroke-linejoin: round; }
+  :root { color-scheme: light; }
+  .line {
+    fill: none;
+    stroke: #000;
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .thin { stroke-width: 2; }
+  .paper { fill: #fff; stroke: #000; stroke-width: 2.4; stroke-linejoin: round; }
+  .solid { fill: #000; }
   @media (prefers-reduced-motion: reduce) {
     * { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; }
   }
 
-  #bug { transform-box: fill-box; transform-origin: center; animation: bug 1.4s ease-in-out infinite; }
-  #check { animation: check 1.4s ease-in-out infinite; }
-  @keyframes bug { 0%,45% { transform: translateX(-4px); opacity:1; } 65%,100% { transform: translateX(4px) scale(.7); opacity:.15; } }
-  @keyframes check { 0%,48% { opacity:0; stroke-dashoffset:18; } 70%,100% { opacity:1; stroke-dashoffset:0; } }
+  #person { transform-box: fill-box; transform-origin: 50% 95%; animation: leanIn 2.1s ease-in-out infinite; }
+  #head { transform-box: fill-box; transform-origin: 50% 85%; animation: focus 2.1s ease-in-out infinite; }
+  #probe-arm { transform-box: fill-box; transform-origin: 15% 15%; animation: probe 2.1s ease-in-out infinite; }
+  #bug { transform-box: fill-box; transform-origin: center; animation: bugEscape 2.1s ease-in-out infinite; }
+  #check { stroke-dasharray: 20; animation: drawCheck 2.1s ease-in-out infinite; }
+  @keyframes leanIn { 0%,100% { transform: rotate(-1deg); } 50% { transform: rotate(2deg) translateX(1px); } }
+  @keyframes focus { 0%,100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
+  @keyframes probe { 0%,100% { transform: rotate(-8deg); } 50% { transform: rotate(11deg) translate(2px,-1px); } }
+  @keyframes bugEscape {
+    0%,45% { transform: translateX(-3px) rotate(-3deg); opacity:1; }
+    70%,100% { transform: translateX(8px) rotate(6deg) scale(.75); opacity:.15; }
+  }
+  @keyframes drawCheck {
+    0%,50% { stroke-dashoffset:20; opacity:0; }
+    70%,100% { stroke-dashoffset:0; opacity:1; }
+  }
 </style>
-<circle class="line" cx="16" cy="14" r="6"/>
-<path class="line" d="M6 35c1-9 5-14 10-14s9 5 10 14"/>
-<rect class="paper" x="29" y="11" width="27" height="38" rx="3"/>
-<path class="line" d="M36 18h13M36 24h10"/>
-<g id="bug">
-  <ellipse class="line" cx="41" cy="37" rx="5" ry="6"/>
-  <path class="line" d="M36 34h-3M36 40h-3M46 34h3M46 40h3M41 31v12"/>
+<g id="person">
+  <g id="head">
+    <circle class="line" cx="25" cy="18" r="8"/>
+    <path class="line thin" d="M22 19h6"/>
+  </g>
+  <path class="line" d="M21 28c-5 7-7 17-7 29"/>
+  <path class="line" d="M31 29c7 8 9 17 8 28"/>
+  <path class="line" d="M15 56c7 4 16 4 24 0"/>
+  <path class="line" d="M19 58c-4 8-7 15-11 20"/>
+  <path class="line" d="M34 58c3 7 7 13 12 19"/>
+  <path class="line" d="M8 78c-3 2-6 2-9 0M46 77c4 2 8 2 11 0"/>
 </g>
-<path id="check" class="line" d="m37 39 4 4 9-11" stroke-dasharray="18"/>
+<rect class="paper" x="48" y="18" width="38" height="48" rx="3"/>
+<path class="line thin" d="M56 27h19M56 34h14"/>
+<g id="probe-arm">
+  <path class="line" d="M35 36c8 5 13 11 15 19"/>
+  <path class="line" d="M50 55c4 1 8 1 11-1"/>
+</g>
+<g id="bug">
+  <ellipse class="line" cx="66" cy="50" rx="6" ry="7"/>
+  <path class="line thin" d="M60 46h-4M60 53h-4M72 46h4M72 53h4M66 43v14"/>
+</g>
+<path id="check" class="line" d="m59 52 5 5 12-15"/>
 </svg>

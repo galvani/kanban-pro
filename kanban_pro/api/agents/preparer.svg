@@ -1,27 +1,62 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Preparation agent working">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="Preparation agent working">
 <style>
 
-  .line { fill: none; stroke: #000; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .fill { fill: #000; }
-  .paper { fill: #fff; stroke: #000; stroke-width: 2; stroke-linejoin: round; }
+  :root { color-scheme: light; }
+  .line {
+    fill: none;
+    stroke: #000;
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .thin { stroke-width: 2; }
+  .paper { fill: #fff; stroke: #000; stroke-width: 2.4; stroke-linejoin: round; }
+  .solid { fill: #000; }
   @media (prefers-reduced-motion: reduce) {
     * { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; }
   }
 
-  #top-box { transform-box: fill-box; transform-origin: center; animation: place 1.6s ease-in-out infinite; }
-  #spark { animation: spark 1.6s ease-in-out infinite; }
-  @keyframes place {
-    0% { transform: translate(10px,-12px) rotate(8deg); }
-    45%,75% { transform: translate(0,0) rotate(0); }
-    100% { transform: translate(10px,-12px) rotate(8deg); }
+  #person { transform-box: fill-box; transform-origin: 50% 95%; animation: weightShift 2s ease-in-out infinite; }
+  #head { transform-box: fill-box; transform-origin: 50% 85%; animation: look 2s ease-in-out infinite; }
+  #carry-arm { transform-box: fill-box; transform-origin: 20% 10%; animation: carry 2s ease-in-out infinite; }
+  #box { transform-box: fill-box; transform-origin: center; animation: placeBox 2s ease-in-out infinite; }
+  #knee { transform-box: fill-box; transform-origin: 50% 0%; animation: bendKnee 2s ease-in-out infinite; }
+  @keyframes weightShift { 0%,100% { transform: translateX(-1px); } 50% { transform: translateX(2px); } }
+  @keyframes look { 0%,100% { transform: rotate(5deg); } 50% { transform: rotate(-6deg); } }
+  @keyframes carry {
+    0%,100% { transform: rotate(-5deg) translateY(0); }
+    50% { transform: rotate(10deg) translateY(2px); }
   }
-  @keyframes spark { 0%,48% { opacity:0; transform:scale(.6); } 60%,80% { opacity:1; transform:scale(1); } 100% { opacity:0; } }
+  @keyframes placeBox {
+    0%,18% { transform: translate(0,-16px) rotate(6deg); }
+    55%,78% { transform: translate(12px,8px) rotate(0deg); }
+    100% { transform: translate(0,-16px) rotate(6deg); }
+  }
+  @keyframes bendKnee { 0%,100% { transform: rotate(0deg); } 50% { transform: rotate(7deg); } }
 </style>
-<circle class="line" cx="15" cy="14" r="6"/>
-<path class="line" d="M5 36c1-10 5-15 10-15 6 0 10 5 11 15"/>
-<rect class="paper" x="29" y="37" width="13" height="13" rx="1"/>
-<rect class="paper" x="44" y="37" width="13" height="13" rx="1"/>
-<g id="top-box"><rect class="paper" x="36.5" y="22" width="13" height="13" rx="1"/><path class="line" d="M39 27h8"/></g>
-<path class="line" d="M21 28 34 24"/>
-<g id="spark"><path class="line" d="M53 17v5M50.5 19.5h5"/></g>
+<g id="person">
+  <g id="head">
+    <circle class="line" cx="28" cy="18" r="8"/>
+    <path class="line thin" d="M25 20c2 1 4 1 6 0"/>
+  </g>
+  <path class="line" d="M25 28c-6 7-8 17-7 29"/>
+  <path class="line" d="M35 29c7 8 9 17 8 28"/>
+  <path class="line" d="M19 56c7 4 16 4 24 0"/>
+  <path class="line" d="M24 58c-4 8-8 15-12 20"/>
+  <g id="knee">
+    <path class="line" d="M38 58c2 7 5 13 10 18"/>
+    <path class="line" d="M48 76c4 2 8 2 11 0"/>
+  </g>
+  <path class="line" d="M12 78c-4 2-8 2-11 0"/>
+</g>
+<g id="carry-arm">
+  <path class="line" d="M38 35c8 2 14 8 16 16"/>
+  <path class="line" d="M54 51c5 1 9 1 13-1"/>
+</g>
+<rect class="paper" x="55" y="58" width="18" height="18" rx="2"/>
+<rect class="paper" x="75" y="58" width="16" height="18" rx="2"/>
+<g id="box">
+  <rect class="paper" x="58" y="32" width="18" height="18" rx="2"/>
+  <path class="line thin" d="M62 39h10"/>
+</g>
 </svg>
