@@ -166,6 +166,24 @@
   .xbtn { margin-left: auto; width: 30px; height: 30px; border-radius: 8px; flex: none;
           border: 1px solid oklch(0.32 0.01 260); background: oklch(0.24 0.012 260);
           color: oklch(0.8 0.01 260); font-size: 14px; cursor: pointer; padding: 0; }
+  /* ACTIVE RUNS — one row, horizontally scrollable, never wrapping: the point is a single glance
+     that says who is working. A wrapped grid would push the rails below the fold as the fleet grows. */
+  .runsBar { border-bottom: 1px solid oklch(0.28 0.01 260); padding: 10px 14px 12px; flex: none; }
+  .runsHead { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .runStrip { display: flex; gap: 10px; overflow-x: auto; overflow-y: hidden; padding-bottom: 2px; }
+  .runTile { flex: none; display: flex; align-items: center; gap: 10px; cursor: pointer;
+             background: oklch(0.26 0.02 var(--chip-h, 260) / 0.5); padding: 8px 12px 8px 8px;
+             border: 1px solid oklch(0.45 0.08 var(--chip-h, 260) / 0.5); border-radius: 10px;
+             max-width: 320px; transition: background .15s; }
+  .runTile:hover { background: oklch(0.32 0.04 var(--chip-h, 260) / 0.7); }
+  .runTile .agentAnim { margin: 0; width: 38px; height: 38px; }
+  .runTile .agentAnim svg { width: 38px; height: 38px; }
+  .runTile .rtBody { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .runTile .rtWho { font-size: 12px; font-weight: 600; letter-spacing: .02em;
+                    color: oklch(0.85 0.12 var(--chip-h, 260)); }
+  .runTile .rtTitle { font-size: 12px; color: var(--dim); white-space: nowrap;
+                      overflow: hidden; text-overflow: ellipsis; }
+  .runsBar .emptyRuns { font-size: 12.5px; color: var(--dim); padding: 6px 2px; }
   .dashBody { display: flex; flex: 1; min-height: 0; }
   .dashCol { display: flex; flex-direction: column; min-width: 0;
              border-right: 1px solid oklch(0.28 0.01 260); }
@@ -640,6 +658,16 @@
     </div>
     <button type="button" class="xbtn" id="dashClose">✕</button>
   </div>
+  <!-- ACTIVE RUNS: every agent working RIGHT NOW, one row, each with its own animation. The
+       three rails below answer "what happened"; this answers "what is happening", at a glance,
+       without scrolling a rail. Empty is information too — it means the fleet is idle. -->
+  <div class="runsBar" id="dashRunsBar">
+    <div class="runsHead">
+      <span class="dashColTitle">ACTIVE RUNS</span>
+      <span class="liveTag" id="dashRunsCount"></span>
+    </div>
+    <div class="runStrip" id="dashRuns"></div>
+  </div>
   <div class="dashBody">
     <aside class="dashCol" id="dashAttnCol">
       <div class="dashColHead">
@@ -840,26 +868,36 @@ const animFor = actor => AGENT_ANIM[String(actor ?? "").split(":").pop()] || "or
    inline SVG can be restyled — strokes take the agent's own hue, the "paper" takes the panel
    colour. The animation lives in the file's own <style>, so it keeps running. */
 const animCache = new Map();
-async function showAgentAnim(actor) {
-  const host = $("dlgAgent");
-  if (!actor) { host.hidden = true; host.innerHTML = ""; return; }
+
+/** The agent's animated SVG, or null. Cached per icon; a fetch failure is null, never garbage. */
+async function agentAnimSVG(actor) {
   const name = animFor(actor);
-  host.style.setProperty("--chip-h", agentHue(actor));
-  host.title = `${String(actor).split(":").pop()} is working this card`;
-  host.hidden = false;
-  if (!animCache.has(name)) {
-    try {
-      const res = await fetch(`/agents/${name}.svg`);
-      const text = await res.text();
-      // check res.ok AND that it really is an SVG: an un-restarted server has no /agents route, so
-      // the fetch 404s and the body is `{"detail":"Not Found"}` — which, injected unchecked, rendered
-      // a JSON error into the card header. A missing icon must degrade to NOTHING, never to garbage.
-      if (!res.ok || !text.trimStart().startsWith("<svg")) throw new Error("no icon");
-      animCache.set(name, text);
-    } catch { host.hidden = true; host.innerHTML = ""; return; }
-  }
-  host.innerHTML = animCache.get(name);
+  if (animCache.has(name)) return animCache.get(name);
+  try {
+    const res = await fetch(`/agents/${name}.svg`);
+    const text = await res.text();
+    // check res.ok AND that it really is an SVG: an un-restarted server has no /agents route, so
+    // the fetch 404s and the body is `{"detail":"Not Found"}` — which, injected unchecked, rendered
+    // a JSON error into the card header. A missing icon must degrade to NOTHING, never to garbage.
+    if (!res.ok || !text.trimStart().startsWith("<svg")) throw new Error("no icon");
+    animCache.set(name, text);
+    return text;
+  } catch { return null; }
 }
+
+/** Paint an agent's animation into `host` (an element with .agentAnim), or hide it. */
+async function paintAgentAnim(host, actor, title) {
+  if (!host) return;
+  if (!actor) { host.hidden = true; host.innerHTML = ""; return; }
+  const svg = await agentAnimSVG(actor);
+  if (!svg) { host.hidden = true; host.innerHTML = ""; return; }
+  host.style.setProperty("--chip-h", agentHue(actor));
+  host.title = title || `${String(actor).split(":").pop()} is working this card`;
+  host.hidden = false;
+  host.innerHTML = svg;
+}
+
+const showAgentAnim = actor => paintAgentAnim($("dlgAgent"), actor);
 
 const agentChip = (actor, extra = "") => {
   const name = String(actor ?? "").split(":").pop();
@@ -2327,7 +2365,38 @@ async function renderRunningSession() {
   $("dashSessAge").innerHTML = `<span class="cdot pulse"></span>${running.length} running`;
 }
 
-function renderDash() { renderAttnRail(); renderFeed(); renderRunningSession(); }
+/* Every agent holding a live lease, in ONE row, each animated in its own hue. `_claim` is the
+   only honest source: an assignee says who SHOULD work the card, a claim says who IS. */
+async function renderActiveRuns() {
+  const running = dashCards.filter(c => (c.ext || {})._claim);
+  const host = $("dashRuns");
+  $("dashRunsCount").innerHTML = running.length
+    ? `<span class="cdot pulse"></span>${running.length} running`
+    : "";
+  if (!running.length) {
+    host.innerHTML = `<div class="emptyRuns">Nothing running — no worker holds a lease.</div>`;
+    return;
+  }
+  host.innerHTML = running.map(c => {
+    const owner = String(c.ext._claim.owner);
+    const who = owner.split(":").pop();
+    return `<div class="runTile" style="--chip-h:${agentHue(who)}"
+                 title="${esc(who)} — lease until ${new Date(c.ext._claim.expires_at).toLocaleTimeString()}"
+                 onclick="$('dashDlg').close();openCard('${esc(c.id)}')">
+      <span class="agentAnim" data-actor="${esc(owner)}" hidden></span>
+      <div class="rtBody">
+        <div class="rtWho">${esc(who)}</div>
+        <div class="rtTitle">${esc(c.title)}</div>
+      </div>
+    </div>`;
+  }).join("");
+  // the SVGs are fetched (and cached), so paint them after the row exists
+  for (const el of host.querySelectorAll(".agentAnim")) {
+    paintAgentAnim(el, el.dataset.actor, el.closest(".runTile").title);
+  }
+}
+
+function renderDash() { renderActiveRuns(); renderAttnRail(); renderFeed(); renderRunningSession(); }
 $("dashBtn").onclick = () => { renderDash(); $("dashDlg").showModal(); };
 $("dashClose").onclick = () => $("dashDlg").close();
 
