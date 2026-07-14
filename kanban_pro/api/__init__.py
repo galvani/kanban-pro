@@ -260,8 +260,12 @@ def create_app(
         path = (_AGENTS_DIR / f"{name}.svg").resolve()
         if not path.is_file() or path.parent != _AGENTS_DIR.resolve():
             raise NotFound(f"no animation for {name!r}")
+        # `max-age=3600` meant a swapped icon file kept serving the OLD art for an hour — the v2
+        # icon set landed on disk and the browser refused to show it. These are ~2.5 KB off
+        # localhost and the page caches them in memory for its lifetime anyway (animCache), so
+        # there is nothing to buy by caching them in the browser too. Revalidate every time.
         return Response(
-            path.read_text(), media_type="image/svg+xml", headers={"Cache-Control": "max-age=3600"}
+            path.read_text(), media_type="image/svg+xml", headers={"Cache-Control": "no-cache"}
         )
 
     # --- meta / boards ---

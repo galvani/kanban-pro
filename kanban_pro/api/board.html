@@ -941,7 +941,7 @@ async function loadBoards() {
   for (const b of boards) sel.add(new Option(b.name, b.id));
   if (boards.length && !boardId) boardId = boards[0].id;
   sel.value = boardId;
-  sel.onchange = () => { boardId = sel.value; refresh(); };
+  sel.onchange = () => { boardId = sel.value; writeRoute(); refresh(); };
 }
 
 function age(ts) {
@@ -1815,8 +1815,54 @@ function specialLine(trimmed) {
 }
 
 
-async function openCard(id) {
+/* --- the router ----------------------------------------------------------------------
+   State lives in the hash, so a refresh (or a pasted link) lands you exactly where you were:
+   `#board=default&card=<id>&tab=session&role=engineer`. Before this, F5 always dumped you back
+   on the board with every dialog shut — which is hostile when you are watching an agent work.
+
+   The hash is WRITTEN by the actions that change what you're looking at, and READ on load and on
+   hashchange (so Back works). `applyRoute` is deliberately idempotent: it is the single place that
+   turns a URL into UI, and re-entering the same route is a no-op rather than a re-open. */
+let routing = false;   // guard: writing the hash must not re-trigger applyRoute
+
+function writeRoute() {
+  if (routing) return;
+  const p = new URLSearchParams();
+  if (boardId) p.set("board", boardId);
+  if (openCardId) {
+    p.set("card", openCardId);
+    p.set("tab", activeTab);
+    if (activeTab === "session" && sessionRole) p.set("role", sessionRole);
+  } else if ($("dashDlg").open) {
+    p.set("view", "dash");
+  }
+  const next = "#" + p.toString();
+  if (next !== location.hash) history.replaceState(null, "", next);
+}
+
+async function applyRoute() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  const card = p.get("card");
+  routing = true;
+  try {
+    if (p.get("view") === "dash" && !card) { renderDash(); if (!$("dashDlg").open) $("dashDlg").showModal(); }
+    if (card && card !== openCardId) {
+      if ($("dashDlg").open) $("dashDlg").close();
+      await openCard(card, { tab: p.get("tab"), role: p.get("role") });
+    } else if (!card && openCardId) {
+      $("cardDlg").close();
+    }
+  } finally { routing = false; }
+}
+
+window.addEventListener("hashchange", () => { applyRoute(); });
+
+/** `opts.tab` / `opts.role` deep-link into a pane — the dashboard's ACTIVE RUNS uses it to drop
+    you straight into the running agent's session log instead of the report tab. */
+async function openCard(id, opts = {}) {
   openCardId = id;
+  if (opts.tab) activeTab = opts.tab;
+  if (opts.role) sessionRole = opts.role;
   const [d, trans, activity] = await Promise.all([
     api(`/api/cards/${id}`),
     // board_id is required for a card shared onto several boards: its legal moves depend on
@@ -2140,10 +2186,14 @@ async function openCard(id) {
     if (document.activeElement && document.activeElement !== dlg) document.activeElement.blur();
     dlg.focus();
   }
+  // AFTER renderTabs: it may have overridden the requested tab (a tab with no content falls back
+  // to the report), and the URL must say where you ACTUALLY are, not where you asked to be.
+  writeRoute();
 }
 $("dlgClose").onclick = () => $("cardDlg").close();
 $("cardDlg").addEventListener("close", () => {
   openCardId = null;
+  writeRoute();
   if (logTarget === $("dlgSessionLog")) { clearInterval(logTimer); logTimer = null; logCardId = null; logTarget = null; }
   clearTimeout(detailRefreshTimer);
   detailRefreshTimer = null;
@@ -2384,9 +2434,12 @@ async function renderActiveRuns() {
   host.innerHTML = running.map(c => {
     const owner = String(c.ext._claim.owner);
     const who = owner.split(":").pop();
+    // straight into the running agent's SESSION LOG — the tile exists to answer "what is it doing
+    // right now", and the report tab (the default) cannot answer that. `worker` is the claim
+    // holder's own transcript; a bound engineer session is a different role, reachable from the tab.
     return `<div class="runTile" style="--chip-h:${agentHue(who)}"
                  title="${esc(who)} — lease until ${new Date(c.ext._claim.expires_at).toLocaleTimeString()}"
-                 onclick="$('dashDlg').close();openCard('${esc(c.id)}')">
+                 onclick="$('dashDlg').close();openCard('${esc(c.id)}',{tab:'session',role:'worker'})">
       <span class="agentAnim" data-actor="${esc(owner)}" hidden></span>
       <div class="rtBody">
         <div class="rtWho">${esc(who)}</div>
@@ -2401,8 +2454,8 @@ async function renderActiveRuns() {
 }
 
 function renderDash() { renderActiveRuns(); renderAttnRail(); renderFeed(); renderRunningSession(); }
-$("dashBtn").onclick = () => { renderDash(); $("dashDlg").showModal(); };
-$("dashClose").onclick = () => $("dashDlg").close();
+$("dashBtn").onclick = () => { renderDash(); $("dashDlg").showModal(); writeRoute(); };
+$("dashClose").onclick = () => { $("dashDlg").close(); writeRoute(); };
 
 /* --- the detail tabs -----------------------------------------------------------------
    Each tab keeps its own hue (report=blue, spec=violet, session=green, comments=teal,
@@ -2457,6 +2510,7 @@ function renderTabs(cardId, has) {
     b.innerHTML = `<span class="cdot${live ? " pulse" : ""}"></span>${t.label}${count ? " · " + count : ""}`;
     b.onclick = () => {
       activeTab = t.id;
+      writeRoute();
       if (lastHas && lastHas[t.id] != null) seen.counts[t.id] = lastHas[t.id];
       unseen.delete(t.id);
       showTab(cardId);
@@ -2531,7 +2585,7 @@ async function tailSessionInto(cardId) {
       </span>
     </div>`;
   for (const b of meta.querySelectorAll("[data-srole]"))
-    b.onclick = () => { sessionRole = b.dataset.srole; logCardId = null; tailSessionInto(cardId); };
+    b.onclick = () => { sessionRole = b.dataset.srole; logCardId = null; writeRoute(); tailSessionInto(cardId); };
 
   await pollLog(true);
   if (running) logTimer = setInterval(() => pollLog(false), 2000);
@@ -2607,7 +2661,17 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) refr
 window.addEventListener("online", refresh);
 
 (async () => {
-  try { initFilters(); await loadMeta(); await loadBoards(); await refresh(); }
+  try {
+    initFilters();
+    // a board named in the URL must win over the first board in the list — otherwise a refresh on
+    // a second board silently snaps you back to the first one
+    const routed = new URLSearchParams(location.hash.slice(1)).get("board");
+    if (routed) boardId = routed;
+    await loadMeta();
+    await loadBoards();
+    await refresh();
+    await applyRoute();   // reopen the card / tab / session you were on before the refresh
+  }
   catch (e) { toast(e.message); }
 })();
 </script>
