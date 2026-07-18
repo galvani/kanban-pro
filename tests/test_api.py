@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import time
 
 import httpx
 
 from kanban_pro.adapters.memory import MemoryBackend
 from kanban_pro.api import create_app
 from kanban_pro.core import AugmentingBackend, ChangeLog, RecordingBackend
-from kanban_pro.domain import Board, Card, CardPatch, Column, Placement
+from kanban_pro.core.work_report import record_work_report
+from kanban_pro.domain import Board, Card, CardPatch, Column, Comment, Placement
 from kanban_pro.ports import KanbanBackend
 
 
@@ -322,6 +325,92 @@ async def _session_log(tmp_path) -> None:  # type: ignore[no-untyped-def]
         assert refused.status_code == 404
 
 
+def test_report_times_survive_a_card_busier_than_the_activity_window() -> None:
+    asyncio.run(_report_times_outlive_the_window())
+
+
+async def _report_times_outlive_the_window() -> None:
+    backend = _stack()
+    board, card = await _seed(backend)
+    await record_work_report(backend, card.id, "findings", {"id": "old-finding", "summary": "x"})
+    await record_work_report(backend, card.id, "about", {"text": "written whole"})  # singleton
+
+    # bury them under more events than /activity will ever hand back (it returns the newest 200).
+    # This is the actual bug this endpoint exists for: deriving stamps from that window left the
+    # OLDEST items — the ones whose age you want — silently undated on a busy card.
+    for i in range(250):
+        await backend.add_comment(Comment(card_id=card.id, author="agent:noise", body=f"n{i}"))
+
+    async with _client(backend) as client:
+        activity = (await client.get(f"/api/cards/{card.id}/activity")).json()
+        times = (await client.get(f"/api/cards/{card.id}/report-times")).json()
+
+    # the window really has pushed the write out of reach...
+    assert not [e for e in activity if e["entity"] == "work_report"]
+    # ...and the stamp is there anyway
+    assert times["findings:old-finding"]["actor"] == "human:test"
+    assert times["findings:old-finding"]["first"] == times["findings:old-finding"]["last"]
+    assert "about:" in times  # a singleton keys on the section alone — it has no item_id
+    assert "findings:" not in times  # ...and never collides with the list items
+
+
+def test_report_times_track_first_and_last_write() -> None:
+    asyncio.run(_report_times_first_and_last())
+
+
+async def _report_times_first_and_last() -> None:
+    backend = _stack()
+    board, card = await _seed(backend)
+    await record_work_report(backend, card.id, "plan", {"id": "s1", "text": "do it"})
+    await record_work_report(backend, card.id, "plan", {"id": "s1", "status": "done"})
+    async with _client(backend) as client:
+        times = (await client.get(f"/api/cards/{card.id}/report-times")).json()
+    row = times["plan:s1"]
+    assert row["first"] < row["last"]  # an edited item keeps when it was FIRST recorded
+
+
+def test_sessions_endpoint_reports_liveness(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    asyncio.run(_sessions_endpoint(tmp_path))
+
+
+async def _sessions_endpoint(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    # The picker's whole job: say which of a card's sessions is MOVING, without opening each.
+    backend = _stack()
+    board, card = await _seed(backend)
+    fresh = tmp_path / f"{card.id}.log"
+    fresh.write_text("worker is writing\n")
+    stale = tmp_path / f"{card.id}.attention.log"
+    stale.write_text("engineer finished an hour ago\n")
+    os.utime(stale, (time.time() - 3600, time.time() - 3600))
+    await backend.update_card(
+        card.id,
+        CardPatch(
+            ext={
+                "session": {"log": str(fresh), "kind": "log", "actor": "agent:reviewer"},
+                "kanban_pro.sessions": {"engineer": {"log": str(stale), "runtime": "hermes"}},
+            }
+        ),
+    )
+    async with _client(backend) as client:
+        got = (await client.get(f"/api/cards/{card.id}/sessions")).json()
+    by_role = {s["role"]: s for s in got}
+    assert [s["role"] for s in got] == ["worker", "engineer"]  # worker first
+    assert by_role["worker"]["live"] is True and by_role["worker"]["actor"] == "agent:reviewer"
+    # an hour-old log is NOT live — the point of the stamp is that it can say no
+    assert by_role["engineer"]["live"] is False
+    assert by_role["engineer"]["last_write"] < by_role["worker"]["last_write"]
+    assert all(s["exists"] for s in got)
+
+    # a session whose log is refused/vanished is still LISTED, never silently dropped
+    await backend.update_card(
+        card.id, CardPatch(ext={"session": {"log": "/etc/passwd", "kind": "log"}})
+    )
+    async with _client(backend) as client:
+        refused = (await client.get(f"/api/cards/{card.id}/sessions")).json()
+    worker = next(s for s in refused if s["role"] == "worker")
+    assert worker["exists"] is False and worker["live"] is False and worker["last_write"] is None
+
+
 def test_claim_exposed_in_api() -> None:
     asyncio.run(_claim_exposed())
 
@@ -373,3 +462,30 @@ async def _worker_log_readability(tmp_path) -> None:  # type: ignore[no-untyped-
     assert '"x"' in entries[0]["text"]  # \" unescaped
     assert entries[1]["kind"] == "tool_result"
     assert entries[2] == {"ts": None, "role": "log", "kind": "line", "text": "plain narration line"}
+
+
+def test_stamped_log_lines_yield_a_ts(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    asyncio.run(_stamped_log_lines(tmp_path))
+
+
+async def _stamped_log_lines(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    # The contract with kanban-dispatcher: it prefixes `[HH:MM:SS] ` onto MESSAGE lines only.
+    # The viewer lifts it into its own field so the clock leaves the agent's sentence.
+    backend = _stack()
+    board, card = await _seed(backend)
+    wlog = tmp_path / f"{card.id}.log"
+    wlog.write_text(
+        "[12:04:31] [assistant] Backend tests have a failure.\n"
+        '  [tool] bash({"command": "npm test"})\n'
+        "[not a stamp] [assistant] still just text\n"
+    )
+    await backend.update_card(
+        card.id, CardPatch(ext={"session": {"log": str(wlog), "kind": "log"}})
+    )
+    async with _client(backend) as client:
+        entries = (await client.get(f"/api/cards/{card.id}/session-log")).json()["entries"]
+    assert entries[0]["ts"] == "12:04:31"
+    assert entries[0]["text"] == "[assistant] Backend tests have a failure."  # stamp stripped
+    assert entries[1]["ts"] is None and entries[1]["text"].startswith("  [tool]")  # bare, as sent
+    # only a real clock is a stamp — anything else stays part of the line
+    assert entries[2]["ts"] is None and entries[2]["text"].startswith("[not a stamp]")

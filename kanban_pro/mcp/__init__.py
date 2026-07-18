@@ -409,11 +409,20 @@ async def record_check_result(
 ) -> Card:
     """Record what happened when you ran a declared check. `status` + `evidence`, against a `key`.
 
-    status: `passed` (ran, green) · `failed` (ran, red) · `skipped` (chose not to run it) ·
-    `blocked` (COULD not run it — dead env, no container). Only `passed` lets the card advance;
-    the other three leave it gated, which is the point. `blocked` is the honest exit when the
-    environment is dead — pair it with raise_attention and the engineer fixes the env. Do not
-    reach for `skipped` to get moving.
+    status: `passed` (ran, green) · `failed` (red) · `skipped` (chose not to run it) ·
+    `blocked` (the ENVIRONMENT is broken and only a human can fix it). Only `passed` lets the card
+    advance; the other three leave it gated, which is the point. Do not reach for `skipped` to get
+    moving.
+
+    FAILED vs BLOCKED is decided by WHERE THE CAUSE LIVES, not by whether the check completed.
+    Ask: *can another agent round fix this?*
+      - cause IN THE REPO (the diff, the app, its config) -> `failed`, even if the check never ran.
+        "The app crashed on startup so I could not exercise it" is FAILED: the crash is the red
+        result and the reason is in the diff. A builder fixes it next round.
+      - cause OUTSIDE THE REPO (dead disk, missing binary, no credentials, no network) -> `blocked`,
+        paired with raise_attention. No agent can fix it, so it fetches a HUMAN.
+    "I could not run it" alone is NOT `blocked`. `blocked` costs a person; `failed` costs a round —
+    a stopped container, a crashing app or a bad config are all `failed`, not `blocked`.
 
     `evidence` is mandatory: the command and the output you actually observed (for passed/failed),
     or why nobody could run it (for skipped/blocked). "Type-check passes" is not evidence that a

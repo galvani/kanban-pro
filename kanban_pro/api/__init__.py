@@ -14,9 +14,12 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import re
 import tempfile
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
@@ -56,6 +59,61 @@ _AGENTS_DIR = Path(__file__).parent / "agents"
 # browser doesn't have to know the transcript schema; a plain .log is served line-wise.
 
 _LOG_SUFFIXES = (".log", ".jsonl")
+
+#: A log appended to within this window is treated as LIVE. Liveness is the file's mtime and
+#: nothing else: a claim can be held by an agent that died, and a heartbeat proves the runtime is
+#: up, not that this session is producing anything. "Its log just moved" is the only claim the
+#: server can actually stand behind — and it fails the safe way (a thinking agent reads quiet,
+#: never a dead one reading live).
+_SESSION_LIVE_S = 90.0
+
+
+def _session_sources(ext: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Every session bound to a card, worker first, in the order the viewer should offer them.
+
+    ONE resolver for what sessions exist, because the picker and the tail must never disagree:
+    a chip you can click and then get a 404 — or a live session the picker doesn't list — is
+    worse than no picker at all.
+    """
+    out: list[dict[str, Any]] = []
+    raw_sess, raw_work = ext.get("session"), ext.get("work")
+    sess: dict[str, Any] = raw_sess if isinstance(raw_sess, dict) else {}
+    work: dict[str, Any] = raw_work if isinstance(raw_work, dict) else {}
+    # dispatcher-run cards predate ext.session and only have ext.work.log
+    if worker_log := (sess.get("log") or work.get("log")):
+        out.append(
+            {
+                "role": "worker",
+                "log": worker_log,
+                "kind": sess.get("kind"),
+                "actor": sess.get("actor"),
+                "runtime": sess.get("runtime"),
+            }
+        )
+    bound = ext.get("kanban_pro.sessions")
+    for role, b in (bound if isinstance(bound, dict) else {}).items():
+        if isinstance(b, dict) and b.get("log"):
+            out.append(
+                {
+                    "role": str(role),
+                    "log": b["log"],
+                    "kind": b.get("kind"),
+                    "actor": b.get("actor"),
+                    "runtime": b.get("runtime"),
+                    "at": b.get("at"),
+                }
+            )
+    return out
+
+
+def _session_path(raw: object) -> Path:
+    """Resolve+guard a card-supplied log path. The path is agent-writable ext, so it is never
+    trusted: only *.log / *.jsonl under $HOME or the tmp dir. See the module notes."""
+    path = Path(str(raw)).expanduser().resolve()
+    allowed = (Path.home().resolve(), Path(tempfile.gettempdir()).resolve())
+    if path.suffix not in _LOG_SUFFIXES or not any(path.is_relative_to(b) for b in allowed):
+        raise NotFound("linked log path refused")
+    return path
 
 
 def _brief(value: object, limit: int = 140) -> str:
@@ -132,12 +190,23 @@ def _summarize_transcript_obj(obj: object) -> list[dict[str, object]]:
     return out
 
 
+#: `[HH:MM:SS] ` leading a message line. The dispatcher stamps only MESSAGE lines, with the
+#: event's own time (see kanban-dispatcher's `EventStreamRuntime.stamp`) — tool/step lines are
+#: deliberately bare. Lifted out of the text so the viewer can column it instead of leaving a
+#: clock in the middle of the agent's sentence. A clock, not a date: it is what a human reads,
+#: and the card already says which day the session ran.
+_LOG_TS_RE = re.compile(r"^\[(\d{2}:\d{2}:\d{2})\]\s+")
+
+
 def _log_line_entry(ln: str) -> dict[str, object]:
     """A plain .log line (e.g. a dispatcher worker log): the content is often
     JSON-serialized agent I/O, so de-escape \\n/\\t/\\" to render real line breaks
     instead of a wall of literal escapes, and tag call/result lines so the viewer
     can colour them like transcript tool calls."""
     text = ln.replace("\\n", "\n").replace("\\t", "\t").replace('\\"', '"')
+    ts: str | None = None
+    if stamped := _LOG_TS_RE.match(text):
+        ts, text = stamped.group(1), text[stamped.end() :]
     head = ln.lstrip()
     if head.startswith("[called "):
         kind = "tool_use"
@@ -145,7 +214,7 @@ def _log_line_entry(ln: str) -> dict[str, object]:
         kind = "tool_result"
     else:
         kind = "line"
-    return {"ts": None, "role": "log", "kind": kind, "text": text}
+    return {"ts": ts, "role": "log", "kind": kind, "text": text}
 
 
 def _parse_session_lines(lines: list[str], kind: str) -> list[dict[str, object]]:
@@ -375,8 +444,20 @@ def create_app(
         try:
             for rel in await be.list_relations(card_id):
                 other_id = rel.to_card if rel.from_card == card_id else rel.from_card
+                # The related card's CONTRACT, carried on the edge. We already fetch the card for
+                # its title, so this costs nothing extra — and it is the whole point of the parent
+                # view: a ticket's subcards are where the work (and the gate) actually live, so
+                # "is my child verified?" should be answerable without opening it. An empty
+                # `other_checks` on a subcard is a real signal, not missing data: it means nobody
+                # declared what proving that card means (see JOURNAL 2026-07-17 / AIR-2693).
+                other_checks: list[dict[str, object]] = []
                 try:
-                    other_title = (await be.get_card(other_id)).title
+                    other = await be.get_card(other_id)
+                    other_title = other.title
+                    other_checks = [
+                        {"key": c.key, "status": c.status.value, "required": c.required}
+                        for c in other.checks
+                    ]
                 except KanbanError:
                     other_title = "(missing card)"
                 relations.append(
@@ -387,6 +468,7 @@ def create_app(
                         "to_card": rel.to_card,
                         "other_id": other_id,
                         "other_title": other_title,
+                        "other_checks": other_checks,
                     }
                 )
         except NotSupported:
@@ -430,34 +512,68 @@ def create_app(
         be = await _backend()
         card = await be.get_card(card_id)
         ext = card.ext if isinstance(card.ext, dict) else {}
-        raw: object = None
-        kind: object = None
         # a card can have SEVERAL sessions at once (the worker that built it, the engineer that
-        # was called in when it blocked) — `role` says which one you want to watch
-        bound = ext.get("kanban_pro.sessions")
-        if role and isinstance(bound, dict) and isinstance(bound.get(role), dict):
-            raw = bound[role].get("log")
-            kind = "log"
-        sess = ext.get("session")
-        if not isinstance(sess, dict):
-            sess = {}
-        if not raw:
-            raw = sess.get("log")
-            kind = sess.get("kind")
-        if not raw:  # fallback: dispatcher-run cards predate ext.session
-            raw = (ext.get("work") or {}).get("log")
-            kind = kind or "log"
-        if not raw:
+        # was called in when it blocked) — `role` says which one you want to watch. An unknown
+        # role falls back to the worker rather than 404ing.
+        sources = _session_sources(ext)
+        src = next((s for s in sources if s["role"] == role), None) or next(iter(sources), None)
+        if src is None:
             raise NotFound(f"card {card_id!r} has no linked session log")
-        path = Path(str(raw)).expanduser().resolve()
-        allowed = (Path.home().resolve(), Path(tempfile.gettempdir()).resolve())
-        if path.suffix not in _LOG_SUFFIXES or not any(path.is_relative_to(b) for b in allowed):
-            raise NotFound("linked log path refused")
+        path = _session_path(src["log"])
         if not path.exists():
             raise NotFound(f"log file missing: {path}")
+        kind = src.get("kind")
         if kind not in ("transcript", "log"):
             kind = "transcript" if path.suffix == ".jsonl" else "log"
         return _read_session_log(path, str(kind), after, tail)
+
+    @app.get("/api/cards/{card_id}/report-times")
+    async def card_report_times(card_id: str) -> dict[str, dict[str, Any]]:
+        """When each work_report item was written — see ChangeLog.report_times.
+
+        Its own route rather than a slice of /activity: /activity is windowed (newest 200), and a
+        stamp derived from a window blanks the oldest items. Returns a map, not events.
+        """
+        be = await _backend()
+        await be.get_card(card_id)  # 404 for unknown cards
+        log = _changelog()
+        if log is None:
+            raise NotSupported("change-log is not wired for this backend")
+        return await log.report_times(card_id)
+
+    @app.get("/api/cards/{card_id}/sessions")
+    async def card_sessions(card_id: str) -> list[dict[str, object]]:
+        """Every session on this card, each with its own liveness.
+
+        The picker used to be able to say "live" about the worker only, and only from the claim —
+        so watching a card with two agents on it meant opening each log and waiting to see whether
+        anything moved. Liveness is per session and comes from the log's mtime (see
+        `_SESSION_LIVE_S`); `last_write` is always reported, so a picker can rank quiet sessions by
+        recency instead of pretending they're all equally stale.
+        """
+        be = await _backend()
+        card = await be.get_card(card_id)
+        ext = card.ext if isinstance(card.ext, dict) else {}
+        now = datetime.now(UTC)
+        out: list[dict[str, object]] = []
+        for src in _session_sources(ext):
+            try:
+                stat = _session_path(src["log"]).stat()
+            except (NotFound, OSError):
+                # a refused or vanished path is a session you cannot watch: say so, don't hide it
+                out.append({**src, "exists": False, "live": False, "last_write": None, "size": 0})
+                continue
+            last = datetime.fromtimestamp(stat.st_mtime, UTC)
+            out.append(
+                {
+                    **src,
+                    "exists": True,
+                    "live": (now - last).total_seconds() < _SESSION_LIVE_S,
+                    "last_write": last.isoformat(),
+                    "size": stat.st_size,
+                }
+            )
+        return out
 
     @app.get("/api/cards/{card_id}/activity")
     async def card_activity(card_id: str) -> list[core.ChangeEvent]:

@@ -79,13 +79,29 @@ class CheckStatus(StrEnum):
     `skipped` ("I chose not to") is a decision someone must defend. A boolean collapses both into
     "not ticked", indistinguishable from "verified broken" — which is the bug this entity exists
     to prevent. See JOURNAL 2026-07-14.
+
+    FAILED vs BLOCKED is decided by WHERE THE CAUSE LIVES — never by whether the check completed.
+    Ask one question: *can another agent round fix this?*
+
+      - Cause is IN THE REPO (the diff, the app, its config) -> FAILED. A builder fixes it next
+        round. This holds even when the check never got to run: "the app crashed on startup, so I
+        could not exercise the hooks" is FAILED — the crash IS the red result, and the reason it
+        crashed is in the diff.
+      - Cause is OUTSIDE THE REPO (dead disk, missing binary, no credentials, no network) ->
+        BLOCKED. No agent can fix it, so it routes to a HUMAN.
+
+    "I could not run it" alone does NOT mean BLOCKED, and reading it that way is the live failure
+    mode: on 2026-07-16 a reviewer found a CMS that died on line 2 of its own entry point (a v4 API
+    call the migration missed) and recorded BLOCKED — summoning a human for a bug the builder owned.
+    BLOCKED costs a person; FAILED costs a round. Reach for BLOCKED only when a person is genuinely
+    the only one who can act.
     """
 
     PENDING = "pending"  # declared, not yet attempted — the default
     PASSED = "passed"  # ran, green, evidence recorded
-    FAILED = "failed"  # ran, red
+    FAILED = "failed"  # red — INCLUDING "could not run because the code under review is broken"
     SKIPPED = "skipped"  # deliberately not run
-    BLOCKED = "blocked"  # could not be run (no env, dead container) — an ASK, not a pass
+    BLOCKED = "blocked"  # the ENVIRONMENT is broken and only a human can fix it — an ASK, not a pass
 
 
 class Check(BaseModel):

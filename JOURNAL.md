@@ -1,5 +1,118 @@
 # kanban-pro — Journal
 
+## 2026-07-16 — Every report item is stamped — and the stamp stopped disappearing with age
+
+The findings stamp now covers the whole work report: plan, checks, needs, questions, analysis_log
+and any unknown list section carry it on their head row, and the singleton sections (about, verdict,
+handoff) carry it on their section header — they are written whole and have no item to hang it on,
+so `reportItemTimes` keys them `"section:"` while list items key `"section:item_id"`. They cannot
+collide: the store refuses a list item without an id.
+
+**The bug this exposed.** The findings stamp shipped deriving its map client-side from
+`/api/cards/{id}/activity` — which returns `for_card(card_id, limit=200)`, the NEWEST 200 events.
+On the card I tested (590 events) 27 of 32 items were stamped and 5 were blank, and the blanks were
+the OLDEST items — precisely the ones whose age you want. I had explained those blanks to Jan as
+"written by something that bypassed `record_work_report`". That was wrong: every one of their events
+(seq 7210–7228) was sitting in the DB, outside the window. A stamp that quietly vanishes as a card
+gets busier is worse than no stamp, and it fails in the direction that invents a story about the
+agent.
+
+**Fixed at the source:** `ChangeLog.report_times(card_id)` scans every work_report event for the
+card — no window — and returns a compact `{"section:item_id": {first, last, actor}}` map, served by
+`GET /api/cards/{id}/report-times`. The browser no longer reconstructs the audit trail from a
+truncated feed, and ships a map instead of 590 events. Regression test builds a card with 250
+comments burying the write, asserts `/activity` really has lost it, and asserts the stamp is there
+anyway — it must not be "fixed" by raising the window.
+
+## 2026-07-16 — One status vocabulary, one pill, everywhere
+
+The analysis log rendered its status as a flat grey `.chip` tucked in AFTER the item id, while a
+finding one panel up rendered the same word as a coloured leading pill — so `complete` and
+`blocked` looked identical within the section, and nothing alike between sections. `FINDING_STATUS`
+is now `REPORT_STATUS`: one map, hue carrying the meaning (green over · amber in flight · red wrong
+· blue noted · grey nothing), applied through a single `statusPill()` used by both `renderFindings`
+and the generic `renderReportList` — which covers analysis_log, needs, questions and any unknown
+section. Pills lead the head row, then the id, then the text, matching a finding exactly.
+
+Keys are normalised (`normStatus`): agents write both `in-progress` and `in_progress`, and they are
+one status. Unknown words still get a pill — flat grey with their own text via `pill()`'s fallback —
+because the failure mode to avoid is a different *widget*, not an unstyled word. Verified against
+every distinct analysis_log status on the real board.
+
+Also collapsed two names for one thing while here: `.rid`/`.rpId` (the item id) became `.rpId`, and
+the head row `.rpFindHead` became `.rpItemHead`, now shared by findings, checks and the list.
+`.rpItemHead` and not `.rpHead` because **`.rpHead` was already taken** — by a `<summary>` that
+references it with no rule behind it anywhere in the file (dead class, predates this change): reusing
+the name would have silently restyled that pane as a side effect of a rename.
+
+## 2026-07-16 — A clock column for the log, stamped at the source
+
+The session log showed what an agent said but never when. The time was in none of the files the
+viewer reads — not the `.log` (the dispatcher rendered `[assistant] …` with no time), and not the
+`.jsonl` (dispatcher exports are `{"message": {…}}` only; `_summarize_transcript_obj`'s
+`obj["timestamp"]` only ever worked for genuine Claude Code transcripts). So it could not be fixed
+here: kanban-dispatcher now stamps `[HH:MM:SS] ` onto MESSAGE lines at render time, from the
+event's own clock where the runtime provides one (see its journal for why per-runtime).
+
+This side parses the prefix off in `_log_line_entry` (`_LOG_TS_RE`) into the entry's `ts`, and the
+viewer renders it as a fixed 56px column. Deliberately NOT left inline: a clock in the middle of
+the agent's prose is worse than no clock. Every line reserves the column whether stamped or not,
+so the prose keeps one left edge instead of stair-stepping around the stamps. Rejected: deriving
+times from the `.events` sidecar (it has them, but joining events back to rendered log lines means
+re-deriving the dispatcher's renderer and silently mis-stamping when the match drifts).
+
+Only sessions run after this change have stamps — the time was never recorded for the older ones.
+
+## 2026-07-16 — Which session is live is now a property of each session, not of the claim
+
+Watching a card with two agents on it (the worker, plus the engineer called in on an attention
+flag) meant opening each log and waiting to see whether anything appeared: the picker could only
+say "live" about the *worker*, and only from `d.claim` — a role-bound session was hardcoded to
+`live = false`. New `GET /api/cards/{id}/sessions` reports every session with its own liveness,
+derived from the log file's **mtime** (`_SESSION_LIVE_S = 90`). Deliberately not from the claim or a
+heartbeat: a claim can be held by an agent that died, and a heartbeat proves the runtime is up, not
+that this session is producing anything. "Its log just moved" is the only claim the server can
+stand behind, and it fails the safe way — a thinking agent reads quiet, never a dead one reading
+live. The chip pulses when live and shows the last-write age otherwise, the tab opens on whichever
+session is moving, and a 10s re-stat lights a worker that wakes up while you watch another log.
+
+Session resolution (`ext.session` → `ext.work` → `ext["kanban_pro.sessions"][role]`) and the path
+guard moved into `_session_sources`/`_session_path`, shared by the picker and the tail: a chip you
+can click and then get a 404 from — or a live session the picker omits — is worse than no picker.
+A refused or vanished log is listed with `exists: false`, never silently dropped.
+
+**A pane that cannot ask must not answer.** The first cut shipped `.catch(() => [])` on the new
+fetch, which collapsed *couldn't ask* into *there are none* — so against a server started before the
+route existed (the page is re-read from disk every request, but routes are frozen at process start)
+the tab announced "No session has run for this card yet" over a card with a LIVE worker and two
+linked logs. Exactly the trap already commented at the `/agents` icons, one pane over. `null` is now
+kept distinct from `[]`: a failed fetch drops the picker, says the server may predate it, and still
+tails the log through the old route — degrading to the previous behaviour instead of inventing a
+board state. Restart `kanban-pro-ui` after adding a route; the page reloading is not the server
+reloading.
+
+## 2026-07-16 — Findings are stamped from the change-log, not from what the agent says about itself
+
+Findings now carry a "· 2h ago" stamp (tooltip: last write, by whom, and first-recorded when they
+differ). The obvious implementation — an `at` field in the `findings[]` schema — was rejected: the
+work report is CURRENT TRUTH and the changelog is the audit trail, so a self-reported timestamp
+would put an agent's unverifiable claim about its own history into the layer that explicitly isn't
+a log. The `work_report.updated` events already record `{section, item_id}` with a server `ts` and
+`actor`, so the UI derives the stamp from `/api/cards/{id}/activity` (already fetched by
+`openCard`). Costs no schema change, needs no agent cooperation, cannot be lied about, and is
+retroactively true for every finding already on the board. A finding with no event shows no stamp —
+absent, never guessed. (Superseded next day: this first cut derived the map client-side from the
+WINDOWED `/activity` feed, which silently blanked the oldest items — see the entry above.)
+
+## 2026-07-16 — The status verb stops shoving the dialog header around
+
+The rotating agent verb ("nitpicking…" → "reading between the lines…") was laid out inline in the
+card-dialog header row, so every 3.2s swap re-measured the row and jumped the agent icon and the ✕
+close button sideways. Width now belongs to the *role*, not to whichever word is showing: an
+invisible sizer span holds the slot open at the pool's longest phrase (+1.1em for the ellipsis the
+live word carries) and the visible word is absolutely positioned over it. Swaps also cross-fade
+rather than hard-cutting — at that cadence a hard cut reads as a glitch, not as life.
+
 ## 2026-07-14 — A gate any stale process can disarm is not a gate
 
 **What broke.** Hours after `checks` shipped, AIR-2915's verification contract *vanished off the

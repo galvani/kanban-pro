@@ -164,6 +164,48 @@ class ChangeLog:
         ]
         return list(reversed(events))
 
+    async def report_times(self, card_id: str) -> dict[str, dict[str, Any]]:
+        """When each work_report item was first and last written, and by whom.
+
+        Keyed ``"section:item_id"`` — or ``"section:"`` for a singleton section (about/verdict/
+        handoff are written whole and carry no item_id).
+
+        Deliberately NOT built from `for_card`: that returns the newest N events, so on a busy
+        card the OLDEST items — exactly the ones whose age you want to know — silently come back
+        undated, and a stamp that disappears with age is worse than no stamp. This reads every
+        work_report event for the card and returns a compact map, so no caller has to reconstruct
+        the audit trail from a truncated feed (the UI did, and got it wrong).
+        """
+        times: dict[str, dict[str, Any]] = {}
+
+        def record(ts: datetime, actor: str, data: dict[str, Any]) -> None:
+            section = data.get("section")
+            if not section:
+                return
+            key = f"{section}:{data.get('item_id') or ''}"
+            stamp = ts.isoformat()
+            if key in times:
+                times[key]["last"] = stamp
+                times[key]["actor"] = actor
+            else:
+                times[key] = {"first": stamp, "last": stamp, "actor": actor}
+
+        if self._path is None:
+            for e in self._mem:
+                if e.entity == "work_report" and e.data.get("card_id") == card_id:
+                    record(e.ts, e.actor, e.data)
+            return times
+        async with aiosqlite.connect(self._path) as db:
+            await db.executescript(_SCHEMA)
+            async with db.execute(
+                "SELECT ts, actor, data FROM changes WHERE entity = 'work_report'"
+                " AND (entity_id = ? OR json_extract(data, '$.card_id') = ?) ORDER BY seq",
+                (card_id, card_id),
+            ) as rows:
+                for ts, actor, data in await rows.fetchall():
+                    record(datetime.fromisoformat(ts), actor, json.loads(data) if data else {})
+        return times
+
     async def head(self) -> int:
         """The newest seq (0 when empty) — snapshot consumers resume SSE from here."""
         if self._path is None:

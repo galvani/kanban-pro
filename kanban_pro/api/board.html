@@ -93,6 +93,11 @@
   .col.collapsed h2 .laneCount { margin-left: 0; }
   .col.collapsed .cards { display: none; }
   .col.dragover { outline: 2px dashed var(--accent); outline-offset: -4px; }
+  /* ghost lane: a hidden (empty/done-filtered) lane surfaced only DURING a drag, so a legal
+     transition target you can't currently see is still a drop zone. Removed on dragend. */
+  .col.ghost { border-style: dashed; opacity: .8; }
+  .col.ghost .ghostHint { color: var(--dim); font-size: 12px; text-align: center; padding: 14px 8px;
+                          border: 1px dashed var(--border); border-radius: 8px; margin: 4px 0; }
   .cards { padding: 8px 9px 40px; overflow-y: auto; overflow-x: hidden;
            display: flex; flex-direction: column; gap: 8px; flex: 1; }
   /* --acc-h: the card's accent hue = its primary agent's hue (attention → amber) */
@@ -156,6 +161,16 @@
   .attnCount { min-width: 20px; text-align: center; padding: 1px 7px; border-radius: 20px;
                font-size: 11px; font-weight: 800; background: oklch(0.68 0.16 15 / 0.22);
                color: oklch(0.82 0.14 15); border: 1px solid oklch(0.6 0.14 15 / 0.4); }
+  /* the LIVE running count, promoted out of the dashboard onto the always-visible header button —
+     so "is anything working right now?" is answered at a glance, without opening anything. Green +
+     a breathing dot so it reads as activity, not an alert (that's what the red attn count is for). */
+  .runCount { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px 1px 6px;
+              border-radius: 20px; font-size: 11px; font-weight: 800;
+              background: oklch(0.7 0.14 150 / 0.2); color: oklch(0.85 0.14 150);
+              border: 1px solid oklch(0.6 0.13 150 / 0.45); }
+  .runCount[hidden] { display: none; }
+  .runCount::before { content: ""; width: 7px; height: 7px; border-radius: 50%;
+                      background: oklch(0.8 0.16 150); animation: kpPulse 1.4s ease-in-out infinite; }
   #dashDlg { width: min(1680px, 97vw); height: 92vh; padding: 0;
              flex-direction: column; overflow: hidden; }   /* display: only when [open] — see #cardDlg */
   #dashDlg[open] { display: flex; }
@@ -181,6 +196,11 @@
   .runTile .rtBody { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .runTile .rtWho { font-size: 12px; font-weight: 600; letter-spacing: .02em;
                     color: oklch(0.85 0.12 var(--chip-h, 260)); }
+  /* the same rotating verb, tucked after the agent name so a glance at ACTIVE RUNS reads
+     "reviewer · reviewing…" — who, and what they're up to */
+  .runTile .rtVerb { font-weight: 500; color: oklch(0.68 0.09 var(--chip-h, 260)); }
+  .runTile .rtVerb::after { content: "..."; display: inline-block; width: 1.1em; overflow: hidden;
+                            animation: kpDots 1.6s steps(4, jump-none) infinite; }
   .runTile .rtTitle { font-size: 12px; color: var(--dim); white-space: nowrap;
                       overflow: hidden; text-overflow: ellipsis; }
   .runsBar .emptyRuns { font-size: 12.5px; color: var(--dim); padding: 6px 2px; }
@@ -284,6 +304,25 @@
      agent was working when none was. An animation that lies is worse than no animation. */
   .agentAnim[hidden] { display: none; }
   .agentAnim + .xbtn { margin-left: 12px; }
+  /* the playful status verb beside the animation — what the agent is *doing*, in words. It rotates
+     through a per-role phrase pool (some honest, some whimsy: "reviewing…", "juggling…"), so a
+     long-running agent reads as alive, not frozen. Cosmetic only: never crowds the icon, never wraps. */
+  .agentVerb { position: relative; display: inline-block; flex: none; margin-left: 9px; white-space: nowrap;
+               font-size: 12.5px; font-weight: 600; letter-spacing: .01em;
+               color: oklch(0.8 0.12 var(--chip-h, 260)); }
+  .agentVerb[hidden] { display: none; }
+  .agentVerb + .xbtn { margin-left: 12px; }
+  /* The phrases rotate and they are not the same length ("prepping" vs "reading between the lines"),
+     so laying the visible word out inline made the icon and the ✕ jump every 3.2s. Instead the slot
+     is sized ONCE by an invisible copy of the pool's longest phrase and the live word floats over it:
+     width is now a property of the role, not of whichever word happens to be showing. */
+  .verbSizer { visibility: hidden; padding-right: 1.1em; }   /* 1.1em = the ellipsis the live word carries */
+  .verbText { position: absolute; left: 0; top: 0; transition: opacity .3s ease; }
+  .agentVerb.swap .verbText { opacity: 0; }
+  /* a breathing ellipsis: three dots revealed one at a time, then reset — the "…and still going" tell */
+  .verbText::after { content: "..."; display: inline-block; width: 1.1em; overflow: hidden;
+                     vertical-align: bottom; animation: kpDots 1.6s steps(4, jump-none) infinite; }
+  @keyframes kpDots { from { width: 0; } to { width: 1.1em; } }
   .agentAnim svg { width: 44px; height: 44px; overflow: visible; }
   /* the icons ship #000 strokes on #fff "paper" — recolour to the agent's hue on our panel */
   .agentAnim svg .line { stroke: oklch(0.82 0.13 var(--chip-h, 260)); }
@@ -461,9 +500,28 @@
   .emptyPane .sub { font-size: 12.5px; line-height: 1.45; max-width: 340px; }
   .relRow { font-size: 13px; padding: 3px 0; }
   .relRow a { color: var(--accent); cursor: pointer; text-decoration: none; }
+  /* A subcard's contract, inline on the parent's row. Deliberately quieter than .rpPill (flat,
+     lowercase, no bold): this is a WINDOW onto another card's gate, not this card's own verdict,
+     and it must never out-shout the real Verification section below it. Same OUTCOME hue though —
+     one visual language for "passed", wherever it is read. */
+  .relRow.sub { padding: 5px 0; }
+  .relChks { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 8px;
+             vertical-align: middle; }
+  .relChk { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 5px;
+            font-family: var(--mono); font-size: 10px; letter-spacing: .02em; white-space: nowrap;
+            background: oklch(0.32 0.05 var(--p-h, 260) / 0.5);
+            color: oklch(0.82 0.08 var(--p-h, 260));
+            border: 1px solid oklch(0.5 0.06 var(--p-h, 260) / 0.4); }
+  .relChk.tally { font-weight: 700; }
+  /* An unspecified subcard is not a neutral absence — it is the hole AIR-2693 shipped through. */
+  .relChk.none { background: oklch(0.32 0.09 25 / 0.45); color: oklch(0.84 0.1 25);
+                 border: 1px solid var(--danger); font-weight: 700; }
   .reportSec { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
                margin: 0 0 10px; background: oklch(0.205 0.012 260); break-inside: avoid; }
-  .reportSec h4 { margin: -8px -10px 8px; padding: 6px 10px; border-radius: 8px 8px 0 0;
+  /* flex so a singleton section's time stamp can sit at the far right of its header (.rpWhen
+     pins itself with margin-left:auto); caret + title read identically to before. */
+  .reportSec h4 { display: flex; align-items: center; margin: -8px -10px 8px; padding: 6px 10px;
+                 border-radius: 8px 8px 0 0;
                  font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px;
                  cursor: pointer; user-select: none; }
   /* collapsed: the header alone remains, so the section is still there to click back open */
@@ -500,11 +558,17 @@
                border-radius: 9px; background: oklch(0.225 0.012 260);
                padding: 9px 11px; margin-top: 8px; }
   .rpFinding:first-child { margin-top: 0; }
-  .rpFindHead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  /* the head row of any report item: pills lead, then the id. Shared by findings, checks and
+     the generic list so a status looks the same wherever you meet it. */
+  .rpItemHead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .rpTag { font-size: 10px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase;
            padding: 2px 8px; border-radius: 5px; background: oklch(0.3 0.008 260);
            color: oklch(0.72 0.01 260); }
   .rpId { font-family: var(--mono); font-size: 10.5px; color: oklch(0.55 0.01 260); }
+  /* when this finding was last written. Derived from the change-log, so it is absent — not zero,
+     not "now" — for a finding that reached the card without a work_report.updated event. */
+  .rpWhen { margin-left: auto; font-size: 10.5px; color: oklch(0.5 0.01 260); white-space: nowrap;
+            cursor: default; }
   .rpLoc { margin-left: auto; font-family: var(--mono); font-size: 11px;
            color: oklch(0.68 0.05 250); word-break: break-all; }
   .rpFindTitle { font-size: 13.5px; font-weight: 600; line-height: 1.4; margin-top: 8px;
@@ -530,7 +594,6 @@
   .rpCheckBody .rpBody { margin-top: 3px; }
   .reportItem { border-top: 1px solid #252a33; padding: 7px 0; }
   .reportItem:first-of-type { border-top: 0; }
-  .reportItem .rid { color: var(--dim); font-size: 11px; font-family: ui-monospace, monospace; }
   .reportItem.open { border-left: 3px solid #8a6d1f; padding-left: 8px; }
   .objGrid { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
   .objRow { display: contents; }
@@ -573,12 +636,21 @@
   button.linkbtn { background: transparent; color: var(--accent); border: 1px solid var(--border);
                    padding: 2px 8px; font-size: 12px; border-radius: 6px; cursor: pointer; }
   button.linkbtn:hover { border-color: var(--accent); }
-  /* session-log viewer */
+  /* session-log viewer: the picker row (which session) above the log itself */
+  .sessPick { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+  .sessState { margin-left: auto; font-size: 11px; font-weight: 600; }
+  /* how long since this session's log last moved — the answer to "is it worth watching this one?" */
+  .sessWhen { margin-left: 6px; font-size: 10px; opacity: .65; font-variant-numeric: tabular-nums; }
   .logView { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: #14161a;
              border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-top: 10px;
              max-height: 62vh; overflow-y: auto; white-space: pre-wrap; word-break: break-word; }
-  .logView .le { padding: 3px 0; border-top: 1px solid #20242c; }
+  .logView .le { display: flex; gap: 8px; padding: 3px 0; border-top: 1px solid #20242c; }
   .logView .le:first-child { border-top: 0; }
+  /* the clock column. Every line reserves it, stamped or not, so the prose stays on one left edge
+     instead of stair-stepping — and the stamps you DO have line up as a readable column. */
+  .logView .lets { flex: none; width: 56px; color: var(--dim); font-size: 10.5px;
+                   font-variant-numeric: tabular-nums; }
+  .logView .lebody { flex: 1; min-width: 0; }
   .logView .role { color: var(--dim); font-size: 10px; text-transform: uppercase;
                    letter-spacing: .05em; margin-right: 6px; }
   .logView .le.assistant .role { color: var(--accent); }
@@ -594,6 +666,18 @@
   .logView .lemd strong { color: oklch(0.97 0.005 260); }
   .logView .lemd code.md-ic { background: oklch(0.24 0.012 260); color: oklch(0.84 0.07 250); }
   .logView .lemd .md-list { margin: 2px 0; padding-left: 18px; }
+  /* a line that JUST streamed in: a green ring blinks a couple of times, then fades over 5s so your
+     eye is pulled to the newest output and let go once it's had a beat to land. Only incremental
+     lines get it — the initial load would otherwise flash the whole transcript at once. */
+  .logView .le.fresh { border-radius: 6px; animation: kpFresh 5s ease-out forwards; }
+  @keyframes kpFresh {
+    0%   { box-shadow: 0 0 0 2px oklch(0.82 0.15 150 / .9);  background: oklch(0.7 0.12 150 / .14); }
+    8%   { box-shadow: 0 0 0 2px oklch(0.82 0.15 150 / .15); }
+    16%  { box-shadow: 0 0 0 2px oklch(0.82 0.15 150 / .9);  background: oklch(0.7 0.12 150 / .12); }
+    24%  { box-shadow: 0 0 0 2px oklch(0.82 0.15 150 / .15); }
+    32%  { box-shadow: 0 0 0 2px oklch(0.82 0.15 150 / .7);  background: oklch(0.7 0.12 150 / .10); }
+    100% { box-shadow: 0 0 0 2px oklch(0.82 0.15 150 / 0);   background: transparent; }
+  }
   /* machine chatter (tool payloads, JSON fragments): present, quiet, one line */
   .logView .le.raw { opacity: .45; }
   .logView .le.raw:hover { opacity: .9; }
@@ -633,7 +717,7 @@
   <select id="boardSel" title="board"></select>
   <div class="meta">
     <button type="button" id="dashBtn" class="dashBtn" title="attention, activity and the running session">
-      <span class="cdot"></span>Dashboard<span class="attnCount" id="hdrAttn" hidden>0</span>
+      <span class="cdot"></span>Dashboard<span class="attnCount" id="hdrAttn" hidden>0</span><span class="runCount" id="hdrRunning" hidden>0</span>
     </button>
     <div class="filters">
       <label title="hide lanes with no visible cards"><input type="checkbox" id="fEmpty"> empty</label>
@@ -708,6 +792,7 @@
       <!-- an agent is WORKING this card right now: its role, animated. Only while a live claim
            is held — an animation on an idle card would be a lie that never stops moving. -->
       <span id="dlgAgent" class="agentAnim" hidden></span>
+      <span id="dlgAgentVerb" class="agentVerb" hidden></span>
       <button type="button" class="xbtn" id="dlgClose" title="Close (Esc)">✕</button>
     </div>
     <h3 id="dlgTitle"></h3>
@@ -728,12 +813,17 @@
          comments, i.e. exactly where nobody looked. -->
     <div class="tabs" id="dlgTabs"></div>
   </div><!-- /dlgHead: fixed; only the panes below scroll -->
+  <!-- Spec + work report are ONE pane. They were two tabs telling one story: the description is
+       what the card ASKED for, the report is what an agent DID about it, and judging either alone
+       is guesswork — you cannot tell whether a report answers its brief without the brief in front
+       of you. The ask leads, the answer follows. (Same merge, same reason, as Activity+Comments.) -->
   <div class="tabPane" id="paneReport">
+    <!-- headed, and hidden as a UNIT when there is no description: merged in bare, the brief reads
+         as just more agent prose, and telling the ask from the answer is the whole point of the
+         pane. The <h4> carries what the old tab label used to. -->
+    <div id="dlgSpecBlock"><h4>Spec</h4><div class="desc" id="dlgDesc"></div></div>
     <div id="dlgWorkReport"></div>
     <div id="dlgRelations"></div>
-  </div>
-  <div class="tabPane" id="paneSpec" hidden>
-    <div class="desc" id="dlgDesc"></div>
   </div>
   <div class="tabPane" id="paneSession" hidden>
     <div id="dlgSessionMeta"></div>
@@ -759,7 +849,7 @@
 
 <script>
 /* Push-fed board: one snapshot per board switch, then SSE deltas. No polling timers. */
-let boardId = null, lastBoard = null, activeTab = 'report', lastHas = null, cursor = 0, es = null, refreshTimer = null, reconnectTimer = null, detailRefreshTimer = null, openCardId = null, knownAssignees = [], reportRequiredByAssignee = {}, reportSectionOrder = [], reportSectionOrderByAssignee = {}, maxRetries = 5;
+let boardId = null, lastBoard = null, activeTab = 'report', lastHas = null, cursor = 0, es = null, refreshTimer = null, reconnectTimer = null, detailRefreshTimer = null, openCardId = null, knownAssignees = [], reportRequiredByAssignee = {}, reportSectionOrder = [], reportSectionOrderByAssignee = {}, maxRetries = 5, dragging = false, pendingRefresh = false;
 
 const A = (paths) => `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg> `;
 const ASSIGNEE_GLYPHS = {
@@ -901,7 +991,48 @@ async function paintAgentAnim(host, actor, title) {
   host.innerHTML = svg;
 }
 
-const showAgentAnim = actor => paintAgentAnim($("dlgAgent"), actor);
+/* The words next to the animation. Each role gets its own honest verb (a reviewer reviews), salted
+   with a rotating pool of Claude-Code-style whimsy so a long run doesn't feel stuck. Keyed by the
+   SAME role the icon uses (animFor), so verb and icon can never disagree. First entry is the plain,
+   truthful one; the rest are flavour. */
+const AGENT_VERBS = {
+  coder:        ["coding", "juggling", "refactoring", "wrangling braces", "untangling", "yak-shaving", "compiling thoughts"],
+  reviewer:     ["reviewing", "nitpicking", "squinting", "cross-examining", "hunting bugs", "reading between the lines"],
+  planner:      ["planning", "plotting", "scheming", "sketching", "architecting", "connecting dots"],
+  preparer:     ["preparing", "prepping", "gathering", "warming up", "mise en place"],
+  researcher:   ["researching", "digging", "spelunking", "reading the docs", "chasing leads"],
+  tester:       ["testing", "poking", "prodding", "breaking things", "running checks"],
+  deployer:     ["deploying", "shipping", "rebasing", "pushing buttons"],
+  orchestrator: ["orchestrating", "herding agents", "conducting", "delegating", "juggling"],
+};
+const verbPool = actor => AGENT_VERBS[animFor(actor)] || AGENT_VERBS.orchestrator;
+
+/** Drive a breathing, rotating status verb into `el`, or stop+hide it when `actor` is falsy.
+    The rotation handle is stashed on the element, so re-painting the same host — or clearing it
+    before a re-render — never leaks a timer onto a detached node. */
+function paintAgentVerb(el, actor) {
+  if (!el) return;
+  if (el._verbTimer) { clearInterval(el._verbTimer); el._verbTimer = null; }
+  el.classList.remove("swap");   // a re-paint mid-fade must not leave the new word stuck at opacity 0
+  if (!actor) { el.hidden = true; el.textContent = ""; return; }
+  const pool = verbPool(actor);
+  let i = Math.floor(Math.random() * pool.length);
+  const longest = pool.reduce((a, b) => (b.length > a.length ? b : a));
+  el.innerHTML = `<span class="verbSizer"></span><span class="verbText"></span>`;
+  const sizer = el.firstChild, text = el.lastChild;
+  sizer.textContent = longest;              // holds the slot open; the live word is layered over it
+  const paint = () => { text.textContent = pool[i++ % pool.length]; };   // CSS ::after adds the ellipsis
+  el.style.setProperty("--chip-h", agentHue(actor));
+  el.hidden = false;
+  paint();
+  // fade out, swap at the trough, fade back in — a word that hard-cuts reads as a glitch
+  el._verbTimer = setInterval(() => {       // slow enough to read, fast enough to feel alive
+    el.classList.add("swap");
+    setTimeout(() => { paint(); el.classList.remove("swap"); }, 300);   // === .verbText transition
+  }, 3200);
+}
+
+const showAgentAnim = actor => { paintAgentAnim($("dlgAgent"), actor); paintAgentVerb($("dlgAgentVerb"), actor); };
 
 const agentChip = (actor, extra = "") => {
   const name = String(actor ?? "").split(":").pop();
@@ -1041,7 +1172,8 @@ function cardEl(card) {
     btn.textContent = "copied ✓"; btn.classList.add("copied");
     setTimeout(() => { btn.textContent = "copy id"; btn.classList.remove("copied"); }, 1400);
   });
-  el.addEventListener("dragstart", ev => ev.dataTransfer.setData("text/plain", card.id));
+  el.addEventListener("dragstart", ev => { ev.dataTransfer.setData("text/plain", card.id); beginDrag(card.id); });
+  el.addEventListener("dragend", endDrag);
   el.addEventListener("click", () => openCard(card.id));
   return el;
 }
@@ -1118,8 +1250,66 @@ function md(src) {
   return out.join("");
 }
 
+/* Drop-to-move, shared by real lanes and the ghost lanes surfaced during a drag. */
+function attachLaneDrop(el, colId) {
+  el.addEventListener("dragover", ev => { ev.preventDefault(); el.classList.add("dragover"); });
+  el.addEventListener("dragleave", () => el.classList.remove("dragover"));
+  el.addEventListener("drop", async ev => {
+    ev.preventDefault(); el.classList.remove("dragover");
+    const id = ev.dataTransfer.getData("text/plain");
+    try {
+      await api(`/api/cards/${id}/move`, {
+        method: "POST", headers: {"content-type": "application/json"},
+        body: JSON.stringify({to_board_id: boardId, to_column_id: colId, position: 0}),
+      });
+    } catch (e) { toast(e.message); }
+    /* no manual refresh — the SSE event (deferred until dragend if mid-drag) triggers it */
+  });
+}
+
+/* On drag start, reveal every hidden lane that is a LEGAL transition target for this card, so a
+   drop zone exists even for lanes the empty/done filters folded away. Async: the ghosts pop in
+   once transitions resolve; removed again on dragend. */
+async function beginDrag(cardId) {
+  dragging = true;
+  let trans;
+  try { trans = await api(`/api/cards/${cardId}/transitions?board_id=${encodeURIComponent(boardId)}`); }
+  catch { return; }
+  if (!dragging) return;                          // drag already ended before the fetch returned
+  const legal = new Set((trans?.options || []).map(o => o.column_id));
+  const shown = new Set([...$("board").querySelectorAll(".col")].map(el => el.dataset.colId));
+  for (const col of (lastBoard?.columns || []))
+    if (legal.has(col.id) && !shown.has(col.id)) addGhostLane(col);
+}
+
+function endDrag() {
+  dragging = false;
+  $("board").querySelectorAll(".col.ghost").forEach(el => el.remove());
+  if (pendingRefresh) { pendingRefresh = false; refresh(); }   // apply the move we held back
+}
+
+function addGhostLane(col) {
+  const board = $("board");
+  const el = document.createElement("div");
+  el.className = "col ghost empty";
+  el.dataset.colId = col.id;
+  el.dataset.order = col.order;
+  el.style.setProperty("--lane-h", laneHue(col));
+  el.innerHTML = `<h2>
+                    <span class="laneDot"></span>
+                    <span class="laneName">${esc(col.name)}</span>
+                    <span class="laneCount">0</span>
+                  </h2>
+                  <div class="cards"><div class="ghostHint">drop here to move</div></div>`;
+  attachLaneDrop(el, col.id);
+  // slot the ghost into flow order among the lanes already on screen
+  const after = [...board.querySelectorAll(".col")].find(c => Number(c.dataset.order) > col.order);
+  board.insertBefore(el, after || null);
+}
+
 async function refresh() {
   if (!boardId) return;
+  if (dragging) { pendingRefresh = true; return; }   // don't reshuffle lanes under an active drag
   const snap = await api(`/api/boards/${boardId}`);
   lastBoard = snap.board;          // the dialog needs every lane (incl. flow-illegal ones)
   dashCards = snap.cards;          // the dashboard rails read the same snapshot
@@ -1145,6 +1335,8 @@ async function refresh() {
     });
     const el = document.createElement("div");
     el.className = "col" + (cards.length ? "" : " empty") + (isCollapsed(col.id) ? " collapsed" : "");
+    el.dataset.colId = col.id;
+    el.dataset.order = col.order;
     el.style.setProperty("--lane-h", laneHue(col));
     el.innerHTML = `<h2 title="click to fold this lane">
                       <span class="laneDot"></span>
@@ -1160,19 +1352,7 @@ async function refresh() {
       list.appendChild(cardE);
     }
     el.appendChild(list);
-    el.addEventListener("dragover", ev => { ev.preventDefault(); el.classList.add("dragover"); });
-    el.addEventListener("dragleave", () => el.classList.remove("dragover"));
-    el.addEventListener("drop", async ev => {
-      ev.preventDefault(); el.classList.remove("dragover");
-      const id = ev.dataTransfer.getData("text/plain");
-      try {
-        await api(`/api/cards/${id}/move`, {
-          method: "POST", headers: {"content-type": "application/json"},
-          body: JSON.stringify({to_board_id: boardId, to_column_id: col.id, position: 0}),
-        });
-      } catch (e) { toast(e.message); }
-      /* no manual refresh — the SSE event triggers it */
-    });
+    attachLaneDrop(el, col.id);
     root.appendChild(el);
   }
   connect();
@@ -1233,6 +1413,35 @@ function relLabel(r, id) {
   return r.kind.replace("_", " ");
 }
 
+/* A subcard's verification contract, summarised on its PARENT's row.
+   A ticket does not hold the work — its subcards do, and so does the gate. Reading a ticket used
+   to mean opening every child to find out whether any of them was actually proven. Now the edge
+   carries it: one pill per check, hued by the same OUTCOME map the full Verification section uses,
+   so "green on the parent" and "green on the child" cannot drift apart into two visual languages.
+   Not a gate — nothing here blocks anything. It is a window onto the child's contract. */
+function renderRelChecks(checks, isSub) {
+  if (!Array.isArray(checks) || !checks.length) {
+    /* An empty contract on a SUBCARD is the loudest thing this row can say: nobody declared what
+       proving that card means, so no amount of green elsewhere makes it verified. It is the exact
+       defect AIR-2693 shipped (a build card dispatched with `checks: []`), and it was invisible
+       from the ticket. Say it here, in danger red, or it stays invisible. */
+    return isSub
+      ? `<span class="relChk none" title="nobody declared what proving this subcard means — it cannot be verified, only unspecified">no checks declared</span>`
+      : "";
+  }
+  const open = checks.filter(c => c.required !== false && !checkPassed(c.status)).length;
+  const pills = checks.map(c => {
+    const status = String(c.status || "pending").toLowerCase();
+    const meta = OUTCOME[status] || { h: 70, label: status.toUpperCase() };
+    const opt = c.required === false ? " (optional)" : "";
+    return `<span class="relChk" style="--p-h:${meta.h}" title="${esc(c.key)}: ${esc(meta.label)}${opt}">${esc(c.key)}</span>`;
+  }).join("");
+  const tally = open
+    ? `<span class="relChk tally" style="--p-h:70" title="${open} required check(s) not passed">${open} open</span>`
+    : `<span class="relChk tally" style="--p-h:150" title="every required check passed">all passed</span>`;
+  return pills + tally;
+}
+
 function reportText(v) {
   if (v == null) return "";
   if (typeof v === "string") return v;
@@ -1245,10 +1454,11 @@ function reportText(v) {
 function renderReportList(title, rows, cardId, kind) {
   if (!Array.isArray(rows) || !rows.length) return "";
   return reportSection(kind, title, rows.map(r => {
-    const status = r.status ? `<span class="chip">${esc(r.status)}</span>` : "";
-    const sev = r.severity ? `<span class="chip">${esc(r.severity)}</span>` : "";
+    // same pills, same order as a finding's head: state first, then severity, then the id
+    const status = r.status ? statusPill(r.status) : "";
+    const sev = r.severity ? pill(SEV[normStatus(r.severity)], r.severity) : "";
     const open = kind === "questions" && (r.title || r.text) && r.status !== "answered" && r.status !== "canceled";
-    const evidence = r.evidence ? `<div style="color:var(--dim);margin-top:4px">${md(r.evidence)}</div>` : "";
+    const evidence = r.evidence ? `<div class="rpBody dim">${md(r.evidence)}</div>` : "";
     const answer = r.answer ? `<div style="margin-top:5px"><b>Answer:</b> ${md(r.answer)}</div>` : "";
     const answerBox = open ? `<div class="answerBox">
       <input type="text" id="ans-${esc(r.id)}" placeholder="answer ${esc(r.id)}">
@@ -1267,8 +1477,8 @@ function renderReportList(title, rows, cardId, kind) {
         }).join("")}</div>`
       : "";
     return `<div class="reportItem${open ? " open" : ""}">
-      <div><span class="rid">${esc(r.id || "")}</span> ${status} ${sev}</div>
-      <div>${md(reportText(r))}</div>${evidence}${answer}${answerBox}${extraHtml}
+      <div class="rpItemHead">${status}${sev}<span class="rpId">${esc(r.id || "")}</span>${itemWhen(kind, r.id)}</div>
+      <div class="rpBody">${md(reportText(r))}</div>${evidence}${answer}${answerBox}${extraHtml}
     </div>`;
   }).join(""));
 }
@@ -1282,14 +1492,22 @@ function renderChecks(checks) {
   if (!Array.isArray(checks) || !checks.length) return "";
   const rows = checks.map(c => {
     const status = String(c.status || "pending").toLowerCase();
+    const meta = OUTCOME[status] || { h: 70, label: status.toUpperCase() };
     const optional = c.required === false
-      ? `<span class="chip" title="informational — never gates the card">optional</span>` : "";
+      ? `<span class="rpTag" title="informational — never gates the card">optional</span>` : "";
     const evidence = c.evidence
-      ? `<div style="color:var(--dim);margin-top:4px">${md(c.evidence)}</div>`
-      : `<div style="color:var(--dim);margin-top:4px"><i>no evidence recorded</i></div>`;
-    return `<div class="reportItem">
-      <div><span class="rid">${esc(c.key || "")}</span> ${pill(OUTCOME[status], status)} ${optional}</div>
-      <div>${md(c.text || "")}</div>${evidence}
+      ? `<div class="rpBody dim">${md(c.evidence)}</div>`
+      : `<div class="rpBody dim"><i>no evidence recorded</i></div>`;
+    // finding-style: the STATUS pill leads on the left and the left edge takes the outcome hue
+    // (green pass · red fail · amber unrun), so the verification reads at a glance like the findings do
+    return `<div class="rpFinding" style="--f-h:${meta.h}">
+      <div class="rpItemHead">
+        ${pill(meta, status)}
+        ${optional}
+        ${c.key ? `<span class="rpId">${esc(c.key)}</span>` : ""}
+      </div>
+      ${c.text ? `<div class="rpFindTitle">${esc(c.text)}</div>` : ""}
+      ${evidence}
     </div>`;
   }).join("");
   const open = checks.filter(c => c.required !== false && !checkPassed(c.status)).length;
@@ -1331,12 +1549,19 @@ function toggleReportSection(kind) {
     el.classList.toggle("collapsed", collapsed.has(kind));
   }
 }
+/* about/verdict/handoff are written WHOLE — one blob replaced as current truth, with no items to
+   hang a stamp on. Their time goes on the section header instead, from the same change-log the
+   items use. Mirrors the server's SINGLETON_SECTIONS (core/work_report.py); a list section is not
+   stamped here because each of its rows already carries its own. */
+const SINGLETON_SECS = new Set(["about", "handoff", "verdict"]);
 function reportSection(kind, title, body) {
   const key = kind || "unknown";
   const isCollapsed = collapsedSections().has(key);  // applied at render time, so no flash on open
   return `<section class="reportSec${isCollapsed ? " collapsed" : ""}" data-sec="${esc(key)}">`
     + `<h4 class="hdr-${esc(key)}" onclick="toggleReportSection('${esc(key)}')" title="click to collapse">`
-    + `<span class="secCaret">▾</span>${esc(title)}</h4>`
+    + `<span class="secCaret">▾</span>${esc(title)}`
+    + (SINGLETON_SECS.has(key) ? itemWhen(key) : "")
+    + `</h4>`
     + `<div class="secBody">${body}</div></section>`;
 }
 
@@ -1384,6 +1609,16 @@ const pill = (meta, fallback) => {
   return `<span class="rpPill${m.flat ? " flat" : ""}" style="--p-h:${m.h}">${esc(m.label)}</span>`;
 };
 
+/* A REAL, still-open question: unanswered, not withdrawn, and it actually ASKS something. The
+   prepare/discovery shape writes a sentinel — {status:"none", summary:"no open questions"} — to
+   report that there are NONE; it has no question text. Counting that sentinel is what made the UI
+   announce "an agent asked a question" (and render an empty "Question —" box) on cards where the
+   real block was something else entirely. One predicate, used everywhere a question is detected. */
+const QUESTION_CLOSED = new Set(["none", "answered", "canceled", "cancelled", "resolved"]);
+const isOpenQuestion = q => !!q && !q.answer
+  && !QUESTION_CLOSED.has(String(q.status || "").toLowerCase())
+  && !!(q.question || q.text);
+
 /* ONE SENTENCE: where does this task stand, and must I act?
    The report shows a verdict, a plan and some checks and leaves you to work out what they add
    up to — "is this done, is it waiting on me, is it for the next pass?". This says it, in the
@@ -1408,7 +1643,7 @@ function statusLine(card, ext, claim, missing) {
     : (Array.isArray(wr.checks) ? wr.checks : []);
   const name = c => c.key || c.name || c.id;
   const plan = Array.isArray(wr.plan) ? wr.plan : [];
-  const openQ = (wr.questions || []).filter(q => q && !q.answer && q.status !== "canceled").length;
+  const openQ = (wr.questions || []).filter(isOpenQuestion).length;
   const failed = checks.filter(c => checkFailed(c.status || c.outcome));
   //: `required !== false` — a legacy report check has no `required` field and still counts.
   const unrun = checks.filter(c => c.required !== false
@@ -1482,32 +1717,101 @@ function renderVerdict(title, v, kind) {
    complete the whole time; the reader was not. `body` therefore falls back across every field the
    fleet actually writes, and `_unrendered` catches whatever it still doesn't know rather than
    dropping it on the floor — a report you cannot read is indistinguishable from work not done. */
-const FINDING_HEAD = new Set(["id", "severity", "sev", "concern", "category", "file", "line",
-                              "title", "summary", "text", "detail", "scenario", "evidence",
+const FINDING_HEAD = new Set(["id", "severity", "sev", "status", "concern", "category", "file", "line",
+                              "title", "summary", "text", "detail", "details", "scenario", "evidence",
                               "fix", "rule"]);
+/* A finding may lead with a SEVERITY (reviewer's shape) or a STATUS (the prepare/discovery shape:
+   found · risk · blocked · review …). Both deserve a coloured pill, not a grey key/value row —
+   status is exactly the "is this a problem?" signal the eye should catch first. Unknown statuses
+   fall back to a flat grey pill via pill(). */
+/* ONE status vocabulary for every report section. The analysis log used to render its status as a
+   flat grey `.chip` tucked in AFTER the item id, while a finding two panels up rendered the same
+   word as a coloured leading pill — so "complete" and "blocked" looked alike in one section and
+   nothing alike between sections. Hue carries the meaning everywhere: green = over, amber = in
+   flight, red = wrong, blue = noted, grey = nothing to see. Keys are normalised (`in-progress` and
+   `in_progress` are one status — agents write both). Unknown statuses still get a pill, flat grey
+   with their own text, via pill()'s fallback — never a different WIDGET. */
+const REPORT_STATUS = {
+  found:           { h: 250, label: "FOUND" },
+  open:            { h: 250, label: "OPEN" },
+  proposal_needed: { h: 250, label: "PROPOSAL NEEDED" },
+  risk:            { h: 70,  label: "RISK" },
+  review:          { h: 70,  label: "REVIEW" },
+  pending:         { h: 70,  label: "PENDING" },
+  blocked:         { h: 70,  label: "BLOCKED" },
+  in_progress:     { h: 70,  label: "IN PROGRESS" },
+  partial:         { h: 70,  label: "PARTIAL" },
+  failed:          { h: 15,  label: "FAIL" },
+  incomplete:      { h: 15,  label: "INCOMPLETE" },
+  done:            { h: 150, label: "DONE" },
+  complete:        { h: 150, label: "COMPLETE" },
+  completed:       { h: 150, label: "COMPLETE" },
+  resolved:        { h: 150, label: "RESOLVED" },
+  answered:        { h: 150, label: "ANSWERED" },
+  fixed:           { h: 150, label: "FIXED" },
+  none:            { h: 260, label: "NONE", flat: true },
+  info:            { h: 250, label: "INFO", flat: true },
+  skipped:         { h: 260, label: "SKIPPED", flat: true },
+  canceled:        { h: 260, label: "CANCELED", flat: true },
+  cancelled:       { h: 260, label: "CANCELED", flat: true },
+};
+const normStatus = s => String(s ?? "").trim().toLowerCase().replace(/-/g, "_");
+/** The pill for any report status, in the one house style. */
+const statusPill = s => pill(REPORT_STATUS[normStatus(s)], s);
 /* A finding that has been FIXED is not a finding any more — it is a receipt. Left looking
    identical to the open ones, it makes a card read as if nothing was done, and the next agent
    re-derives (or re-fixes) work that is already merged. Struck through and dimmed: still there,
    still auditable, visibly closed. */
 const FIXED = /^(fixed|resolved|done|applied|closed|pass(ed)?)$/i;
+/* When each work-report item was written, from the card's change-log rather than from the item
+   itself. The report is CURRENT TRUTH and the changelog is the audit trail (see core/work_report.py)
+   — so a self-reported `at` field on a finding would be an agent's claim about its own history,
+   duplicated into the wrong layer and unverifiable. `work_report.updated` events already carry
+   {section, item_id} + ts + actor: the same fact, recorded by the server, for free, and
+   retroactively true for every item already on the board.
+
+   Served by /report-times, NOT derived here from /activity. The first cut did exactly that and was
+   quietly wrong: /activity returns the newest 200 events, so on a busy card (this one had 590) the
+   OLDEST items came back undated while newer ones were stamped — it looked like "those were written
+   by something that bypassed the audit trail" when the events were sitting in the DB all along.
+   Keyed "section:item_id", or "section:" for a singleton section written whole. */
+let reportTimes = new Map();   // rebuilt per openCard; the render path is sync and 4 layers deep
+
+/** The dim "2h ago" stamp for one report item — or for a whole singleton section when `id` is
+    omitted. "" when the change-log never saw it written: absent, never guessed. */
+function itemWhen(section, id) {
+  const t = reportTimes.get(`${section}:${id ?? ""}`);
+  if (!t) return "";
+  const changed = t.last !== t.first ? `\nfirst recorded ${new Date(t.first).toLocaleString()}` : "";
+  const tip = `last written ${new Date(t.last).toLocaleString()} by ${t.actor}${changed}`;
+  return `<span class="rpWhen" title="${esc(tip)}">${esc(age(t.last))} ago</span>`;
+}
+
 function renderFindings(title, rows, kind) {
   const open = rows.filter(f => !FIXED.test(String(f.status || ""))).length;
   const tally = `<div class="rpTally">${open} open · ${rows.length - open} fixed</div>`;
   return reportSection(kind, title, tally + rows.map(f => {
     const fixed = FIXED.test(String(f.status || ""));
-    const sev = SEV[String(f.severity || f.sev || "").toLowerCase()];
+    const sev = SEV[normStatus(f.severity || f.sev)];
+    const stat = REPORT_STATUS[normStatus(f.status)];
+    // the pill that LEADS the finding: fixed → receipt, else severity, else status, else the generic tag
+    const leadPill = fixed    ? `<span class="rpPill" style="--p-h:150">FIXED</span>`
+                   : sev      ? pill(sev, f.severity || f.sev)
+                   : f.status ? pill(stat, f.status)   // stat may be undefined → pill() renders a flat grey fallback
+                   :            pill(null, "finding");
     const loc = f.file ? `${f.file}${f.line ? ":" + f.line : ""}` : "";
     const head = f.title || f.summary || "";
-    // the long-form content, under whichever name its author used
-    const body = f.detail || f.text || f.scenario || f.evidence || (head ? "" : reportText(f));
+    // the long-form content, under whichever name its author used (detail/details/text/…)
+    const body = f.detail || f.details || f.text || f.scenario || f.evidence || (head ? "" : reportText(f));
     const extra = Object.entries(f).filter(([k, v]) =>
       !FINDING_HEAD.has(k) && v != null && v !== "" && !(Array.isArray(v) && !v.length));
-    return `<div class="rpFinding${fixed ? " fixed" : ""}" style="--f-h:${fixed ? 150 : (sev ? sev.h : 260)}">
-      <div class="rpFindHead">
-        ${fixed ? `<span class="rpPill" style="--p-h:150">FIXED</span>` : pill(sev, f.severity || "finding")}
+    return `<div class="rpFinding${fixed ? " fixed" : ""}" style="--f-h:${fixed ? 150 : (sev ? sev.h : (stat ? stat.h : 260))}">
+      <div class="rpItemHead">
+        ${leadPill}
         ${f.concern || f.category ? `<span class="rpTag">${esc(f.concern || f.category)}</span>` : ""}
         ${f.id ? `<span class="rpId">${esc(f.id)}</span>` : ""}
         ${loc ? `<span class="rpLoc">${esc(loc)}</span>` : ""}
+        ${itemWhen("findings", f.id)}
       </div>
       ${head ? `<div class="rpFindTitle">${esc(head)}</div>` : ""}
       ${body ? `<div class="rpBody${head ? " dim" : ""}">${md(String(body))}</div>` : ""}
@@ -1552,6 +1856,7 @@ function renderReportChecks(title, rows, kind) {
         ${detail ? `<div class="rpBody dim">${md(String(detail))}</div>` : ""}
       </div>
       ${pill(OUTCOME[out], out || "not run")}
+      ${itemWhen(kind, c.id)}
     </div>`;
   }).join("") + `</div>`);
 }
@@ -1609,6 +1914,7 @@ function renderPlan(title, rows, kind) {
         ${r.evidence ? `<div class="rpBody dim">${md(String(r.evidence))}</div>` : ""}
       </div>
       <span class="rpState ${st.cls}">${st.label}</span>
+      ${itemWhen(kind, r.id)}
     </div>`;
   }).join("") + `</div>`);
 }
@@ -1863,13 +2169,17 @@ async function openCard(id, opts = {}) {
   openCardId = id;
   if (opts.tab) activeTab = opts.tab;
   if (opts.role) sessionRole = opts.role;
-  const [d, trans, activity] = await Promise.all([
+  const [d, trans, activity, times] = await Promise.all([
     api(`/api/cards/${id}`),
     // board_id is required for a card shared onto several boards: its legal moves depend on
     // which board you're moving it ON, and this view is one board.
     api(`/api/cards/${id}/transitions?board_id=${encodeURIComponent(boardId)}`).catch(() => null),
     api(`/api/cards/${id}/activity`).catch(() => []),
+    api(`/api/cards/${id}/report-times`).catch(() => ({})),
   ]);
+  // must precede any render of the work report. An empty map (old server / no changelog) means no
+  // stamps anywhere — the honest degrade, and the same shape as "this card has no events yet".
+  reportTimes = new Map(Object.entries(times));
   const card = d.card;
   $("dlgTitle").textContent = card.title;
   $("dlgKey").textContent = card.id;
@@ -1884,7 +2194,7 @@ async function openCard(id, opts = {}) {
      small button hidden among the meta columns, and an unanswered question sat invisible inside
      the work report. A flag that says "I am blocked on you" must show what is being asked, who is
      waiting, and the buttons that end it — right here. */
-  const pendingQ = ((ext.work_report || {}).questions || []).find(q => q && !q.answer);
+  const pendingQ = ((ext.work_report || {}).questions || []).find(isOpenQuestion);
   if (!att) {
     $("dlgAttention").innerHTML = "";
   } else {
@@ -2140,10 +2450,18 @@ async function openCard(id, opts = {}) {
     $("dlgMoves").after(sec);
   }
 
-  $("dlgRelations").innerHTML = (d.relations || []).length
-    ? `<h4>Relations</h4>` + d.relations.map(r =>
-        `<div class="relRow">${esc(relLabel(r, id))}: <a onclick="openCard('${esc(r.other_id)}')">${esc(r.other_title)}</a></div>`
-      ).join("")
+  /* Subcards lead. On a ticket card the children ARE the work — everything else on the edge list
+     (blocks, duplicates) is context you go looking for, while "what are my children and is any of
+     them actually proven?" is the question you opened the ticket to answer. */
+  const rels = [...(d.relations || [])].sort((a, b) =>
+    (relLabel(b, id) === "subcard") - (relLabel(a, id) === "subcard"));
+  $("dlgRelations").innerHTML = rels.length
+    ? `<h4>Relations</h4>` + rels.map(r => {
+        const label = relLabel(r, id);
+        const isSub = label === "subcard";
+        const chk = renderRelChecks(r.other_checks, isSub);
+        return `<div class="relRow${isSub ? " sub" : ""}">${esc(label)}: <a onclick="openCard('${esc(r.other_id)}')">${esc(r.other_title)}</a>${chk ? `<span class="relChks">${chk}</span>` : ""}</div>`;
+      }).join("")
     : "";
 
   $("dlgComments").innerHTML = d.comments.map(c =>
@@ -2171,8 +2489,9 @@ async function openCard(id, opts = {}) {
     // unanswered question, or a section the route requires and the worker never filed
     flagged: !!att && (!!pendingQ || !!(reportRequiredFor(card) || []).some(
       sec => !((ext.work_report || {})[sec]))),
-    report: !!(ext.work_report && Object.keys(ext.work_report).length),
-    spec: !!$("dlgDesc").innerHTML,
+    // one Spec & report tab now: it has content if EITHER side does. A card with a description
+    // and no report yet is not an empty tab — the brief is there to read.
+    report: !!(ext.work_report && Object.keys(ext.work_report).length) || !!$("dlgDesc").innerHTML,
     session: !!((ext.session || {}).log || (ext.work || {}).log),
     live: !!d.claim,
     // one Discussion tab now: it has content if EITHER side does
@@ -2194,7 +2513,7 @@ $("dlgClose").onclick = () => $("cardDlg").close();
 $("cardDlg").addEventListener("close", () => {
   openCardId = null;
   writeRoute();
-  if (logTarget === $("dlgSessionLog")) { clearInterval(logTimer); logTimer = null; logCardId = null; logTarget = null; }
+  if (logTarget === $("dlgSessionLog")) { stopSessionWatch(); logCardId = null; logTarget = null; }
   clearTimeout(detailRefreshTimer);
   detailRefreshTimer = null;
 });
@@ -2229,6 +2548,11 @@ function refreshAttnBadge() {
   badge.hidden = !blocking;
   badge.textContent = blocking;
   $("dashAttnCount").textContent = attentionCards().length;
+  // the live running count, mirrored onto the header button (see .runCount) — a live claim == working
+  const running = dashCards.filter(c => (c.ext || {})._claim).length;
+  const run = $("hdrRunning");
+  run.hidden = !running;
+  run.textContent = `▶ ${running}`;
 }
 
 const SEV_HUE = { block: 15, warn: 70, info: 250 };
@@ -2248,7 +2572,7 @@ function renderAttnRail() {
     const a = card.ext["kanban_pro.attention"];
     const sev = a.severity || "block";
     // an unanswered work-report question is the actual thing being asked — show it verbatim
-    const q = ((card.ext.work_report || {}).questions || []).find(x => x && !x.answer);
+    const q = ((card.ext.work_report || {}).questions || []).find(isOpenQuestion);
     const el = document.createElement("div");
     el.className = "attnCard";
     el.style.setProperty("--sev-h", SEV_HUE[sev] ?? 70);
@@ -2431,7 +2755,7 @@ async function renderActiveRuns() {
     host.innerHTML = `<div class="emptyRuns">Nothing running — no worker holds a lease.</div>`;
     return;
   }
-  host.innerHTML = running.map(c => {
+  const rows = running.map(c => {
     const owner = String(c.ext._claim.owner);
     const who = owner.split(":").pop();
     // straight into the running agent's SESSION LOG — the tile exists to answer "what is it doing
@@ -2442,15 +2766,20 @@ async function renderActiveRuns() {
                  onclick="$('dashDlg').close();openCard('${esc(c.id)}',{tab:'session',role:'worker'})">
       <span class="agentAnim" data-actor="${esc(owner)}" hidden></span>
       <div class="rtBody">
-        <div class="rtWho">${esc(who)}</div>
+        <div class="rtWho">${esc(who)} <span class="rtVerb" data-actor="${esc(owner)}"></span></div>
         <div class="rtTitle">${esc(c.title)}</div>
       </div>
     </div>`;
   }).join("");
+  // stop the rotation timers of the tiles we're about to replace — setInterval on a detached node
+  // fires forever otherwise, and this row re-renders on every feed tick
+  for (const el of host.querySelectorAll(".rtVerb")) el._verbTimer && clearInterval(el._verbTimer);
+  host.innerHTML = rows;
   // the SVGs are fetched (and cached), so paint them after the row exists
   for (const el of host.querySelectorAll(".agentAnim")) {
     paintAgentAnim(el, el.dataset.actor, el.closest(".runTile").title);
   }
+  for (const el of host.querySelectorAll(".rtVerb")) paintAgentVerb(el, el.dataset.actor);
 }
 
 function renderDash() { renderActiveRuns(); renderAttnRail(); renderFeed(); renderRunningSession(); }
@@ -2463,10 +2792,9 @@ $("dashClose").onclick = () => { $("dashDlg").close(); writeRoute(); };
    with nothing in it is shown but dimmed — absence is information ("no work report yet"),
    whereas hiding the tab would just look like the feature doesn't exist. */
 const TABS = [
-  { id: "report",   pane: "paneReport",   label: "Work report", hue: 250 },
-  { id: "spec",     pane: "paneSpec",     label: "Spec",        hue: 305 },
-  { id: "session",  pane: "paneSession",  label: "Session log", hue: 150 },
-  { id: "comments", pane: "paneComments", label: "Discussion",  hue: 175 },
+  { id: "report",   pane: "paneReport",   label: "Spec & report", hue: 250 },
+  { id: "session",  pane: "paneSession",  label: "Session log",   hue: 150 },
+  { id: "comments", pane: "paneComments", label: "Discussion",    hue: 175 },
 ];
 /* Unseen activity: a tab you are NOT looking at should say when it gained something. The card
    re-renders on every change-feed event, so we remember the counts as of the last time each tab
@@ -2493,10 +2821,10 @@ function renderTabs(cardId, has) {
   lastHas = has;
   const strip = $("dlgTabs");
   strip.innerHTML = "";
-  // the default tab is the report — unless this card has none, in which case the spec is
-  // what a reader actually wants first
+  // "report" now holds spec+report, so it is always the sensible default: an empty one still
+  // shows the description. A stale `?tab=spec` deep-link lands here with has.spec undefined and
+  // falls back to report — which is exactly where the spec now lives, so the link still works.
   if (!has[activeTab] && !(activeTab === "report" && !has.report)) activeTab = "report";
-  if (activeTab === "report" && !has.report && has.spec) activeTab = "spec";
   for (const t of TABS) {
     const count = t.id === "comments" ? has.comments : 0;
     const b = document.createElement("button");
@@ -2529,31 +2857,84 @@ function showTab(cardId) {
 /* --- session-log viewer: tail an agent's log; live-poll while its claim is held ---
    The same tail now feeds two surfaces: the Session tab inside the card dialog (the design's
    home for it) and the standalone pop-out. `logTarget` says which element is receiving it. */
-let logCardId = null, logOffset = 0, logTimer = null, logTarget = null;
+let logCardId = null, logOffset = 0, logTimer = null, logTarget = null, sessTimer = null;
 //: which of the card's sessions is being watched — 'worker', or a bound role ('engineer')
 let sessionRole = null;
+//: does someone hold the card's lease? Fetched with the card, so the picker can tell
+//: "nobody is working this" apart from "the worker is here but currently quiet".
+let sessClaim = false;
+
+/* A card can have SEVERAL sessions at once: the worker that built it, and the ENGINEER that was
+   called in when it blocked. Which one is MOVING was unanswerable from here — the picker could
+   only ever say "live" about the worker, and only from the claim, so you opened each log in turn
+   and waited to see if anything appeared. The server now stamps every session with its log's own
+   liveness, so the chip carries it: a pulsing dot for the one that is writing, and how long ago
+   the rest last wrote. */
+function paintSessionPicker(cardId, sessions) {
+  const meta = $("dlgSessionMeta");
+  const pick = sessions.map(s => {
+    const label = s.actor || s.role, on = sessionRole === s.role;
+    const tip = !s.exists ? "log file missing or refused"
+              : `${s.runtime || s.kind || "session"} · last write ${new Date(s.last_write).toLocaleString()}`;
+    const when = s.live ? "live" : s.last_write ? age(s.last_write) : "no log";
+    return `<button type="button" class="flowBtn${on ? "" : " illegal"}"
+              style="--lane-h:${agentHue(label)}" data-srole="${esc(s.role)}" title="${esc(tip)}">
+              <span class="cdot${s.live ? " pulse" : ""}"></span>${esc(label)}${s.runtime ? ` · ${esc(s.runtime)}` : ""}
+              <span class="sessWhen">${esc(when)}</span>
+            </button>`;
+  }).join("");
+  const sel = sessions.find(s => s.role === sessionRole) || {};
+  /* Three different states that all used to read as "last session": it is writing right now; it
+     holds the lease but has gone quiet (thinking, or a long tool call — worth waiting for); it is
+     simply over. Only the first is a promise that something will appear if you watch. */
+  const state = sel.live ? "▶ streaming live"
+              : sessClaim && sel.role === "worker" ? `claim held · quiet for ${age(sel.last_write)}`
+              : sel.last_write ? `last write ${age(sel.last_write)} ago`
+              : "no log yet";
+  meta.innerHTML = `<div class="sessPick">${pick}
+      <span class="sessState" style="color:${sel.live ? "var(--ok)" : "var(--dim)"}">${esc(state)}</span>
+    </div>`;
+  for (const b of meta.querySelectorAll("[data-srole]"))
+    b.onclick = () => { sessionRole = b.dataset.srole; logCardId = null; writeRoute(); tailSessionInto(cardId); };
+}
+
+/* Re-stat the sessions while you sit on the tab: a worker that wakes up should light its own chip
+   (and start tailing) without you having to close and reopen the card to find out. */
+async function refreshSessionPicker(cardId) {
+  if (logCardId !== cardId || activeTab !== "session") return;
+  const sessions = await api(`/api/cards/${cardId}/sessions`).catch(() => null);
+  if (!sessions || !sessions.length || logCardId !== cardId) return;   // moved on mid-fetch
+  paintSessionPicker(cardId, sessions);
+  if (sessions.some(s => s.role === sessionRole && s.live) && !logTimer)
+    logTimer = setInterval(() => pollLog(false), 2000);
+}
 
 /* Render the session log INTO the card dialog's Session tab. */
 async function tailSessionInto(cardId) {
   const view = $("dlgSessionLog"), meta = $("dlgSessionMeta");
   if (logCardId === cardId && logTarget === view) return;   // already tailing this one
-  clearInterval(logTimer); logTimer = null;
+  stopSessionWatch();
   logCardId = cardId; logOffset = 0; logTarget = view;
   view.innerHTML = "";
-  let d;
-  try { d = await api(`/api/cards/${cardId}`); } catch { d = {}; }
-  const ext = (d.card || {}).ext || {};
-  const running = !!d.claim;
-  const owner = running ? d.claim.owner : (ext.session || {}).actor;
-
-  /* A card can have SEVERAL sessions at once: the worker that built it, and the ENGINEER that
-     was called in when it blocked. They are different conversations about the same card, and the
-     engineer's was invisible here — you could see that a flag was raised, but never watch the
-     agent that was sent to deal with it. `ext["kanban_pro.sessions"]` binds one per role. */
-  const bound = ext["kanban_pro.sessions"] || {};
-  const roles = Object.keys(bound).filter(r => (bound[r] || {}).log);
-  const hasWorker = !!((ext.session || {}).log || (ext.work || {}).log);
-  if (!roles.length && !hasWorker) {
+  const [d, sessions] = await Promise.all([
+    api(`/api/cards/${cardId}`).catch(() => ({})),
+    // null means COULD NOT ASK — kept distinct from [] (asked, there are none). Collapsing the two
+    // is how this pane came to announce "No session has run for this card yet" over a card with a
+    // LIVE worker on it: the page is re-read from disk every request but routes are frozen at
+    // startup, so a server older than /sessions serves this JS and 404s it. Same trap as the
+    // /agents icons above. A pane that cannot ask must not answer.
+    api(`/api/cards/${cardId}/sessions`).catch(() => null),
+  ]);
+  sessClaim = !!d.claim;
+  if (sessions === null) {
+    // degrade to what still works: no picker, but the log itself tails through the old route
+    meta.innerHTML = `<div class="sessPick"><span class="sessState">could not read this card's
+      sessions — if kanban-pro-ui has been running since before this feature, restart it</span></div>`;
+    await pollLog(true);
+    if (sessClaim) logTimer = setInterval(() => pollLog(false), 2000);
+    return;
+  }
+  if (!sessions.length) {
     meta.innerHTML = "";
     view.innerHTML = `<div class="emptyPane"><div class="glyph">⏸</div>
       <div class="lead">No session has run for this card yet</div>
@@ -2561,34 +2942,15 @@ async function tailSessionInto(cardId) {
         flag — its transcript tails here live.</div></div>`;
     return;
   }
-  if (!sessionRole || (sessionRole !== "worker" && !roles.includes(sessionRole)))
-    sessionRole = hasWorker ? "worker" : roles[0];
-
-  const pick = [
-    ...(hasWorker ? [["worker", owner || "worker"]] : []),
-    ...roles.map(r => [r, r]),
-  ].map(([id, label]) => {
-    const b = bound[id] || {};
-    const on = sessionRole === id;
-    return `<button type="button" class="flowBtn${on ? "" : " illegal"}"
-              style="--lane-h:${agentHue(label)}" data-srole="${esc(id)}"
-              title="${b.runtime ? esc(b.runtime) + " session " + esc(b.id || "") : "the worker's session"}">
-              <span class="cdot"></span>${esc(label)}${b.runtime ? ` · ${esc(b.runtime)}` : ""}
-            </button>`;
-  }).join("");
-
-  const live = sessionRole === "worker" ? running : false;
-  meta.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap">
-      ${pick}
-      <span style="margin-left:auto;font-size:11px;font-weight:600;color:${live ? "var(--ok)" : "var(--dim)"}">
-        ${live ? "▶ streaming live" : "last session"}
-      </span>
-    </div>`;
-  for (const b of meta.querySelectorAll("[data-srole]"))
-    b.onclick = () => { sessionRole = b.dataset.srole; logCardId = null; writeRoute(); tailSessionInto(cardId); };
+  // land on the session that is actually moving; only fall back to the first when none is
+  if (!sessionRole || !sessions.some(s => s.role === sessionRole))
+    sessionRole = (sessions.find(s => s.live) || sessions[0]).role;
+  paintSessionPicker(cardId, sessions);
 
   await pollLog(true);
-  if (running) logTimer = setInterval(() => pollLog(false), 2000);
+  if (sessClaim || sessions.some(s => s.role === sessionRole && s.live))
+    logTimer = setInterval(() => pollLog(false), 2000);
+  sessTimer = setInterval(() => refreshSessionPicker(cardId), 10000);
 }
 
 /* A raw agent log is prose, markdown and tool-call JSON in one stream, and printing it verbatim
@@ -2597,6 +2959,16 @@ async function tailSessionInto(cardId) {
    sits in the middle at full height. So: markdown is rendered, and a JSON blob is folded away
    behind a one-line summary you can click open. */
 const JSON_LINE = /^\s*[[{]/;
+/* The clock for one entry. Two sources, two shapes: a dispatcher .log carries "12:04:31" already
+   (the dispatcher stamped it from the event), a transcript carries a full ISO timestamp. Anything
+   unparseable renders as no time at all rather than "Invalid Date". */
+const CLOCK = /^\d{2}:\d{2}:\d{2}$/;
+function logClock(ts) {
+  if (!ts) return "";
+  if (CLOCK.test(ts)) return ts;
+  const d = new Date(ts);
+  return isNaN(d) ? "" : d.toLocaleTimeString(undefined, { hour12: false });
+}
 function logEntryEl(e) {
   const div = document.createElement("div");
   div.className = "le " + (e.kind || "") + " " + (e.role || "");
@@ -2607,17 +2979,22 @@ function logEntryEl(e) {
   else label = e.role + (e.kind && e.kind !== "text" && e.kind !== "line" ? "/" + e.kind : "");
   const text = e.text || "";
   const head = label ? `<span class="role">${esc(label)}</span>` : "";
+  const clock = `<span class="lets">${esc(logClock(e.ts))}</span>`;
 
   // a tool payload / JSON fragment: collapse it — it is machine chatter between the sentences
   if (JSON_LINE.test(text) || /^\s*"[\w_]+":/.test(text) || /^\s*[\]}],?\s*$/.test(text)) {
     div.classList.add("raw");
-    div.innerHTML = head + `<code>${esc(text.length > 160 ? text.slice(0, 158) + "…" : text)}</code>`;
+    div.innerHTML = clock + `<div class="lebody">${head}<code>${
+      esc(text.length > 160 ? text.slice(0, 158) + "…" : text)}</code></div>`;
     return div;
   }
-  div.innerHTML = head + `<div class="lemd">${md(text)}</div>`;
+  div.innerHTML = clock + `<div class="lebody">${head}<div class="lemd">${md(text)}</div></div>`;
   return div;
 }
+/* Log-only: a failed log poll must not also kill the picker refresh — the picker is how you find
+   out the session came back. `stopSessionWatch` is the one that tears down both. */
 function stopLogPolling() { clearInterval(logTimer); logTimer = null; }
+function stopSessionWatch() { stopLogPolling(); clearInterval(sessTimer); sessTimer = null; }
 
 async function pollLog(initial) {
   if (!logCardId) return;
@@ -2634,7 +3011,15 @@ async function pollLog(initial) {
   const view = logTarget;
   if (!view) return;
   const atBottom = view.scrollHeight - view.scrollTop - view.clientHeight < 40;
-  for (const e of data.entries) view.appendChild(logEntryEl(e));
+  for (const e of data.entries) {
+    const el = logEntryEl(e);
+    // ring only the lines that streamed in AFTER the first paint — see .le.fresh
+    if (!initial) {
+      el.classList.add("fresh");
+      el.addEventListener("animationend", () => el.classList.remove("fresh"), { once: true });
+    }
+    view.appendChild(el);
+  }
   logOffset = data.eof_offset;
   if (initial && !data.entries.length) view.innerHTML = `<div class="le">log is empty</div>`;
   if (atBottom || initial) view.scrollTop = view.scrollHeight;
