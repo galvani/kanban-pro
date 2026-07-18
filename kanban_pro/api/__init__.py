@@ -30,17 +30,13 @@ from kanban_pro.config import ACTOR_ENV, PROFILE_ENV, build_backend
 from kanban_pro.core.work_report import answer_work_report_question
 from kanban_pro.domain import Board, Card, CardPatch, Comment
 from kanban_pro.ports import KanbanBackend, KanbanError, NotFound, NotSupported
+from kanban_pro.rpc import STATUS_BY_CODE, RpcRequest, encode_result, invoke, service_operations
 
 logger = logging.getLogger("kanban_pro.api")
 
-_STATUS = {
-    "not_found": 404,
-    "conflict": 409,
-    "unauthorized": 401,
-    "not_supported": 501,
-    "backend_unavailable": 503,
-    "error": 500,
-}
+#: taxonomy -> HTTP lives in kanban_pro.rpc, which is also what the /rpc client decodes against.
+#: Two copies would drift the moment a code was added, and the drift would be invisible.
+_STATUS = STATUS_BY_CODE
 
 _UI_FILE = Path(__file__).parent / "board.html"
 #: animated agent status icons (monochrome SVG, transparent bg, looping,
@@ -288,6 +284,7 @@ def create_app(
 ) -> FastAPI:
     app = FastAPI(title="kanban-pro", docs_url="/api/docs", openapi_url="/api/openapi.json")
     state: dict[str, KanbanBackend] = {}
+    ops_state: dict[str, Any] = {}
     if backend is not None:
         state["backend"] = backend
 
@@ -296,6 +293,21 @@ def create_app(
             state["backend"] = await build_backend(profile, actor)
             logger.info("backend built: profile=%s actor=%s", profile or "default", actor)
         return state["backend"]
+
+    async def _service() -> dict[str, Any]:
+        """The service operations, bound to THIS process's backend.
+
+        The service functions are the MCP tool functions, and they reach their backend through
+        the mcp module's own module-level global — so the server must point that global at the
+        stack it owns, or /rpc would quietly build a SECOND backend over the same database and
+        reintroduce the multi-writer problem this architecture exists to remove.
+        """
+        if "ops" not in ops_state:
+            import kanban_pro.mcp as mcp_module
+
+            mcp_module.configure(await _backend(), profile, actor)
+            ops_state["ops"] = await service_operations()
+        return ops_state["ops"]
 
     def _changelog() -> core.ChangeLog | None:
         be = state.get("backend")
@@ -313,6 +325,19 @@ def create_app(
             status_code=_STATUS.get(exc.code, 500),
             content={"error": exc.code, "message": str(exc)},
         )
+
+    # --- /rpc: the service surface, and the ONLY write path (see docs/server-mode-plan.md) ---
+
+    @app.post("/rpc")
+    async def rpc(request: RpcRequest) -> JSONResponse:
+        """One service operation, executed here, inside this process's core stack.
+
+        Every mutation from every client lands here — browser, MCP, dispatcher. The UI's own
+        routes below are reads; when one of them needed to write, the guard it skipped is what
+        let a worker mark its own failing check `passed` (audit §1.1).
+        """
+        result = await invoke(await _service(), request.method, request.params)
+        return JSONResponse(content={"result": encode_result(result)})
 
     # --- UI (one self-contained page) ---
 

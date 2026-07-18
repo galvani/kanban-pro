@@ -63,8 +63,16 @@ def refuse_protected_fields(patch: CardPatch) -> None:
         )
 
     if patch.ext is not None and WORK_REPORT_EXT_KEY in patch.ext:
+        # `ext` merges at the TOP LEVEL only, so this patch would REPLACE the whole report — every
+        # section already filed, deleted. A builder did exactly that on 2026-07-13: it stamped its
+        # session log with an update_card carrying a stale work_report key, wiped its own
+        # plan/analysis_log/findings, and then looked to every gate downstream as though it had
+        # never reported at all. The instructions have always said "never rewrite ext['work_report']
+        # by hand" — but a request is something a model can talk itself out of, and this one did.
         raise Conflict(
-            "update_card may not write `ext['work_report']` — it would replace the whole report "
-            "blob and silently drop another agent's findings. Use record_work_report, which "
-            "upserts one section by item id, or answer_work_report_question for an answer."
+            "update_card may not write ext.work_report — `ext` merges only at the top level, so "
+            "this would DELETE every section already recorded (plan, findings, analysis_log, "
+            "checks, verdict, handoff). Use record_work_report(card_id, '<section>', {...}): it "
+            "upserts one section (or item) at a time and merges. update_card is for `assignees` "
+            "and for other ext namespaces (ext.session, ext.work)."
         )
