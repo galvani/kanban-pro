@@ -16,6 +16,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from kanban_pro.core.changelog import ChangeEvent
+from kanban_pro.core.protected import internal_write
 from kanban_pro.core.verification import (
     CHECK_GATE_EXT_KEY,
     SATISFIED,
@@ -116,7 +117,9 @@ def _find(card: Card, key: str) -> Check | None:
 
 
 async def _save(backend: KanbanBackend, card_id: str, checks: Sequence[Check]) -> Card:
-    return await backend.update_card(card_id, CardPatch(checks=list(checks)))
+    # the declare/resolve protocol is the only sanctioned writer of `checks` (core/protected.py)
+    with internal_write():
+        return await backend.update_card(card_id, CardPatch(checks=list(checks)))
 
 
 async def declare_checks(

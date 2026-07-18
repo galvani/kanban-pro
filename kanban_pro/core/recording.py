@@ -13,6 +13,7 @@ Payloads stay slim (ids + the changed bits) — consumers `get_*` for full state
 from __future__ import annotations
 
 from kanban_pro.core.changelog import ChangeEvent, ChangeLog
+from kanban_pro.core.protected import refuse_protected_fields
 from kanban_pro.domain import (
     Board,
     BoardFlow,
@@ -411,6 +412,9 @@ class RecordingBackend:
         return created
 
     async def update_card(self, card_id: str, patch: CardPatch) -> Card:
+        # below every interface on purpose — the MCP tool used to hold this and the REST route
+        # walked around it (see core/protected.py)
+        refuse_protected_fields(patch)
         old = await self._inner.get_card(card_id)
         updated = await self._inner.update_card(card_id, patch)
         fields = sorted(patch.model_dump(exclude_unset=True))

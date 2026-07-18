@@ -15,6 +15,7 @@ import pytest
 from kanban_pro.adapters.memory import MemoryBackend
 from kanban_pro.core import AugmentingBackend, ChangeLog, ExtStore, RecordingBackend
 from kanban_pro.core.ext_store import merge_ext
+from kanban_pro.core.protected import internal_write
 from kanban_pro.domain import Board, Card, CardPatch, Column, Placement
 from kanban_pro.ports import Capability, Fulfilment, NotSupported
 
@@ -136,7 +137,8 @@ async def _deleting_a_card_purges_its_overlay_ext() -> None:
     store = ExtStore()
     be = RecordingBackend(AugmentingBackend(_NoExtBackend(), ext_store=store), ChangeLog(), "a:t")
     card, _ = await _card(be)
-    await be.update_card(card.id, CardPatch(ext={"work_report": {"verdict": "ok"}}))
+    with internal_write():  # core's own door — the raw report write is refused otherwise
+        await be.update_card(card.id, CardPatch(ext={"work_report": {"verdict": "ok"}}))
     assert await store.get(card.id) != {}
 
     await be.archive_card(card.id)

@@ -16,6 +16,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 import kanban_pro.mcp as kmcp
 from kanban_pro.adapters.memory import MemoryBackend
 from kanban_pro.core import AugmentingBackend, ChangeLog, RecordingBackend
+from kanban_pro.core.protected import internal_write
 from kanban_pro.core.work_report import WORK_REPORT_VERSION
 from kanban_pro.domain import Board, Card, CardPatch, CheckStatus, Column, Placement
 
@@ -230,10 +231,11 @@ def test_work_report_is_stamped_with_format_version() -> None:
 async def _legacy_unversioned_report_migrates_on_write() -> None:
     """A report written before versioning has no `_v`; it means v1 and is stamped."""
     _, card = await _make_board_with_card()
-    # seed a legacy report straight into the store: update_card refuses ext.work_report (it would
-    # clobber the whole report), so a migration fixture goes through the backend
+    # seed a legacy report: update_card refuses ext.work_report at the CORE layer (it would clobber
+    # the whole report), so even a store-level fixture opens core's own door to plant one
     backend = await kmcp._get_backend()
-    await backend.update_card(card.id, CardPatch(ext={"work_report": {"about": "legacy"}}))
+    with internal_write():
+        await backend.update_card(card.id, CardPatch(ext={"work_report": {"about": "legacy"}}))
     await kmcp.record_work_report(card.id, "plan", {"id": "p1", "text": "x", "status": "todo"})
     report = (await kmcp.get_card(card.id)).ext["work_report"]
     assert report["_v"] == WORK_REPORT_VERSION
@@ -248,9 +250,11 @@ async def _newer_report_version_refuses_overwrite() -> None:
     """Old code must never silently clobber a format it cannot represent."""
     _, card = await _make_board_with_card()
     backend = await kmcp._get_backend()  # store-level seed; see the migration test above
-    await backend.update_card(
-        card.id, CardPatch(ext={"work_report": {"_v": WORK_REPORT_VERSION + 1, "about": "future"}})
-    )
+    with internal_write():
+        await backend.update_card(
+            card.id,
+            CardPatch(ext={"work_report": {"_v": WORK_REPORT_VERSION + 1, "about": "future"}}),
+        )
     with pytest.raises(ToolError, match="refusing to overwrite"):
         await kmcp.record_work_report(card.id, "plan", {"id": "p1", "text": "x"})
     # the future report is untouched

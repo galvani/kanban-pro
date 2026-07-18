@@ -27,6 +27,7 @@ from copy import deepcopy
 from typing import Any
 
 from kanban_pro.core.changelog import ChangeEvent
+from kanban_pro.core.protected import internal_write
 from kanban_pro.domain import Card, CardPatch, Comment
 from kanban_pro.ports import Conflict, KanbanBackend
 
@@ -70,7 +71,14 @@ WORK_REPORT_SCHEMA: dict[str, object] = {
         "analysis_log": (
             "bounded list[{id, text, at?, actor?}] of meaningful milestones, not every edit"
         ),
-        "checks": "list[{id, name, status, evidence?}] — reviewer/verification gates",
+        # NOT the verification gate. Two things are called "checks" and confusing them shipped a
+        # bug (AIR-2915): this section is narrative, `Card.checks` is what actually gates a lane.
+        "checks": (
+            "list[{id, name, status, evidence?}] — NARRATIVE notes about verification. This is "
+            "NOT the gate: nothing reads it to decide whether a card may advance. The gate is "
+            "Card.checks — declare_checks / record_check_result. Writing a 'pass' here proves "
+            "nothing and blocks nothing."
+        ),
         "verdict": "object|string — current review/result verdict",
         "handoff": "object|string — artifacts, next actor, branch/worktree, final outcome",
     },
@@ -177,9 +185,11 @@ async def record_work_report(
     card = await backend.get_card(card_id)
     report = _migrate_report(_normalise_report(card.ext.get(WORK_REPORT_EXT_KEY)))
     updated_report, item_id = _merge_section(report, section, op, item)
-    updated = await backend.update_card(
-        card_id, CardPatch(ext={WORK_REPORT_EXT_KEY: updated_report})
-    )
+    # section-at-a-time upsert is the only sanctioned writer of the report (core/protected.py)
+    with internal_write():
+        updated = await backend.update_card(
+            card_id, CardPatch(ext={WORK_REPORT_EXT_KEY: updated_report})
+        )
 
     if rec:
         await rec.changelog.append(

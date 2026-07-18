@@ -1,5 +1,41 @@
 # kanban-pro — Journal
 
+## 2026-07-18 — A guard in one consumer is not a guard (and the audit that found it)
+
+`docs/audit-2026-07-18.md` is a critical review of the three things this project claims to be:
+a system that ENFORCES what a board suggests, an implementation that holds under concurrent
+agents, and a tool surface an LLM can pick from. All 167 tests passed while every finding in it
+was true — the suite asserts the paths someone thought of, and nearly every defect is a different
+path into the same lane.
+
+**The one fixed here is the worst of them.** `update_card` refused two writes — `checks` (the
+verification contract) and `ext["work_report"]` — and both refusals lived in the MCP tool body.
+`PATCH /api/cards/{id}` passed `CardPatch` straight to the backend, so a worker facing a red check
+could mark it `passed` itself and walk into the gated lane with no `forced` flag anywhere. The only
+trace was `card.updated fields=['checks']`, which reads like an assignee edit.
+
+`core/checks.py` already argued the principle — *"a gate that lives in one consumer is only as good
+as that consumer's coverage"* — while the guard enforcing it sat in one consumer. `core/protected.py`
+moves both refusals below every interface, with `internal_write()` as the single sanctioned door for
+core's own write protocols.
+
+**The three tests it broke are the proof it was needed.** All three were fixtures seeding a raw
+report blob "straight into the store" — i.e. relying on exactly the bypass being closed. One even
+carried a comment explaining that going through the backend avoided the MCP guard.
+
+The audit's remaining findings are NOT fixed: concurrent `record_check_result` calls still erase
+each other (no CAS on a whole-list read-modify-write), SQLite still opens per operation with no WAL,
+`declare_checks` and `record_check_result` still share an idempotency namespace, `owner=` is still
+caller-supplied so any actor can forge an identity or steal a lease, and `add_placement` still skips
+the flow check. Each is written up with a reproduction.
+
+**What the audit missed, and it matters more than what it found:** it reviewed the codebase, not the
+deployed system. Every MCP connection is its own process opening `kanban.db` directly — there is no
+server, so enforcement is a library convention between cooperating peers rather than a boundary.
+"No WAL under concurrent writers", "the guard lives in one consumer", and "concurrent check writes
+race" are three symptoms of that one fact. Next: one process owns the DB, everything else becomes a
+client.
+
 ## 2026-07-18 — The engine is a state machine; the identifier should be `transitions`, not `state_machine`
 
 A docs-only pass. The engine is now called a **state machine** throughout the prose, and
