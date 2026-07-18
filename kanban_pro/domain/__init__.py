@@ -101,7 +101,8 @@ class CheckStatus(StrEnum):
     PASSED = "passed"  # ran, green, evidence recorded
     FAILED = "failed"  # red — INCLUDING "could not run because the code under review is broken"
     SKIPPED = "skipped"  # deliberately not run
-    BLOCKED = "blocked"  # the ENVIRONMENT is broken and only a human can fix it — an ASK, not a pass
+    # the ENVIRONMENT is broken and only a human can fix it — an ASK, not a pass
+    BLOCKED = "blocked"
 
 
 class Check(BaseModel):
