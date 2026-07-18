@@ -1,6 +1,6 @@
 ---
 name: kanban-worker
-description: Work cards from the shared kanban-pro board (MCP server "kanban-pro") as a pull worker — list_work to get your queue, claim_card before touching anything, move/comment per the card's flow, release when done. Use when asked to "pick up work", "work the board", process kanban cards, or when a task mentions being tracked on the board.
+description: Work cards from the shared kanban-pro board (MCP server "kanban-pro") as a pull worker — list_work to get your queue, claim_card before touching anything, move/comment per the card's state machine, release when done. Use when asked to "pick up work", "work the board", process kanban cards, or when a task mentions being tracked on the board.
 user-invocable: true
 ---
 
@@ -39,8 +39,8 @@ if your moves are being watched, because they are.
      then `move_card` to the done column.
    - stuck → `record_work_report` the open question/need/finding, `add_comment` WHY
      (typed: `blocked: <kind> — <reason>`), then `move_card` to the blocked column.
-   - Always check `list_transitions(card_id)` if a move is refused — the board's flow
-     decides what's legal, and the error names the allowed targets.
+   - Always check `list_transitions(card_id)` if a move is refused — the board's state
+     machine decides what's legal, and the error names the allowed targets.
 6. **`release_claim(card_id)`** — always, done or stuck.
 
 ## Checks — what you must prove before the card moves
@@ -69,7 +69,7 @@ record_check_result(card_id, key="browser-verify", status="passed",
   the very bug it was opened for still unverified, because an SSR `curl` returning HTTP 200 got
   recorded in place of an unrun browser check. Nobody lied. That is why this is a contract now.)
 - **A checklist is not a check.** Checklists are plain lists (subtasks, notes); ticking one proves
-  nothing and gates nothing. Only `checks` block the flow.
+  nothing and gates nothing. Only `checks` block advancement.
 
 ## Discipline
 
@@ -77,8 +77,9 @@ record_check_result(card_id, key="browser-verify", status="passed",
   doing the same job twice.
 - **Never `force=true` silently.** A forced move is allowed but always audited — if
   you must force, the same action needs an `add_comment` saying why.
-- **Respect the board's flow.** The workflow is set on the board; a card can still
-  override with `free-roam` (unrestricted) or its own inline flow. `list_transitions`
+- **Respect the board's state machine.** It is set on the board; a card can still override
+  with `free-roam` (unrestricted) or its own inline transition map in
+  `ext["kanban_pro.flow"]` (the on-card key is still spelled `flow`). `list_transitions`
   tells you which rules apply.
 - **Deletes are archive-first** by design: `archive_card` is the way to remove;
   `delete_card` only purges already-archived cards. Board/column deletes refuse while

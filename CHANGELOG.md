@@ -13,6 +13,19 @@ you need stability.
 Everything below has landed on `main` but is not tagged. The package still reports
 `0.0.1`.
 
+### Changed
+
+- **Docs now call the engine a state machine, and name the identifiers it will use.** The
+  concept a board enforces is a **state machine** (states + declared transitions) — the docs
+  say so throughout, instead of calling it a "flow". **No API changed**: `set_flow`,
+  `list_flows`, `clear_flow`, `board.flow`, `ext["kanban_pro.flow"]` and
+  `flows-default.yaml` all still ship under exactly those names, and every tool reference
+  and skill file still names what works today. A planned migration to `transitions`-based
+  identifiers (`replace_transitions`, `clear_transitions`, `list_board_transitions`) is
+  documented in [SPEC.md § Terminology](SPEC.md#terminology) — **not implemented, and it
+  will land as a hard cut with no deprecation aliases**, because two names for one
+  operation is worse than one loose name when your callers are agents.
+
 ### Added
 
 - **Checks — a card's verification contract, and the only card state that gates the flow.**

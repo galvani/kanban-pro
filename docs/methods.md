@@ -14,8 +14,8 @@ This doc lists the canonical operations, then their MCP projection. Status: refl
 wired port (`kanban_pro/ports`) and the implemented MCP projection (`kanban_pro/mcp`).
 Ops marked _(planned)_ aren't implemented yet.
 
-Configuring the behaviour these ops enforce — profiles, actors, flow rules, WIP limits,
-attention, listeners — is in [configuration.md](configuration.md).
+Configuring the behaviour these ops enforce — profiles, actors, the board's state machine,
+WIP limits, attention, listeners — is in [configuration.md](configuration.md).
 
 Conventions: `Card`/`Board`/… are the [domain models](../SPEC.md#canonical-domain-model).
 `*Patch` = partial update (only set fields apply). **†** = accepts an idempotency key
@@ -126,26 +126,34 @@ on behalf of another identity.
 Claiming does NOT move or assign — the convention "claim → assign yourself → move to
 a started column" stays visible in the change-log.
 
-### Flow (core convenience — not port ops)
+### The state machine (core convenience — not port ops)
+
+**Call the names in this table — they are what the server exposes today.** A rename to
+`replace_transitions` / `clear_transitions` / `list_board_transitions` is planned but **not
+yet available**; see [SPEC.md § Terminology](../SPEC.md#terminology) for the migration
+table. Nothing below has changed name.
 
 | Operation | Signature | Notes |
 |---|---|---|
-| legal moves | `list_transitions(card_id, board_id?)` | the card's legal target columns *right now* + the resolved flow and where it came from (inline `ext["kanban_pro.flow"]` → `board.flow` by column id → backend workflow → free) |
-| list flows | `list_flows()` | each board's flow — `{boards: {board_id: {transitions}\|null}, free_roam_scheme, scheme_ext_key, presets}`; a board with no flow is free-roam |
-| set board flow | `set_flow(board_id, transitions)` | replace the whole board flow (`{from_col_id: [to_col_id, …]}`); every referenced column id must exist on the board — a dangling ref is refused. `{}` clears it |
-| set one lane | `set_transitions(board_id, from_column_id, to_column_ids)` | set just one lane's out-edges, leaving the rest; `[]` clears that lane |
-| clear board flow | `clear_flow(board_id)` | drop the flow → free-roam board |
-| onboard a board | `init_board(board_id, name?, preset="agent-lifecycle", id_scheme?, anonymous_writes="refuse")` | create a NEW board from a preset (`blank`, `simple-kanban`, `docs`, `agent-lifecycle`) — columns + a matching flow, built together so they can't dangle. `id_scheme` fixes the shape of this board's card ids; `anonymous_writes` is the board's identity policy (below). Import onboarding is the `kanban-pro-migrate` CLI, not this tool |
+| legal moves | `list_transitions(card_id, board_id?)` | the card's legal target columns *right now* + the resolved machine and where it came from (inline `ext["kanban_pro.flow"]` → `board.flow` by column id → backend workflow → free) |
+| list every board's map | `list_flows()` | each board's transitions — `{boards: {board_id: {transitions}\|null}, free_roam_scheme, scheme_ext_key, presets}`; a board with none is free-roam |
+| replace a board's map | `set_flow(board_id, transitions)` | replace the board's whole transition map (`{from_col_id: [to_col_id, …]}`); every referenced column id must exist on the board — a dangling ref is refused. `{}` clears it |
+| set one state's edges | `set_transitions(board_id, from_column_id, to_column_ids)` | set just one state's out-edges, leaving the rest; `[]` clears that state |
+| clear a board's map | `clear_flow(board_id)` | drop the transitions → free-roam board |
+| onboard a board | `init_board(board_id, name?, preset="agent-lifecycle", id_scheme?, anonymous_writes="refuse")` | create a NEW board from a preset (`blank`, `simple-kanban`, `docs`, `agent-lifecycle`) — columns + a matching transition map, built together so they can't dangle. `id_scheme` fixes the shape of this board's card ids; `anonymous_writes` is the board's identity policy (below). Import onboarding is the `kanban-pro-migrate` CLI, not this tool |
 
-Flow is **board data** (`board.flow`, keyed by the board's own column ids), administered
-over MCP via `set_flow`/`set_transitions`/`clear_flow` — not a YAML file. A flow edit
-emits a `board.updated` event. `move_card` enforces the resolved flow; `force=true`
+`list_transitions` is the per-card **runtime** question ("where can this card go now");
+`list_flows` / `set_flow` / `clear_flow` **administer** a board's map. Keep them apart.
+
+The machine is **board data** (`board.flow`, keyed by the board's own column ids),
+administered over MCP via `set_flow`/`set_transitions`/`clear_flow` — not a YAML file. An
+edit emits a `board.updated` event. `move_card` enforces the resolved machine; `force=true`
 overrides it and stamps `forced: true` on the `card.moved` event — never silent.
 
 ### Checks (core convenience — not port ops)
 
-`Card.checks[]` — the card's **verification contract**, and the only card state that gates the
-flow. A Check is **declared** (what must be proven before this card advances) and later
+`Card.checks[]` — the card's **verification contract**, and the only card state that gates a
+card's advance. A Check is **declared** (what must be proven before this card advances) and later
 **resolved** (what happened when someone ran it, with evidence). Those are two writes by two
 parties, and that split is the whole design: *the party being gated does not decide what it is
 gated on.*
@@ -183,10 +191,10 @@ party being gated delete the gate. (Same reasoning as the `ext.work_report` guar
 | at onboarding | — | `init_board` does not set it; call `set_check_gate` after. For `agent-lifecycle` the merge boundary is `<board>:waiting-for-mr` + `<board>:done` |
 
 Entry into a gated column is refused (`Conflict`, naming the failing keys) while any required
-check is not `passed` — validated in `AugmentingBackend`, **beside the flow and WIP rules**, on
-**every way in**: `move_card`, `add_placement`, and `create_card` (a card must not be *born* in a
-gated lane). `force=true` overrides `move_card` and stamps `forced: true` on the event forever: an
-honest escape hatch, never a silent one.
+check is not `passed` — validated in `AugmentingBackend`, **beside the transition and WIP
+rules**, on **every way in**: `move_card`, `add_placement`, and `create_card` (a card must
+not be *born* in a gated lane). `force=true` overrides `move_card` and stamps
+`forced: true` on the event forever: an honest escape hatch, never a silent one.
 
 **A card with NO checks is refused too.** An empty contract is not a pass — it is a card nobody
 said how to prove, and after the fact that is indistinguishable from a verified one. A card that
@@ -272,7 +280,7 @@ argument. What you get and what you give up:
 
 | | shared placement |
 |---|---|
-| lanes | **independent** — `in-progress` on board A and `in-review` on board B at once, each validated against that board's own flow |
+| lanes | **independent** — `in-progress` on board A and `in-review` on board B at once, each validated against that board's own state machine |
 | title, description, checklists, labels, comments, relations | **shared** — one record, so nothing can drift and nothing needs syncing |
 | work report, attention flag, claim | **shared, globally one per card** — the origin board sees the receiver's plan/findings/verdict live; but two boards can therefore never hold two *states* |
 | id | minted once, from the card's **first** board — a `KAN-7` placed on a `seq:OPS` board still reads `KAN-7` |
@@ -297,8 +305,8 @@ patch semantics, Q17):
 
 | Key | Owner | Meaning |
 |---|---|---|
-| `kanban_pro.scheme` | flow engine | only `"free-roam"` is meaningful now (frees the card); named schemes are gone — the board's flow (`board.flow`) governs otherwise |
-| `kanban_pro.flow` | flow engine | inline ONE-card flow `{states, transitions}` (name-based) — precedence over the board flow, enforced even on a flowless board; malformed → falls back to the board flow + warning |
+| `kanban_pro.scheme` | state machine | only `"free-roam"` is meaningful now (frees the card); named schemes are gone — the board's own map (`board.flow`) governs otherwise |
+| `kanban_pro.flow` | state machine | inline ONE-card machine `{states, transitions}` (name-based) — precedence over the board's map, enforced even on a board that declares none; malformed → falls back to the board's map + warning |
 | `kanban_pro.attention` | attention signal | `{reason, raised_by, for, severity}` — needs a decision/input. `severity` ∈ `block` (default; halts the card) / `warn` / `info`; absent = `block` (pre-severity flags). Advisory: kanban-pro exposes it (`core.recording.attention_blocks`), consumers act on it |
 | `kanban_pro.origin` | whoever creates the card | **where this card came from**, in any external system: `{id, url}` — e.g. `{"id": "PROJ-123", "url": "https://…/browse/PROJ-123"}`. Deliberately system-agnostic (Jira, GitHub, Linear, a doc) and self-contained: the card carries its own url, so kanban-pro needs no per-tracker config and knows nothing about any tracker. The UI renders it as a link (http/https only). **Provenance, not state** — kanban-pro never fetches the origin's status; see below |
 | `kanban_pro.copied_from` | cross-mount copy (queued) | provenance link `"<mount>/<card-id>"` |
@@ -446,7 +454,7 @@ All under the `kanban://` scheme — **9 today**:
 | `kanban://capabilities` | Active provider's `Capability` set, each with its `Fulfilment` (`native` / `polyfilled` / `unavailable`) — **how a harness learns what this kanban can do.** |
 | `kanban://boards` / `board/{board_id}` / `card/{card_id}` | Read-through canonical data. |
 | `kanban://domain` | The canonical domain model. |
-| `kanban://workflow` | Per-board flow — the legal column→column moves and how a card's flow resolves. |
+| `kanban://workflow` | Per-board state machine — the legal column→column moves and how a card's machine resolves. |
 | `kanban://work-distribution` | How work is claimed and routed. |
 | `kanban://work-report-schema` | Sections + write rules for `record_work_report`. |
 | `kanban://event-schema` | Change-log event shape. |

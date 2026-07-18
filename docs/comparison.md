@@ -13,8 +13,8 @@ board, you almost certainly want one of the alternatives below, not this.** Read
 Everything else it does — cards, columns, comments, labels, archive — is table stakes.
 These four are the ones nothing else in the survey combines:
 
-1. **Enforced flow** — the server *refuses* an illegal column transition, with an audited
-   `force` override. (Not a lint. Not an automation that fires afterwards.)
+1. **Enforced state machine** — the server *refuses* an illegal column transition, with an
+   audited `force` override. (Not a lint. Not an automation that fires afterwards.)
 2. **WIP limits enforced on write** — the move is rejected, not highlighted in red.
 3. **Resumable cursor change-feed** — an append-only log a consumer tails from a stored
    cursor, with long-poll, missing nothing while it was down.
@@ -25,7 +25,7 @@ These four are the ones nothing else in the survey combines:
 
 ✅ yes · ⚠️ partial or soft · ❌ no
 
-| Product | Licence | Self-host | Multi-user | MCP | Enforced flow | WIP on write | Resumable cursor | Claim/lease |
+| Product | Licence | Self-host | Multi-user | MCP | Enforced state machine | WIP on write | Resumable cursor | Claim/lease |
 |---|---|---|---|---|---|---|---|---|
 | **kanban-pro** | AGPL-3.0 | ✅ | ❌ single | ✅ native | ✅ | ✅ | ✅ | ✅ |
 | [Jira](https://developer.atlassian.com/cloud/jira/platform/rest/v3/) | Proprietary | ⚠️ DC, [EOL 2029](https://www.atlassian.com/licensing/data-center-end-of-life) | ✅ | ✅ [official GA](https://github.com/atlassian/atlassian-mcp-server) | ✅ validators | ⚠️ soft | ⚠️ org audit only | ❌ |
@@ -94,7 +94,7 @@ Stated plainly, because the README used to imply an empty field:
 - **Self-hosted is table stakes.** Every open-source competitor is self-hosted.
 - **WIP limits are not unique.** eyalzh/kanban-mcp enforces them; Wekan blocks on a full
   list (whether server-side is unverified).
-- **The enforced flow state machine is not a new idea** — Jira has shipped exactly this for
+- **The enforced state machine is not a new idea** — Jira has shipped exactly this for
   ~20 years. The novelty is having it in a self-hosted, MCP-first agent board.
 - **Structured work reports are not unique.** multidimensionalcats/kanban-mcp already ships
   them with cycle-time metrics.
@@ -107,8 +107,9 @@ Stated plainly, because the README used to imply an empty field:
 ## Correction to the previous "no prior art" claim
 
 The README used to assert the concept combination "has no direct prior art". That is
-**true only of the precise bundle** — claim/lease + resumable cursor + enforced flow +
-capability-honest adapters — and the old wording overreached by implying a green field.
+**true only of the precise bundle** — claim/lease + resumable cursor + enforced state
+machine + capability-honest adapters — and the old wording overreached by implying a green
+field.
 
 Closest prior art, which the README should name rather than imply away:
 [multidimensionalcats/kanban-mcp](https://github.com/multidimensionalcats/kanban-mcp),

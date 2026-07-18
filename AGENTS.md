@@ -24,7 +24,7 @@ kanban_pro/
   ports/      # KanbanBackend Protocol + Capability/Fulfilment + canonical error taxonomy
   adapters/   # one module per backend, each implements the port
   core/       # the one service: augmenting dispatch (adapter + overlay), dedupe,
-              # change-log, flow engine, work reports
+              # change-log, the state machine, work reports
   mcp/        # MCP server (PRIMARY interface) — 46 tools + 9 resources
   api/        # FastAPI: serves the web UI (snapshot + SSE + card detail). Secondary.
   migrate.py  # kanban-pro-migrate — copy any profile into any other
@@ -40,10 +40,15 @@ from a connection with no identity, so nothing can land in the log as `actor: un
 
 **Before changing code, read [docs/internals.md](docs/internals.md)** — the layer stack,
 the invariants you must not break, the 23 event kinds, `ext` versioning, and the traps
-(e.g. the workflow lives on the board as `board.flow` by column id — set via `set_flow`,
-NOT a config file; the adapter registry is in `config.py`, not `adapters/__init__.py`).
-Design rationale: [SPEC.md](SPEC.md)
+(e.g. the state machine lives on the board as `board.flow` by column id — set via
+`set_flow`, NOT a config file; the adapter registry is in `config.py`, not
+`adapters/__init__.py`). Design rationale: [SPEC.md](SPEC.md)
 (authoritative); adapter recipe: [docs/adapter-structure.md](docs/adapter-structure.md).
+
+Prose calls it a **state machine** — a card occupies a state and may move only along
+declared transitions. The shipping identifiers still say `flow` (`set_flow`, `list_flows`,
+`clear_flow`, `board.flow`, `core/flow.py`); those are what you call today. The rename
+table is [SPEC.md § Terminology](SPEC.md#terminology).
 
 ## Conventions
 

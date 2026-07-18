@@ -34,8 +34,8 @@ new: list_work                        # my cards + legal moves inline, one call
      → move to done|blocked + release_claim
 ```
 
-Plus capabilities the old board never had: flow schemes per card (docs tasks skip
-review), audited `force`, `list_changes` cursors instead of board polling, WIP
+Plus capabilities the old board never had: a per-card state machine scheme (docs tasks
+skip review), audited `force`, `list_changes` cursors instead of board polling, WIP
 enforcement, subcard decomposition, one board shared with Claude Code under distinct
 actors.
 
@@ -54,6 +54,9 @@ actors.
 | `kanban_heartbeat` | `heartbeat_claim` | |
 | (dispatcher CAS claim) | `claim_card` / `release_claim` | now available to ANY agent |
 | (none) | `list_transitions`, `list_flows`, `list_changes` | new capabilities |
+
+Tool names above are the ones that work today. Prose in this repo calls the transition
+map a **state machine**; the rename table is [SPEC.md § Terminology](../SPEC.md#terminology).
 
 ## Phases
 

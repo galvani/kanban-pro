@@ -1,5 +1,51 @@
 # kanban-pro — Journal
 
+## 2026-07-18 — The engine is a state machine; the identifier should be `transitions`, not `state_machine`
+
+A docs-only pass. The engine is now called a **state machine** throughout the prose, and
+[SPEC.md § Terminology](SPEC.md#terminology) carries the mental model, the naming map, and a
+migration table for identifiers. No code moved: `set_flow` / `list_flows` / `clear_flow` /
+`board.flow` / `ext["kanban_pro.flow"]` / `flows-default.yaml` all still ship as spelled.
+
+**The interesting part is what the analysis changed.** `docs/state-machine-rename-plan.md`
+proposed renaming `flow` → `state machine` everywhere, on the premise that "flow" is vague.
+Reading the actual tool surface found a sharper defect: **`set_flow` replaces the whole
+transition map and `set_transitions` sets one lane's out-edges — the same operation at two
+granularities, named as if they were two concepts.** Nothing in the names says one is the
+partial-update form of the other. `set_state_machine` beside `set_transitions` reproduces
+that ambiguity precisely and adds new vocabulary on top; `replace_transitions` beside
+`set_transitions` resolves it and adds none. So the end state is **`transitions` for
+identifiers, "state machine" for prose** — two layers, two words, deliberately.
+
+The tell was in the source. Every docstring explaining `flow` reaches for a different word
+to do it: "Every board's *workflow*", "Replace a board's whole *workflow*", "Drop a board's
+*workflow* entirely". A name that cannot explain itself in its own vocabulary is the one
+to replace — and it also means "workflow" was the runner-up and was rejected for being
+"flow" with a prefix.
+
+**Deprecation aliases are rejected, not deferred.** The plan recommended shipping new names
+with the old kept as aliases — correct for a normal library, wrong here. The callers are LLM
+agents, and two names for one operation with nothing marking which is canonical doubles the
+disambiguation on every call. One slightly-loose name beats two correct ones. The code rename,
+when it happens, is a hard cut coordinated with kanban-dispatcher and the bundled skills.
+
+**The rule that kept this pass honest:** anything an agent copies in order to make a call
+stays the name that works TODAY. Prose can say "state machine" freely because prose cannot be
+dialled, but `examples/skills/*` and `docs/methods.md` are read by agents that then call what
+they find — so every tool name in them is unchanged and verified. Docs that record history
+(`CHANGELOG.md` past entries, this journal, `docs/flow-in-db-plan.md`) keep the old names
+because they describe what actually shipped.
+
+Two departures from the superseded plan worth noting: `docs/flow-in-db-plan.md` was **not**
+renamed — it is named after a real shipped branch and this journal links to it — and no
+version bump was taken, because a docs pass does not earn one.
+
+**Loose end (code-side).** The `<!-- generated:tool-reference -->` blocks inside the skill
+files are generated from Python docstrings (`uv run python -m tests.toolref --write`), and
+those docstrings still say "workflow". So the hand-written prose above each block now says
+"state machine" while the generated block below it says "workflow". Fixing that means editing
+docstrings and regenerating — code, not docs, so it was out of scope here.
+
 ## 2026-07-16 — Every report item is stamped — and the stamp stopped disappearing with age
 
 The findings stamp now covers the whole work report: plan, checks, needs, questions, analysis_log

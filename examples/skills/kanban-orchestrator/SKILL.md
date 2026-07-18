@@ -1,6 +1,6 @@
 ---
 name: kanban-orchestrator
-description: Manage the shared kanban-pro board (MCP server "kanban-pro") as an orchestrator — turn goals into cards (subcards via parent/child relations), set up each board's workflow (columns + the legal transitions between them), assign and prioritize, watch progress via the change-feed cursor, unblock. Never works cards itself. Use when asked to plan work onto the board, decompose a project into cards, report board status, or route/unblock work.
+description: Manage the shared kanban-pro board (MCP server "kanban-pro") as an orchestrator — turn goals into cards (subcards via parent/child relations), set up each board's state machine (columns + the legal transitions between them), assign and prioritize, watch progress via the change-feed cursor, unblock. Never works cards itself. Use when asked to plan work onto the board, decompose a project into cards, report board status, or route/unblock work.
 user-invocable: true
 ---
 
@@ -18,9 +18,10 @@ yourself implementing, stop and create a card instead.
    `create_card` each, then `add_relation {kind: "parent", from_card: <parent>,
    to_card: <child>}`. A piece someone will move/own/comment = a subcard; a mere
    tick-box = a checklist item on the parent.
-3. **Cards inherit the board's flow** — there is no per-card scheme to pick. A genuinely
-   rule-free card can opt out with `ext["kanban_pro.scheme"] = "free-roam"`, or carry its
-   own one-off flow in `ext["kanban_pro.flow"]`. See *Setting up a board's workflow*.
+3. **Cards inherit the board's state machine** — there is no per-card scheme to pick. A
+   genuinely rule-free card can opt out with `ext["kanban_pro.scheme"] = "free-roam"`, or
+   carry its own one-off state machine in `ext["kanban_pro.flow"]` (the on-card key is still
+   spelled `flow`). See *Setting up a board's state machine*.
 4. Place cards in a backlog/ready column (`list_columns` shows categories); set
    assignees only when you know who should pull it — unassigned cards appear in every
    worker's `list_work`.
@@ -31,7 +32,7 @@ yourself implementing, stop and create a card instead.
 
 ## Declaring checks — what "done" means, decided before the work starts
 
-`checks[]` are a card's verification contract, and the **only** card state that gates the flow.
+`checks[]` are a card's verification contract, and the **only** card state that gates advancement.
 You declare them; the worker records outcomes with evidence; only `passed` advances the card.
 
 ```
@@ -54,22 +55,24 @@ declare_checks(card_id, [
 - **A checklist is not a check.** Checklist items are tick-boxes and gate nothing. If it must be
   true before the card moves, it is a check.
 
-## Setting up a board's workflow
+## Setting up a board's state machine
 
-The workflow lives ON the board (`board.flow`): the legal column→column moves, keyed by
-column id. You administer it — workers only follow it.
+The state machine lives ON the board (the model field is still `board.flow`): each column is
+a state, and the transition map declares the legal column→column moves, keyed by column id.
+You administer it — workers only follow it.
 
-- **New board?** `init_board(board_id, name?, preset)` scaffolds columns + a matching flow
-  in one call. Presets: `agent-lifecycle` (the full swarm pipeline), `simple-kanban`
-  (todo/doing/done), `docs` (no review gate), `blank` (columns-only, free movement). To
-  onboard from an existing board instead, use the `kanban-pro-migrate` CLI.
+- **New board?** `init_board(board_id, name?, preset)` scaffolds columns + a matching
+  transition map in one call. Presets: `agent-lifecycle` (the full swarm pipeline),
+  `simple-kanban` (todo/doing/done), `docs` (no review gate), `blank` (columns-only, free
+  movement). To onboard from an existing board instead, use the `kanban-pro-migrate` CLI.
 - **Existing board?** `set_transitions(board_id, from_column_id, to_column_ids)` sets one
   lane's out-edges; `set_flow(board_id, transitions)` replaces the whole map;
-  `clear_flow(board_id)` drops it (free movement). Every edge must reference a real column
-  — a dangling id is refused, and deleting a column strips edges that named it, so the flow
-  can't drift from the columns.
-- A column named in no edge stays free (an ungoverned scratch lane). Read any board's flow
-  with `list_flows()`.
+  `clear_flow(board_id)` drops it (free movement). The administration tools are still
+  spelled with the old word — `set_flow`/`clear_flow` are the names that work today. Every
+  edge must reference a real column — a dangling id is refused, and deleting a column strips
+  edges that named it, so the state machine can't drift from the columns.
+- A column named in no edge stays free (an ungoverned scratch lane). Read any board's
+  transition map with `list_flows()`.
 
 ### Two board settings you own, and must not guess at
 
@@ -101,8 +104,8 @@ column id. You administer it — workers only follow it.
   `list_work`, so nothing frees them but you: watch `wait_changes` for `attention.raised`,
   answer via `answer_work_report_question`, then `clear_attention`. A flag nobody is watching
   is a stalled card, and it will not announce itself.
-- Refused moves are information: `list_transitions(card_id)` shows what the board's flow
-  allows. Use `force=true` only for deliberate exceptions, always with a
+- Refused moves are information: `list_transitions(card_id)` shows what the board's state
+  machine allows. Use `force=true` only for deliberate exceptions, always with a
   comment saying why.
 - WIP-limit conflicts on a column mean the team is overloaded there — rebalance
   (move something out) instead of forcing in.

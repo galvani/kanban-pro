@@ -90,7 +90,7 @@ directory — `changelog-<profile>.db`, `claims-<profile>.db`, and `dedupe-<prof
 
 A card id defaults to a 32-hex uuid, which is a lot to read back or paste into a tool
 call. The shape is a **board setting**, not a server flag: it's chosen when the board is
-created and lives on the board, like its flow.
+created and lives on the board, like its state machine.
 
 | `id_scheme` | Example id | What it is |
 |---|---|---|
@@ -184,8 +184,8 @@ Two consequences worth knowing before you list a lane:
 
 ## 4. WIP limits
 
-A WIP limit lives **on the column**, not in the board flow. Set it with `update_column`
-(or in the UI), and every subsequent move into a full column is rejected:
+A WIP limit lives **on the column**, not in the board's state machine. Set it with
+`update_column` (or in the UI), and every subsequent move into a full column is rejected:
 
 ```
 agent> move_card PRO-12 → doing
@@ -195,59 +195,65 @@ agent> move_card PRO-12 → doing
 It's enforced by kanban-pro itself, over any backend — including backends that have no
 concept of a WIP limit. Nothing is stored in the backend to make it work.
 
-> A WIP limit is a property of the column, never of the board flow — the flow governs
+> A WIP limit is a property of the column, never of the state machine — the machine governs
 > *which moves are legal*, the column governs *how many cards may sit in it*. Set limits
 > on columns.
 
 ---
 
-## 5. Workflow rules (the board flow)
+## 5. Workflow rules (the board's state machine)
 
-By default a card can move anywhere. A **flow** turns the board into a state machine: it
-names which column→column transitions are legal. The flow is **board data**, not a config
-file — it lives on `board.flow` and is administered over MCP. There is no `flows.yaml` and
-no `KANBAN_PRO_FLOWS` env var (both retired); a board carries its own flow, keyed by that
+By default a card can move anywhere. Declaring transitions turns the board into a **state
+machine**: a card occupies a state (a column) and may move only along the declared
+column→column edges. The transition map is **board data**, not a config file — it lives on
+`board.flow` and is administered over MCP. There is no `flows.yaml` and no
+`KANBAN_PRO_FLOWS` env var (both retired); a board carries its own map, keyed by that
 board's own column ids.
+
+> The stored field is still spelled `board.flow`, and the tools are still `set_flow` /
+> `list_flows` / `clear_flow` — those are the names that work today. The end-state names
+> are in [SPEC.md § Terminology](../SPEC.md#terminology); nothing has been renamed in the
+> code yet.
 
 ### The shape
 
 `board.flow` is `{transitions: {from_column_id: [to_column_id, …]}, auto_reset_attempts_on_reassign}`.
-Each edge references a real column id **on this same board**, so a flow can never dangle
-(unlike a name-matched external scheme). **No flow, or an empty `transitions` → the whole
-board is free-roam.** The flow engine is opt-in; it never appears uninvited.
+Each edge references a real column id **on this same board**, so the map can never dangle
+(unlike a name-matched external scheme). **No map, or an empty `transitions` → the whole
+board is free-roam.** The state machine is opt-in; it never appears uninvited.
 
 ### Administering it (over MCP)
 
 | Tool | Effect |
 |---|---|
-| `set_flow(board_id, transitions)` | replace the whole board flow. Every referenced column id must exist on the board — a dangling ref is refused. `{}` clears it. |
-| `set_transitions(board_id, from_column_id, to_column_ids)` | set just one lane's out-edges, leaving the rest. `[]` clears that lane. |
-| `clear_flow(board_id)` | drop the flow entirely → free-roam. |
+| `set_flow(board_id, transitions)` | replace the board's whole transition map. Every referenced column id must exist on the board — a dangling ref is refused. `{}` clears it. |
+| `set_transitions(board_id, from_column_id, to_column_ids)` | set just one state's out-edges, leaving the rest. `[]` clears that state. |
+| `clear_flow(board_id)` | drop the map entirely → free-roam. |
 
-A flow edit emits a `board.updated` event. A **new** board is usually seeded with a flow
-rather than built edge-by-edge: `init_board(board_id, name?, preset=…)` materialises
-columns + a matching flow together (built as one unit, so they can't dangle). Presets:
+An edit emits a `board.updated` event. A **new** board is usually seeded with a transition
+map rather than built edge-by-edge: `init_board(board_id, name?, preset=…)` materialises
+columns + a matching map together (built as one unit, so they can't dangle). Presets:
 `blank` (no columns, free-roam), `simple-kanban` (todo/doing/done), `docs`
 (todo/ready/running/done, no review gate), `agent-lifecycle` (the Hermes swarm lanes —
 `triage/ready/running/blocked/review/…`, the shape the shared board runs today). To
 onboard by IMPORT instead (from Hermes or another store), use the `kanban-pro-migrate`
 CLI, not `init_board`.
 
-### How a card picks its flow
+### How a card picks its state machine
 
 Resolution stops at the first match:
 
 1. **`ext["kanban_pro.scheme"] == "free-roam"`** — the reserved escape frees this one card,
    even on a governed board. (Named schemes are gone; `"free-roam"` is the only meaningful
    value now.)
-2. **`ext["kanban_pro.flow"]`** — a full inline `{states, transitions}` flow (name-based)
-   for this one card. Beats the board flow, and is enforced even on a **flowless** board.
-   Malformed → falls back to the board flow with a warning.
+2. **`ext["kanban_pro.flow"]`** — a full inline `{states, transitions}` machine (name-based)
+   for this one card. Beats the board's map, and is enforced even on a board that declares
+   none. Malformed → falls back to the board's map with a warning.
 3. **The board's own `board.flow`** (by column id), if set.
 4. **The backend's own workflow**, if it has one (Hermes does); else free movement.
 
 A column that appears in no edge is *unmodeled*: moves in and out of it stay free. That's
-deliberate — you can add an ad-hoc lane without rewriting the flow.
+deliberate — you can add an ad-hoc lane without rewriting the machine.
 
 ### Asking, and overriding
 
@@ -270,7 +276,7 @@ agent> move_card PRO-12 → done, force=true
 
 `board.flow.auto_reset_attempts_on_reassign: true` (per board, default true) clears a
 card's attempt counter when it changes assignee or lane, so a retried card starts fresh.
-WIP limits live on the column (§4), never on the flow.
+WIP limits live on the column (§4), never on the state machine.
 
 ---
 
@@ -469,7 +475,7 @@ one.** Cards are not copied into kanban-pro's SQLite. Concretely, in order of pr
    backend's own namespace (Hermes's extra task columns arrive verbatim as
    `ext["hermes"]`) and honours them on the way in. The data never leaves the backend.
 3. **The backend lacks the feature, but the rule stores nothing** → pure enforcement.
-   WIP limits and flow schemes are *rules*, not records: kanban-pro validates the move,
+   WIP limits and state machines are *rules*, not records: kanban-pro validates the move,
    then delegates it. Nothing is persisted anywhere, so there is nothing to split. This
    is why they work over every backend. Reported as `polyfilled`.
 4. **The backend lacks the feature and it has data** → kanban-pro supplies storage,
@@ -488,7 +494,7 @@ backends with nowhere at all to put it.
 > **Status, honestly:** write-through encoding is **designed but not implemented** (see
 > SPEC decision 2 and TODO). Today, the Tier-2 polyfills — comments and relations over a
 > backend that lacks them — are held in the overlay, keyed to backend ids. Tier-1
-> enforcement (WIP, flow) stores nothing, as described. Deletes routed through kanban-pro
+> enforcement (WIP, the state machine) stores nothing, as described. Deletes routed through kanban-pro
 > garbage-collect the matching overlay rows; reconciling *out-of-band* backend deletes is
 > also still to build.
 

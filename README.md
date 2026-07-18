@@ -28,21 +28,31 @@ right now? What's blocked? What did it finish while I slept? There is no board t
 both you and the agents can see and update.
 
 kanban-pro is that board — and, once you have more than one agent, rather more than a
-board. It's a real kanban (boards, columns, cards, comments) served over **MCP**, the
+board. A kanban board is a passive signalling surface: no move is illegal, and the rules
+live in your team's habits. That works when the workers are people who can be told. It
+does not survive a cheap model on a long unattended run. So underneath the board there is
+a **state machine** (a card may move only along transitions you declared), **gates** (a
+card cannot advance until verification someone *else* specified has been recorded against
+it), and a **leased work queue** (a claim expires, so a crashed agent's card comes back).
+The board is what you watch and intervene through; those three are what actually hold.
+
+It's a real kanban (boards, columns, cards, comments) served over **MCP**, the
 protocol your agent harness already speaks, so registering it once turns every agent
 session into a worker on a shared, **rule-enforced pipeline**: it pulls its own card,
 leases it so nobody else takes it, moves it only along transitions you declared legal,
 reports what it found, and asks you when it's stuck. Every one of those steps is stamped
 with which agent did it. Concretely:
 
-- **Make the pipeline strict, not suggested.** Each board carries a **flow** — a state
-  machine over its columns (`ready → running → review → done`, and nothing else), set over
-  MCP with `set_flow`/`set_transitions` and stored on the board itself (no config file). An
+- **Make the pipeline strict, not suggested.** Each board carries a **state machine** over
+  its columns (`ready → running → review → done`, and nothing else), stored on the board
+  itself (no config file) and administered over MCP with `set_flow`/`set_transitions`. An
   illegal move is *refused*, not logged and allowed. Agents call `list_transitions` instead
   of guessing — and `list_work` inlines each card's legal moves, so a worker sees its
-  options without a second call. A one-off card can carry its own inline flow or the
+  options without a second call. A one-off card can carry its own inline machine or the
   `free-roam` escape, and `force=true` always works but stamps `forced: true` on the event.
   **Overrides are allowed and never silent** — the audit trail is the safeguard, not a lock.
+  (The tools are still spelled `flow`; prose calls it a state machine. See
+  [SPEC.md § Terminology](SPEC.md#terminology).)
 - **Let agents pull their own work.** `list_work` answers "what should I work on?" —
   the agent's cards, each with its legal moves inline — and an atomic claim/lease
   (TTL + heartbeat + crash-reclaim) guarantees two agents never grab the same card. A
@@ -93,7 +103,7 @@ here rather than a convention:
 |---|---|
 | Two workers pick up the same card | Atomic claim/lease. The second `claim_card` loses, deterministically. |
 | A worker dies holding a card | TTL + heartbeat. The lease expires and the card is reclaimable — no stuck lane, no cleanup job. |
-| An agent skips the review gate | The board flow refuses the transition. Not a lint, not a prompt instruction — a rejected call. |
+| An agent skips the review gate | The board's state machine refuses the transition. Not a lint, not a prompt instruction — a rejected call. |
 | An agent decides to "clean up" the board | Archive-first deletes; a live card cannot be purged; column deletes refuse while cards remain. |
 | A retried tool call creates a duplicate card | Idempotency key returns the original result, with no second change-log event. |
 | A lane silently fills up | WIP limits are enforced on every move, over any backend. |
@@ -105,7 +115,7 @@ will step outside them. These are **enforced at the API**, so drift surfaces as 
 call the agent must handle, and a deliberate override survives as evidence in the log.
 
 The pieces compose into a real pipeline. A dispatcher creates cards in `triage`. Workers
-`list_work`, claim, and move along the declared flow — `ready → running`, then `review`.
+`list_work`, claim, and move along the declared transitions — `ready → running`, then `review`.
 Each writes its plan, findings, and checks into the card's work report, so the reviewer
 inherits a **structured handoff** instead of the previous agent's transcript. A blocked
 worker raises attention and waits for your answer rather than inventing one. Meanwhile
@@ -113,8 +123,8 @@ worker raises attention and waits for your answer rather than inventing one. Mea
 the feed and wake the instant something moves — a durable, cursored queue where every
 "message" is a card you can see, reorder, and answer in a browser.
 
-The flow this board actually runs — `triage → todo → scheduled → ready → running →
-blocked → review → done`, with `waiting for mr`, a `won't do` cancel lane, the reopen
+The state machine this board actually runs — `triage → todo → scheduled → ready →
+running → blocked → review → done`, with `waiting for mr`, a `won't do` cancel lane, the reopen
 edge, and an ad-hoc `staging` lane — is the `agent-lifecycle` preset (`init_board(preset=
 "agent-lifecycle")`); `set_flow`/`set_transitions` edit it live.
 
@@ -153,7 +163,7 @@ Multiple harnesses can register the same server — each spawns its own process 
 own actor); they share the SQLite store safely.
 
 Then install the agent skills so your sessions know how to drive the board — an
-orchestrator (plan work, set up a board's flow) and a pull worker (claim/move/report):
+orchestrator (plan work, set up a board's state machine) and a pull worker (claim/move/report):
 
 ```bash
 uv run kanban-pro-mcp --install-skills            # -> ~/.claude/skills (never overwrites)
@@ -241,8 +251,8 @@ set_flow("b1", {
 ```
 
 Every edge references a real column on that board — `set_flow` refuses a dangling id, and
-deleting a column strips the edges that named it, so the flow can't drift from the columns.
-A card overrides its board's flow with `ext["kanban_pro.scheme"] = "free-roam"` (unrestricted)
+deleting a column strips the edges that named it, so the machine can't drift from the columns.
+A card overrides its board's machine with `ext["kanban_pro.scheme"] = "free-roam"` (unrestricted)
 or carries its own one-off flow inline in `ext["kanban_pro.flow"]`. A column named in no
 edge stays free, so you can keep an ad-hoc lane without governing it. **No flow at all →
 the whole board is free-roam:** enforcement is opt-in and never appears uninvited.
@@ -472,8 +482,9 @@ interface can bypass the guards or the audit trail. Directory layout:
 suite, the augmenting layer (WIP enforcement, comments/relations polyfill, honest
 capability reporting), the MCP server (46 tools + 9 resources), actor identity + the
 append-only change-log with both the `list_changes` pull feed and the `wait_changes`
-long-poll, the flow engine (per-board flow, inline per-card flows, free-roam, audited
-force), structured work reports with human-answerable questions, the push-fed web UI
+long-poll, the state machine engine (per-board transitions, inline per-card machines,
+free-roam, audited force), structured work reports with human-answerable questions,
+the push-fed web UI
 (card detail, live session-log tail, retry), and the generic migration tool — all
 tested, and verified live against a real production board.
 

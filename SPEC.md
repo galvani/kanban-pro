@@ -29,6 +29,91 @@ means a migration rewrites every caller. kanban-pro is an **anti-corruption laye
 swappable adapters at the edge. Switching backend = swapping one adapter + config,
 not touching callers.
 
+## Terminology
+
+kanban-pro is presented as a kanban board, and at the storage layer it is one. At the
+**engine** layer it stopped being kanban a while ago, and the vocabulary needs to say so.
+
+A pure kanban board is a passive signalling surface: a card has no legal destination, you
+drag it anywhere, and the rules live in your team's habits. This system **refuses illegal
+moves at the API**, **gates advancement on `checks` declared by a different party than the
+one being gated**, and **leases cards to workers with a visibility timeout**. That is a
+state machine, a work queue, and a set of quality gates — the kanban board is the surface
+you observe and intervene through, not the mechanism.
+
+### Two layers, two words
+
+This split is deliberate. Do not collapse it.
+
+- **Prose and mental model: "state machine".** A card occupies a **state** and may move
+  only along declared **transitions**. This is the right way to *explain* the engine.
+- **Identifiers and API: "transitions".** `state_machine` is a poor identifier — long,
+  academic, and (see below) it does not fix the defect it appears to fix.
+
+So: a board's **state machine** is expressed as its **transitions**. One concept, and the
+word you use depends on whether you are teaching it or calling it.
+
+### Naming map
+
+| Concept | Prose | API / identifier |
+| --- | --- | --- |
+| the graph a card moves through | state machine | `transitions` |
+| a node in it | state | `column` (unchanged) |
+| an edge | transition | `transitions` |
+| a named reusable variant | scheme | `scheme` (unchanged) |
+| verification that blocks advancement | gate | `checks` (unchanged) |
+| the no-machine escape | free-roam | `free-roam` (unchanged) |
+
+### Identifier migration — PLANNED, not yet shipped
+
+The engine currently spells this concept `flow`. **The names in the right-hand column do
+not exist yet**; the left-hand column is what you call today. Nothing in this table is
+implemented, and no alias layer is planned (see below).
+
+| Today — callable now | Planned | What it does |
+| --- | --- | --- |
+| `set_flow(board_id, transitions)` | `replace_transitions` | replace the WHOLE map |
+| `set_transitions(board_id, from_column_id, to_column_ids)` | unchanged | ONE lane's out-edges |
+| `clear_flow(board_id)` | `clear_transitions` | drop the map |
+| `list_flows()` | `list_board_transitions` | every board's map |
+| `list_transitions(card_id)` | unchanged | per-card RUNTIME query |
+| `board.flow` | `board.transitions` | the model field |
+| `BoardFlow` | `BoardTransitions` | the class |
+| `core/flow.py` | `core/transitions.py` | the module |
+
+Query and administration must stay legible as different things: `list_transitions` asks
+"what may this card do right now", while `list_board_transitions` / `replace_` / `clear_`
+administer the map. Never blur them into one name.
+
+### Why `transitions` and not `state_machine`
+
+The real defect was never that "flow" is vague. It is that **`set_flow` and
+`set_transitions` are the same operation at two granularities** — replace the whole map
+versus set one lane's out-edges — named as though they were different concepts. A reader
+cannot infer from the names that one is the partial-update form of the other. Renaming
+`set_flow` → `set_state_machine` preserves that ambiguity exactly and adds new words on
+top; `replace_transitions` beside `set_transitions` resolves it and adds none.
+
+The corroborating evidence is in the source: every docstring that explains `flow` reaches
+for a *different* word to do it — "Every board's **workflow**", "Replace a board's whole
+**workflow**", "Drop a board's **workflow** entirely". A name that cannot explain itself in
+its own vocabulary is the one to replace.
+
+**No deprecation aliases.** The usual safe path — ship the new names, keep the old as
+deprecated aliases — is wrong here, because the consumers are LLM agents. Two names for one
+operation, with nothing marking which is canonical, doubles the disambiguation on every
+call. One slightly-loose name beats two correct ones. When this lands it lands as a hard
+cut, coordinated with kanban-dispatcher and the bundled skills.
+
+### Deliberately not renamed
+
+- **`scheme`** — already reads as "which state machine applies". Not the word "flow".
+- **`checks`** — the API field stays; "gate" is prose only.
+- **`column`** — the API field stays. In engine prose a column is a *state*; in board/UI
+  prose "column" is correct and stays.
+- **`kanban`** — kept for the product name and the board surface. The shared, observable,
+  intervenable board is a genuine kanban property and worth the word.
+
 ## Core Behavior
 
 kanban-pro speaks a canonical REST API over a canonical domain model. Every request
@@ -50,8 +135,8 @@ The minimum a kanban needs, kept deliberately small and backend-neutral:
   **What `category` does and does not govern.** It answers exactly one question: *may a
   worker be handed this card?* `list_work` treats backlog/unstarted/started as workable and
   done/canceled/triage as not, which is what stops the queue from offering finished cards
-  forever. It does NOT drive the flow (transitions are declared between column **ids**, in
-  `board.flow`), and it does NOT decide the **resting lanes** (that is the board's
+  forever. It does NOT drive the state machine (transitions are declared between column
+  **ids**, in `board.flow`), and it does NOT decide the **resting lanes** (that is the board's
   `auto_clear_attention_columns`, and it governs *attention*, not the queue).
 
   Those two look like one concept called "done" and are not, so do not merge them: a
@@ -72,7 +157,7 @@ The minimum a kanban needs, kept deliberately small and backend-neutral:
 - **Check** (nested on Card) — **`key`** (the join name; unique per card, no separate `id`),
   `text`, `required` (default true), `status` ∈ `pending|passed|failed|skipped|blocked`,
   `evidence?`, `checklist_item_id?`. The card's **verification contract, and the only card state
-  that gates the flow.** Split in two on purpose: **declared** by whoever specifies the work
+  that gates advancement.** Split in two on purpose: **declared** by whoever specifies the work
   (`declare_checks`) and **resolved**, with evidence, by whoever does it (`record_check_result`).
   The party being gated cannot add, rename or drop what it is gated on — **enforced**, not asked
   for: whoever holds the card's claim is refused `declare_checks`/`retract_check` outright. Only
@@ -262,9 +347,8 @@ a placement. The placement *set* changes only via the explicit `add_placement` /
 
 **Share the card, do not copy it (decided 2026-07-14).** When work on one board has to be
 picked up on another — a second board pulls a task in, an agent takes on someone else's
-item — the answer is `add_placement`, giving one card two lanes. It is NOT a copy, and
-kanban-pro deliberately ships **no `copy_card` / `duplicate_card`**. The reasoning, so it
-isn't relitigated:
+item — the answer is `add_placement`, giving one card two lanes. It is NOT a copy. The
+reasoning, so it isn't relitigated:
 
 - **A placement is a lane, not a status.** The card can sit in `in-progress` on the origin
   board and `in-review` on the receiving board *at the same time*, each lane governed by
@@ -284,7 +368,16 @@ isn't relitigated:
   different *lanes* but never different *states*. If both sides must be worked concurrently
   by different actors, each with their own lease, their own questions and their own report,
   a shared card is the wrong tool — and that is the only case that would justify a real
-  child card. It hasn't come up; do not build the copy tool speculatively for it.
+  child card. It hasn't come up; do not build a child-card mechanism speculatively for it.
+
+**Amendment — `copy_card` shipped (2026-07-18).** This decision originally ended "kanban-pro
+deliberately ships no `copy_card` / `duplicate_card`". It does ship one, for the case the
+reasoning above does not cover: taking a card that is **not yours to work** and trying it
+anyway (a spike, an experiment). The copy is deliberately *detached* — comments, work report,
+attention, claim, assignees and `ext` are all dropped, and a `duplicates` relation is the only
+link back. Everything above still holds for the case it was written about: when you mean to
+actually take the work on, `add_placement` shares the card and sharing is write-back by
+construction. Sharing remains the default; copying is the escape for work you have no claim to.
 
 The corollary is that multi-placed cards are a **routine** shape, not an exotic one, so any
 code that reaches for `card.placements[0]` is a bug — the placement must be selected by the

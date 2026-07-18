@@ -85,10 +85,13 @@ Core exists: `AugmentingBackend` + `BaseAdapter` + contract suite, WIP enforceme
 - [ ] **`list_users()` / `get_user(id)`** — without them a caller can't discover valid ids
   for `assignees[]` or `Comment.author`. Prereq for agent assignees.
 
-## Flow engine — hooks and the rest
+## State machine engine — hooks and the rest
+
+The engine is a state machine: a card occupies a state and may move only along declared
+transitions. The identifiers still say `flow` — see [SPEC.md § Terminology](SPEC.md#terminology).
 
 Shipped: the YAML loader (fail-fast), named schemes, per-card scheme, inline one-card
-flows, the full resolution chain, transition enforcement, audited `force`,
+machines, the full resolution chain, transition enforcement, audited `force`,
 `list_transitions`/`list_flows`, the hermes native-transitions hook.
 
 - [ ] **Hooks**, reserved in the syntax from day one, split into two kinds:
@@ -106,11 +109,11 @@ flows, the full resolution chain, transition enforcement, audited `force`,
   **Design questions still open:** sync (blocking validators) vs async (post-actions); how
   hooks interact with the change-log and idempotency; failure semantics — does a failing
   post-action roll back the move?
-- [ ] **Flow-level `wip_limits:` key** — currently parsed and *silently ignored*; column
+- [ ] **Scheme-level `wip_limits:` key** — currently parsed and *silently ignored*; column
   `wip_limit` is the enforced one. Either implement or reject the key loudly.
-- [ ] **Runtime-editable flows** (store-backed via the API). YAML stays the seed.
-- [ ] **UI:** flows view, scheme badge on the card modal, legal-target highlighting during
-  drag, and a `scheme=` filter on list surfaces.
+- [ ] **Runtime-editable state machines** (store-backed via the API). YAML stays the seed.
+- [ ] **UI:** state-machine view, scheme badge on the card modal, legal-target
+  highlighting during drag, and a `scheme=` filter on list surfaces.
 
 ## Agent-native kanban
 
@@ -131,8 +134,8 @@ flows, the full resolution chain, transition enforcement, audited `force`,
 - [ ] **Subcard ergonomics** (subcards work today via PARENT/CHILD relations): (a) atomic
   one-call spawn — `parent_id` on `create_card`, since two-call create+relate can orphan on
   a crash between them; (b) `subcards(card_id)` returning child *cards* with board/column
-  context, not relation edges; (c) roll-up as a flow hook — "all children done → move the
-  parent".
+  context, not relation edges; (c) roll-up as a state-machine hook — "all children done →
+  move the parent".
 - [ ] **Tags = the existing Labels** (ruled: one concept, no parallel entity). Build
   label-registry port ops + `tag_card`/`untag_card` + a label filter on listings, with
   **auto-create-on-use**. Boundary: tags classify (`backend`, `bug`), they never carry

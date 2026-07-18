@@ -192,7 +192,7 @@ Fold `list_changes` into a per-card lane history:
 | Event | What it tells you |
 |---|---|
 | `card.created` | when work entered, who filed it |
-| `card.moved` | every transition — **`data.forced` = someone overrode the flow** |
+| `card.moved` | every transition — **`data.forced` = someone overrode the state machine** |
 | `attention.raised`/`.cleared` | where it stuck, who was asked, how long until answered |
 | `comment.added` | dispatcher backstops, quota/gateway errors, worker narration |
 | `relation.added` | splits; `duplicates` = uncoordinated parallel work |
@@ -295,7 +295,7 @@ Rules for the entries you propose:
 - **Don't rewrite a SOUL for a model failure.** Check `history.db` first. A worker that
   "gave up mid-task" may simply have been truncated (`finish_reason=length`).
 - **A `forced` move is not misbehaviour by default.** Forcing is legal and audited — it
-  signals the *flow* may be wrong, not the agent.
+  signals the board's *state machine* may be wrong, not the agent.
 - **Actors are not people.** `agent:prepare` running six times is one dispatcher bug, not
   six mistakes.
 - **A duplicate is not automatically waste.** Real case: two parallel implementations,

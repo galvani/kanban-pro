@@ -25,7 +25,7 @@ cli/  ──┘         │                  but its writes are refused (default
                   │                  attention, list_work
                   ▼
             AugmentingBackend        capability dispatch: delegate / polyfill /
-                  │                  refuse; Tier-1 WIP + flow enforcement
+                  │                  refuse; Tier-1 WIP + transition enforcement
                   ▼
               adapter               native · memory · hermes
                   │                  (declares only what it does NATIVELY)
@@ -76,7 +76,7 @@ Per capability, decides:
 | | |
 |---|---|
 | **NATIVE** | the adapter declared it → delegate |
-| **POLYFILLED** | kanban-pro fulfils it: *Tier-1 enforcement* (WIP, flow — pure rules, **nothing stored**) or *Tier-2 overlay data* (comments, relations, keyed to backend ids) |
+| **POLYFILLED** | kanban-pro fulfils it: *Tier-1 enforcement* (WIP, the state machine — pure rules, **nothing stored**) or *Tier-2 overlay data* (comments, relations, keyed to backend ids) |
 | **UNAVAILABLE** | neither → canonical `not_supported` |
 
 `WIP_LIMITS` is always polyfilled. `WORKFLOW` is polyfilled only when `flows is not None`.
@@ -107,16 +107,17 @@ all 25 port methods to raise `NotSupported`, so a thin adapter overrides just wh
    log pointer lives on `ext.session` because it must *outlive* the claim.
 5. **Claiming does not move or assign.** The convention "claim → assign yourself → move"
    stays visible in the change-log as separate events.
-6. **A forced move is never silent.** `force=true` skips flow and WIP validation, but the
+6. **A forced move is never silent.** `force=true` skips transition and WIP validation, but the
    recorded event carries `forced: true` forever.
 7. **Guards live in `core/`, not adapters.** Adapters purge unconditionally;
    `delete_card_guarded` / `delete_board_guarded` / `delete_column_guarded`
    (`core/__init__.py`) enforce archive-first and empty-only. An interface that called an
    adapter directly would bypass them — which is why interfaces never do.
-8. **A board flow governs only the columns it names.** A column in no edge is *unmodeled*:
-   moves in and out of it stay free. The flow is stored on the board by column id and
-   validated at the write (`set_flow` refuses dangling refs; `delete_column` cascades), so
-   it cannot drift from the columns — no config typo can freeze or mislead the board.
+8. **A board's state machine governs only the columns it names.** A column in no edge is
+   *unmodeled*: moves in and out of it stay free. The transition map is stored on the board
+   by column id and validated at the write (`set_flow` refuses dangling refs;
+   `delete_column` cascades), so it cannot drift from the columns — no config typo can
+   freeze or mislead the board.
 9. **The work report is current truth, not an append-only log.** History belongs in the
    change-log via `work_report.updated`. Never rewrite the whole `ext["work_report"]` blob
    through `update_card`.
@@ -181,39 +182,44 @@ existing caller.
 
 ---
 
-## 6. Flow engine (`core/flow.py` + `domain.BoardFlow`)
+## 6. The state machine (`core/flow.py` + `domain.BoardFlow`)
 
-The workflow lives **on the board** — `board.flow` (`domain.BoardFlow`): a map of allowed
-column→column moves keyed by column **ID**, stored in the board doc, administered over MCP
-(`set_flow` / `set_transitions` / `clear_flow`). Because edges reference the same board's
-column ids, a flow can never dangle (contrast the old name-matched `flows.yaml`, retired
-2026-07-10 — see JOURNAL). No config file is read at runtime.
+A card occupies a state (a column) and may move only along declared edges. The machine
+lives **on the board** — `board.flow` (`domain.BoardFlow`): a map of allowed column→column
+moves keyed by column **ID**, stored in the board doc, administered over MCP (`set_flow` /
+`set_transitions` / `clear_flow`). Because edges reference the same board's column ids, the
+map can never dangle (contrast the old name-matched `flows.yaml`, retired 2026-07-10 — see
+JOURNAL). No config file is read at runtime.
+
+The module, the class and the tools still carry the old `flow` spelling; the end-state
+names are in [SPEC.md § Terminology](../SPEC.md#terminology). Nothing below is renamed in
+the code yet — read every identifier here literally.
 
 Resolution chain for a card (`AugmentingBackend._resolve_flow`), first match wins:
 
 1. `ext["kanban_pro.scheme"] == "free-roam"` — a per-card escape; the card is unrestricted.
 2. `ext["kanban_pro.flow"]` — a full inline `{states, transitions}` for this ONE card
-   (name-based, may span boards). Wins over the board flow; malformed → board flow, flagged.
+   (name-based, may span boards). Wins over the board's map; malformed → board's map, flagged.
 3. `board.flow` — the board's own transitions, enforced by column id (the normal path).
-4. No board flow (absent / empty `transitions`) → free movement.
+4. No map on the board (absent / empty `transitions`) → free movement.
 
 The board's own workflow is native for a workflow-owning backend (hermes) — kanban-pro
 does not administer that one (`set_flow` → `NotSupported`).
 
-**A column named in no edge is *unmodeled*** — moves in and out of it stay free (a flow
+**A column named in no edge is *unmodeled*** — moves in and out of it stay free (the machine
 governs only the columns it names). This is how a board keeps an ad-hoc scratch lane
 ungoverned while the rest is enforced. `list_transitions` reflects this: from a modeled
-lane it offers the lane's explicit edges **plus** every unmodeled column (each is free to
+state it offers that state's explicit edges **plus** every unmodeled column (each is free to
 enter).
 
-**Write-side drift guards (the reason flow-on-the-board beats a config file):**
+**Write-side drift guards (the reason transitions-on-the-board beat a config file):**
 `set_flow` refuses any edge that references a column not on the board; `delete_column`
-**cascades**, stripping edges that reference the removed lane. So the flow and the columns
-cannot drift apart.
+**cascades**, stripping edges that reference the removed lane. So the transitions and the
+columns cannot drift apart.
 
-A flow edit is a board-doc write → it emits `board.updated` (no new event kind).
+An edit is a board-doc write → it emits `board.updated` (no new event kind).
 `board.flow.auto_reset_attempts_on_reassign` (default true) is honoured on reassign/re-lane
-(`recording.py`). WIP limits live on the *column* (`update_column`), never the flow.
+(`recording.py`). WIP limits live on the *column* (`update_column`), never on the machine.
 
 ---
 
@@ -324,7 +330,7 @@ uv run ruff format . && uv run ruff check . && uv run mypy kanban_pro && uv run 
 ## 11. Traps
 
 - `":memory:"` for `NativeStore` gives every connection its own empty database.
-- WIP limits live on the *column* (`update_column`), never in `board.flow`. A flow holds
+- WIP limits live on the *column* (`update_column`), never in `board.flow`. That field holds
   only transitions.
 - **A connection with no `--actor` cannot write.** Every write is refused with a conflict
   (`core/actor_policy.py`) — including from tests and scripts that build a backend without

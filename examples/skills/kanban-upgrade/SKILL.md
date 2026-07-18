@@ -29,7 +29,7 @@ PASS verdict on top of checks nobody ran.
 ## TWO things are called "checks". Confusing them is the failure this skill exists to prevent
 
 - **`card.checks`** — the **verification CONTRACT**. Declared by whoever specified the work,
-  resolved with evidence by whoever did it, and **the only card state that gates the flow**.
+  resolved with evidence by whoever did it, and **the only card state that gates advancement**.
   Read it with `get_card`; each entry is `{key, text, required, status, evidence}` where status is
   `pending|passed|failed|skipped|blocked`.
 - **`ext.work_report.checks`** — the worker's **SELF-REPORT**. Free text it wrote *about itself*.
@@ -73,7 +73,7 @@ A plan step with none of these stays `todo`.
 4. **Findings** (`findings[]`): set `status: fixed` on findings whose fix is in the diff or which
    the report says were applied. Leave the rest open. The UI strikes fixed ones through, so the
    open ones are the ones that still matter.
-5. **Checks** — the verification contract, and the only card state that GATES the flow:
+5. **Checks** — the verification contract, and the only card state that GATES advancement:
    - If the card has no checks and its task.md/spec names how to verify, ask whoever specified the
      work to `declare_checks` (you must not declare the checks you are judged against — the board
      refuses it if you hold the claim).
