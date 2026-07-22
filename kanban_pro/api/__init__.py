@@ -193,29 +193,65 @@ def _summarize_transcript_obj(obj: object) -> list[dict[str, object]]:
 #: and the card already says which day the session ran.
 _LOG_TS_RE = re.compile(r"^\[(\d{2}:\d{2}:\d{2})\]\s+")
 
+#: The dispatcher frames each record in a worker log with a marker: `[assistant] <prose>` for the
+#: agent's own words, `[tool] name(args) completed` for a call, `[step done: ...]` for a step
+#: boundary. This parser only knew the OLDER markers (`[called `, `Tool result`), so every line of
+#: the current format fell through to a plain `line` — the agent's reasoning was tagged, and
+#: rendered, exactly like the tool chatter surrounding it. That is the whole log reading as one
+#: undifferentiated grey wall.
+_LOG_ASSISTANT_RE = re.compile(r"^\[assistant\]\s?")
+_LOG_MARKER_RE = re.compile(r"^\s*(?:\[tool\]|\[step\b|\[called |Tool result|Tool error)")
+#: `--- worker start <iso> ---`: a run boundary the dispatcher writes between attempts on one card
+_LOG_SEPARATOR_RE = re.compile(r"^-{3,}\s")
 
-def _log_line_entry(ln: str) -> dict[str, object]:
+
+def _log_line_entry(ln: str, *, continued: bool = False) -> dict[str, object]:
     """A plain .log line (e.g. a dispatcher worker log): the content is often
     JSON-serialized agent I/O, so de-escape \\n/\\t/\\" to render real line breaks
     instead of a wall of literal escapes, and tag call/result lines so the viewer
-    can colour them like transcript tool calls."""
+    can colour them like transcript tool calls.
+
+    `continued` says this line is the CONTINUATION of the agent's previous message — see
+    `_parse_session_lines`, which owns that state.
+    """
     text = ln.replace("\\n", "\n").replace("\\t", "\t").replace('\\"', '"')
     ts: str | None = None
     if stamped := _LOG_TS_RE.match(text):
         ts, text = stamped.group(1), text[stamped.end() :]
     head = ln.lstrip()
-    if head.startswith("[called "):
-        kind = "tool_use"
-    elif head.startswith(("Tool result", "Tool error")):
-        kind = "tool_result"
-    else:
-        kind = "line"
-    return {"ts": ts, "role": "log", "kind": kind, "text": text}
+    if head.startswith(("[called ", "[tool] ")):
+        return {"ts": ts, "role": "log", "kind": "tool_use", "text": text}
+    if head.startswith(("Tool result", "Tool error")):
+        return {"ts": ts, "role": "log", "kind": "tool_result", "text": text}
+    if spoken := _LOG_ASSISTANT_RE.match(text):
+        # drop the marker: the viewer labels the row from `role`, so keeping it prints the word
+        # twice — and it is the agent's sentence that should start the line, not our framing
+        return {"ts": ts, "role": "assistant", "kind": "text", "text": text[spoken.end() :]}
+    if continued:
+        return {"ts": ts, "role": "assistant", "kind": "text", "text": text}
+    return {"ts": ts, "role": "log", "kind": "line", "text": text}
 
 
 def _parse_session_lines(lines: list[str], kind: str) -> list[dict[str, object]]:
     if kind != "transcript":
-        return [_log_line_entry(ln) for ln in lines if ln.strip()]
+        # An agent message can span many physical lines — the final report is a page of markdown
+        # under ONE `[assistant]` marker — so an unmarked line following the agent's prose is the
+        # REST of it, not a new record. Only a marker, a run separator or a fresh stamped record
+        # ends the message.
+        #
+        # This state is per BATCH, and a live poll parses only the bytes appended since the last
+        # one (`after=<eof_offset>`), so a message split across two polls loses the tag on its
+        # tail. It degrades to the old behaviour — an untagged line — never to a wrong one.
+        out: list[dict[str, object]] = []
+        continued = False
+        for ln in lines:
+            if not ln.strip():
+                continue
+            boundary = bool(_LOG_MARKER_RE.match(ln) or _LOG_SEPARATOR_RE.match(ln))
+            entry = _log_line_entry(ln, continued=continued and not boundary)
+            continued = entry["role"] == "assistant"
+            out.append(entry)
+        return out
     out: list[dict[str, object]] = []
     for ln in lines:
         ln = ln.strip()

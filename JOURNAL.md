@@ -24,11 +24,35 @@ tooltip — and drops the breathing `::after` dots, which read as "still typing"
 that actually carried a thinking line. Repainting every poll restarted the animation several times
 a second.
 
-No card on the board currently produces `kind: "thinking"` entries, so this was verified against a
-constructed fixture driven through the real path (`fetch` stubbed → `api()` → `pollLog()` → render):
-the header takes the *last* line of the newest block, its colour resolves to the same computed
-`oklch` as the log line it came from, the text overflows its cap, and the tooltip carries the whole
-thing. Client-side only — nothing was written to any log.
+**The styling above was correct and did nothing, because the parser was looking for the wrong
+thing.** `kind: "thinking"` exists only on the transcript path, and no session on this box carries
+one with text — every stored thinking block has an empty `thinking` and only a `signature`. What a
+reader actually sees in a dispatcher worker log is `[assistant] <prose>`: the agent narrating its
+reasoning. That is the thing that needed the colour, and it was not tagged at all.
+
+`_log_line_entry` knew only the OLDER markers, `[called ` and `Tool result`. The dispatcher now
+writes `[assistant]`, `[tool] name(args) completed` and `[step done: ...]`, none of which matched —
+so all 189 lines of a live log came back as one undifferentiated `line` and rendered as one wall of
+grey. The sentence explaining WHY looked exactly like the JSON it was explaining. On that same live
+log the parser now returns 86 `assistant`, 54 `tool_use` and 58 machinery lines.
+
+The `[assistant]` marker is STRIPPED from the text, because the viewer already labels the row from
+`role` — keeping it printed the word twice. That changes a contract an existing test asserted
+verbatim, so that assertion moved with it.
+
+**A message is not a line.** The final report is a page of markdown under ONE `[assistant]` marker,
+so `_parse_session_lines` carries a `continued` flag: an unmarked line following the agent's prose
+is the REST of that message, and only a marker, a run separator or a fresh stamped record ends it.
+That state is per BATCH — a live poll parses only the bytes appended since the last one, so a
+message split across two polls loses the tag on its tail. It degrades to an untagged line, never to
+a wrong one.
+
+The header slot keys on either voice (`isAgentVoice`), so it works on both formats.
+
+Verified against the running `agent:prepare` session on AIR-2956, live: prose blue, calls green,
+step markers grey, and the header tracking the agent's newest sentence as it worked. **The web UI
+had to be restarted to pick this up** — `board.html` is re-read per request, but the Python routes
+are whatever the process imported at startup, so the parser change was invisible until then.
 
 ## 2026-07-22 — The detail panel is two columns: what the card says, and what it is
 

@@ -485,7 +485,53 @@ async def _stamped_log_lines(tmp_path) -> None:  # type: ignore[no-untyped-def]
     async with _client(backend) as client:
         entries = (await client.get(f"/api/cards/{card.id}/session-log")).json()["entries"]
     assert entries[0]["ts"] == "12:04:31"
-    assert entries[0]["text"] == "[assistant] Backend tests have a failure."  # stamp stripped
+    # stamp AND the `[assistant]` marker stripped — the row is labelled from `role` instead
+    assert entries[0]["text"] == "Backend tests have a failure."
     assert entries[1]["ts"] is None and entries[1]["text"].startswith("  [tool]")  # bare, as sent
     # only a real clock is a stamp — anything else stays part of the line
     assert entries[2]["ts"] is None and entries[2]["text"].startswith("[not a stamp]")
+
+
+def test_worker_log_markers_separate_the_agent_from_the_machinery(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    asyncio.run(_worker_log_markers(tmp_path))
+
+
+async def _worker_log_markers(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """The dispatcher's `[assistant]` / `[tool]` / `[step done:]` framing must reach the viewer as
+    ROLES, not as three flavours of the same untagged `line`. Everything the agent says is
+    `role=assistant`; everything the runtime does is not. A multi-line message stays one voice."""
+    backend = _stack()
+    board, card = await _seed(backend)
+    wlog = tmp_path / f"{card.id}.log"
+    wlog.write_text(
+        "--- worker start 2026-07-22T09:25:10+0200 ---\n"
+        "[09:25:25] [assistant] I'll read the card first.\n"
+        '  [tool] bash({"command": "git status"}) completed\n'
+        "  [step done: tool-calls]\n"
+        "[09:26:11] [assistant] Here is what I found:\n"
+        "\n"
+        "1. **The spec pre-exists** and records binding decisions.\n"
+        "2. The staleness figure is wrong.\n"
+        "  [step done: stop, 181766 tokens]\n"
+        "trailing line after the step marker\n"
+    )
+    await backend.update_card(
+        card.id, CardPatch(ext={"session": {"log": str(wlog), "kind": "log"}})
+    )
+    async with _client(backend) as client:
+        entries = (await client.get(f"/api/cards/{card.id}/session-log")).json()["entries"]
+
+    roles = [(e["role"], e["kind"]) for e in entries]
+    assert roles == [
+        ("log", "line"),  # run separator — not the agent's voice
+        ("assistant", "text"),
+        ("log", "tool_use"),
+        ("log", "line"),  # [step done:] is machinery, not a call
+        ("assistant", "text"),
+        ("assistant", "text"),  # continuation of the message above...
+        ("assistant", "text"),  # ...and still the same message
+        ("log", "line"),  # a step marker ENDS the message
+        ("log", "line"),  # so the line after it is no longer the agent talking
+    ]
+    assert entries[1]["text"] == "I'll read the card first."  # marker stripped
+    assert entries[5]["text"].startswith("1. **The spec pre-exists**")  # continuation kept verbatim

@@ -729,7 +729,12 @@
   .logView .le.tool_use { color: #cbd6e6; }
   .logView .le.tool_use .role { color: var(--ok); }
   .logView .le.tool_result { color: var(--dim); }
+  /* The agent's own voice — its extended thinking, and its narration in a worker log — reads in
+     one colour; the machinery around it (tool calls, results, step markers) stays grey. The log
+     used to be a single wall of grey in which the sentence explaining WHY looked exactly like the
+     JSON it was explaining. Colour is what makes it scannable. */
   .logView .le.thinking { color: var(--think); font-style: italic; }
+  .logView .le.assistant { color: var(--think); }
   .logView .le.summary { color: var(--dim); }
   /* the agent's own prose, rendered as the markdown it is */
   .logView .lemd { display: inline; }
@@ -1136,6 +1141,12 @@ let lastThinking = { cardId: null, text: "" };
 let verbActor = null;                       // whose verb the header is currently showing
 
 const lastLine = s => String(s || "").split("\n").map(l => l.trim()).filter(Boolean).pop() || "";
+
+/* The agent TALKING, in either log format: a transcript's extended-thinking block, or an
+   `[assistant]` line in a dispatcher worker log. Both are the model explaining itself, and the
+   header slot wants the newest of either — a worker log has no `thinking` blocks at all, so
+   keying only on those left the slot on whimsy for every dispatcher-run card. */
+const isAgentVoice = e => e.kind === "thinking" || (e.role === "assistant" && e.kind === "text");
 
 function updateAgentVerb() {
   paintAgentVerb($("dlgAgentVerb"), verbActor,
@@ -3252,7 +3263,7 @@ async function pollLog(initial) {
   const atBottom = view.scrollHeight - view.scrollTop - view.clientHeight < 40;
   let thought = "";                       // newest thinking line in THIS batch, for the header slot
   for (const e of data.entries) {
-    if (e.kind === "thinking") thought = lastLine(e.text) || thought;
+    if (isAgentVoice(e)) thought = lastLine(e.text) || thought;
     const el = logEntryEl(e);
     // ring only the lines that streamed in AFTER the first paint — see .le.fresh
     if (!initial) {
