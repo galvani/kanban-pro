@@ -20,6 +20,11 @@
     --border: oklch(0.30 0.01 260); --border-hi: oklch(0.42 0.02 260);
     --danger: oklch(0.68 0.18 25); --warn: oklch(0.78 0.16 70);
     --sunken: oklch(0.155 0.012 260);
+    /* the agent's own reasoning. Deliberately NOT --accent: links are that blue, and thinking is
+       prose you read, not something you click. Deliberately not --dim either — thinking used to
+       render in the same grey as tool_result chatter, so the one part of the log that says WHY
+       looked like the part that says nothing. */
+    --think: oklch(0.74 0.11 255);
     --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   }
   * { box-sizing: border-box; }
@@ -278,6 +283,27 @@
   #cardDlg[open] { display: flex; }
   #cardDlg .body { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden;
                    padding: 0; }
+  /* Two columns below the head: the panes take the width, the sidebar is a fixed rail. Each
+     scrolls on its OWN — a long work report must not scroll the Move-to buttons out of reach,
+     which is the whole reason the move row used to live in the fixed header. */
+  .dlgMain { display: flex; flex: 1; min-height: 0; }
+  /* min-height:0 as well as min-width:0 — without it the pane's own overflow never engages and
+     the whole dialog grows instead of the pane scrolling */
+  .dlgPanes { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+  .dlgSide { flex: none; width: 310px; overflow-y: auto; padding: 16px 18px 24px;
+             border-left: 1px solid var(--border); background: oklch(0.21 0.008 260); }
+  /* narrow window: the rail becomes a footer block rather than squeezing the content to a sliver */
+  @media (max-width: 1100px) {
+    .dlgMain { flex-direction: column; }
+    .dlgSide { width: auto; border-left: 0; border-top: 1px solid var(--border);
+               max-height: 40%; }
+  }
+  .sideSec { margin-bottom: 16px; }
+  .sideSec h5 { font-size: 10px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase;
+                color: oklch(0.54 0.01 260); margin: 0 0 7px; }
+  /* the rail's own headings match its section labels, so Relations/Build read as part of the rail
+     and not as content that wandered in from a pane */
+  .dlgSide h4 { margin-top: 0; }
   #cardDlg .tabPane { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 20px 24px; }
   /* The Session pane had TWO scrollers: the pane itself, and the .logView's own max-height. You
      ended up scrolling the section, not the log — and the log could never sit at the bottom.
@@ -296,22 +322,32 @@
                 color: oklch(0.97 0.005 260); text-wrap: pretty; }
   .dlgSub { font-family: var(--mono); font-size: 11px; color: oklch(0.54 0.01 260);
             margin-top: 3px; }
-  .dlgIdRow .xbtn { margin-left: auto; }
+  /* verb + icon travel together, pushed right as ONE unit. The auto margin lives on the box, so
+     it still pins the pair (and the ✕ after it) right even when both children are hidden. */
+  .agentBox { margin-left: auto; display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
+  .dlgIdRow .xbtn { margin-left: 12px; }
   /* the working-agent animation: pinned right, before the close button */
-  .agentAnim { margin-left: auto; display: inline-flex; align-items: center; width: 44px;
+  .agentAnim { display: inline-flex; align-items: center; width: 44px;
                height: 44px; flex: none; }
   /* a `display` rule BEATS the [hidden] attribute, so the icon stayed on idle cards — claiming an
      agent was working when none was. An animation that lies is worse than no animation. */
   .agentAnim[hidden] { display: none; }
-  .agentAnim + .xbtn { margin-left: 12px; }
   /* the playful status verb beside the animation — what the agent is *doing*, in words. It rotates
      through a per-role phrase pool (some honest, some whimsy: "reviewing…", "juggling…"), so a
      long-running agent reads as alive, not frozen. Cosmetic only: never crowds the icon, never wraps. */
-  .agentVerb { position: relative; display: inline-block; flex: none; margin-left: 9px; white-space: nowrap;
+  .agentVerb { position: relative; display: inline-block; flex: none; white-space: nowrap;
                font-size: 12.5px; font-weight: 600; letter-spacing: .01em;
                color: oklch(0.8 0.12 var(--chip-h, 260)); }
   .agentVerb[hidden] { display: none; }
-  .agentVerb + .xbtn { margin-left: 12px; }
+  /* A REAL thinking line, when the log has given us one. It is unbounded model prose, so unlike
+     the whimsy pool it cannot size its own slot: cap it, ellipsise it, and put the full text in
+     the tooltip. Italic blue, matching `.le.thinking` in the log it came from — the header line
+     and the log line are the same thing, and should not look like two different features. */
+  .agentVerb.think { max-width: 34ch; flex: 0 1 auto; min-width: 0; }
+  .agentVerb.think .verbText { position: static; display: block; overflow: hidden;
+                               text-overflow: ellipsis; white-space: nowrap;
+                               font-weight: 500; font-style: italic; color: var(--think); }
+  .agentVerb.think .verbText::after { content: none; }   /* no breathing dots on a real sentence */
   /* The phrases rotate and they are not the same length ("prepping" vs "reading between the lines"),
      so laying the visible word out inline made the icon and the ✕ jump every 3.2s. Instead the slot
      is sized ONCE by an invisible copy of the pool's longest phrase and the live word floats over it:
@@ -333,14 +369,24 @@
   .agentAnim svg .solid { fill: oklch(0.82 0.13 var(--chip-h, 260)); }
   .agentAnim svg .paper { fill: oklch(0.26 0.02 var(--chip-h, 260));
                           stroke: oklch(0.7 0.11 var(--chip-h, 260)); }
-  /* meta reads as labelled columns (LABEL above value), not a run of "key: value" pairs */
-  #dlgGrid { display: flex; flex-wrap: wrap; gap: 8px 24px; padding: 10px 0 8px; align-items: center; }
-  #dlgGrid .mi { flex-direction: row; align-items: center; gap: 8px; }
-  #dlgGrid .mi { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: none; }
-  #dlgGrid .mk { font-size: 10px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase;
-                 color: oklch(0.54 0.01 260); }
-  #dlgGrid .mv { font-size: 13px; color: oklch(0.86 0.006 260); max-width: 420px;
-                 overflow: hidden; text-overflow: ellipsis; }
+  /* meta reads as labelled rows (LABEL above value). In the sidebar these STACK — as a wrapping
+     horizontal row (which is what it was in the old header) a 310px rail put one item per line
+     anyway, but with the ragged gaps of a flex-wrap rather than an even rhythm. */
+  /* one rule for EVERY metaGrid in the rail — the card's own meta and the Build block, which
+     were two different layouts saying the same kind of thing */
+  /* align-items:stretch is NOT redundant either — the base `.metaGrid` sets `align-items:center`
+     on the CONTAINER, which centres each row horizontally the moment the rail flips to `column`. */
+  .dlgSide .metaGrid { display: flex; flex-direction: column; align-items: stretch; gap: 14px;
+                       margin: 0; }
+  /* align-items:flex-start is NOT redundant — the base `.metaGrid .mi` sets `align-items:center`
+     for the horizontal row it used to be, and once the rail stacks these into a COLUMN that
+     centre applies to the cross axis and centres every label and value in the rail. */
+  .dlgSide .metaGrid .mi { display: flex; flex-direction: column; align-items: flex-start; gap: 5px;
+                           min-width: 0; flex: none; max-width: 100%; }
+  .dlgSide .metaGrid .mk { font-size: 10px; font-weight: 700; letter-spacing: .07em;
+                           text-transform: uppercase; color: oklch(0.54 0.01 260); }
+  .dlgSide .metaGrid .mv { font-size: 13px; color: oklch(0.86 0.006 260);
+                           overflow-wrap: anywhere; }
   .asgBox { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .asgChip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 4px 3px 8px;
              border-radius: 6px; font-size: 11.5px; font-weight: 700; white-space: nowrap;
@@ -354,10 +400,6 @@
   .asgChip .asgX:hover { opacity: 1; background: oklch(0.5 0.12 25 / 0.5); }
   .asgNone { font-size: 12.5px; color: var(--dim); font-style: italic; }
   #dlgAssignAdd { font-size: 11.5px; padding: 3px 6px; }
-  .moveRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-             padding: 9px 0; border-top: 1px solid var(--border); }
-  .mvLabel { font-size: 10px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase;
-             color: oklch(0.54 0.01 260); flex: none; }
   /* showModal() focuses the first focusable child — which was the assignee <select>, so the
      dialog opened with a control highlighted and one stray keystroke away from a reassign.
      `autofocus` on the dialog itself keeps focus on the dialog (and off any control). */
@@ -369,6 +411,36 @@
                  border-left: 3px solid var(--border); padding-left: 10px; }
   dialog h4 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
               color: var(--dim); margin: 16px 0 6px; }
+
+  /* --- inline editing (title, spec) ---------------------------------------------------
+     The card's OWN text is editable here, because kanban-pro owns it. Before this, the
+     panel was read-only for everything except assignees, so a card whose spec was one
+     imported line could not be fixed where you read it — you had to go to the tracker it
+     came from, or the MCP. The affordance is an explicit button, not click-on-text: the
+     spec renders markdown with links in it, and click-to-edit would swallow the link. */
+  .h4row { display: flex; align-items: baseline; gap: 10px; }
+  .h4row h4 { margin-bottom: 0; }
+  .edBtn { border: 1px solid var(--border); background: none; cursor: pointer;
+           color: var(--dim); font-size: 11px; font-weight: 600; padding: 2px 9px;
+           border-radius: 6px; }
+  .edBtn:hover { color: var(--text); border-color: oklch(0.45 0.02 260); }
+  /* An empty spec is a HOLE, not a blank: it reads as "nobody said what this card is", and
+     it is the one place where clicking the text itself is safe (there is no markdown in it). */
+  .specEmpty { margin: 10px 0; padding: 12px; border: 1px dashed oklch(0.34 0.01 260);
+               border-radius: 8px; color: var(--dim); font-size: 13px; cursor: pointer; }
+  .specEmpty:hover { border-color: var(--accent); color: var(--text); }
+  .edBox { margin: 10px 0; }
+  .edBox textarea, .edBox input {
+           width: 100%; box-sizing: border-box; background: oklch(0.19 0.01 260);
+           border: 1px solid oklch(0.4 0.03 250); border-radius: 8px; padding: 10px 12px;
+           color: var(--text); font: inherit; resize: vertical; }
+  .edBox textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px;
+                    line-height: 1.5; min-height: 180px; }
+  .edBox textarea:focus, .edBox input:focus { outline: none; border-color: var(--accent); }
+  .edRow { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  .edRow .edHint { color: var(--dim); font-size: 11px; margin-left: auto; }
+  .edSave { --lane-h: 150; }
+  .edCancel { --lane-h: 25; }
   .comment { border-top: 1px solid var(--border); padding: 8px 0; }
   .comment .who { font-size: 11px; color: var(--dim); }
   .badge { display: inline-block; font-size: 10px; font-weight: 600; padding: 1px 6px;
@@ -657,7 +729,7 @@
   .logView .le.tool_use { color: #cbd6e6; }
   .logView .le.tool_use .role { color: var(--ok); }
   .logView .le.tool_result { color: var(--dim); }
-  .logView .le.thinking { color: var(--dim); font-style: italic; }
+  .logView .le.thinking { color: var(--think); font-style: italic; }
   .logView .le.summary { color: var(--dim); }
   /* the agent's own prose, rendered as the markdown it is */
   .logView .lemd { display: inline; }
@@ -789,30 +861,47 @@
     <div class="dlgIdRow">
       <span class="dlgKey" id="dlgKey"></span>
       <span id="dlgLane"></span>
-      <!-- an agent is WORKING this card right now: its role, animated. Only while a live claim
-           is held — an animation on an idle card would be a lie that never stops moving. -->
-      <span id="dlgAgent" class="agentAnim" hidden></span>
-      <span id="dlgAgentVerb" class="agentVerb" hidden></span>
+      <!-- an agent is WORKING this card right now: what it is thinking, then its role animated.
+           Only while a live claim is held — an animation on an idle card would be a lie that never
+           stops moving. The words sit LEFT of the icon and the pair is pushed right as one unit,
+           so a long thinking line grows away from the ✕ instead of shoving it off the row. -->
+      <span class="agentBox">
+        <span id="dlgAgentVerb" class="agentVerb" hidden></span>
+        <span id="dlgAgent" class="agentAnim" hidden></span>
+      </span>
       <button type="button" class="xbtn" id="dlgClose" title="Close (Esc)">✕</button>
     </div>
-    <h3 id="dlgTitle"></h3>
-    <div class="dlgSub" id="dlgMeta"></div>
+    <!-- the title IS click-to-edit (unlike the spec, it holds no markdown, so nothing to swallow) -->
+    <h3 id="dlgTitle" title="click to rename"></h3>
+    <div class="edBox" id="dlgTitleEditor" hidden>
+      <input type="text" id="dlgTitleInput" autocomplete="off">
+      <div class="edRow">
+        <button type="button" class="flowBtn edSave" id="dlgTitleSave"><span class="cdot"></span>Save</button>
+        <button type="button" class="flowBtn edCancel" id="dlgTitleCancel"><span class="cdot"></span>Cancel</button>
+        <span class="edHint">Enter to save · Esc to cancel</span>
+      </div>
+    </div>
     <!-- one sentence: where this task stands, and whether it is waiting on YOU. Lives in the
          head, so it is there from every tab — the report used to make you assemble this yourself
          out of a verdict, a plan and a list of checks. -->
     <div id="dlgStatus"></div>
+    <!-- the attention flag stays FULL WIDTH in the head: it is an alert about the whole card,
+         it carries the buttons that clear it, and a sidebar would file it away as metadata -->
     <div id="dlgAttention"></div>
-    <dl class="metaGrid" id="dlgGrid"></dl>
-    <div class="moveRow">
-      <span class="mvLabel">Move&nbsp;to</span>
-      <div class="moveBtns" id="dlgMoves"></div>
-    </div>
 
     <!-- tabs: one pane at a time. The work report is the default — it is the card's current
          truth, and in the old single-scroll dialog it sat below the description and above the
          comments, i.e. exactly where nobody looked. -->
     <div class="tabs" id="dlgTabs"></div>
   </div><!-- /dlgHead: fixed; only the panes below scroll -->
+
+  <!-- Two columns: what the card SAYS on the left, what it IS and what you can DO to it on the
+       right. Before this everything was one column under a header that had grown to hold the
+       metadata grid, the full lane row and a spliced-in Build block — a third of the panel was
+       chrome, the content below it was a narrow strip, and on a 1840px dialog the right half was
+       empty. Metadata is reference material: it belongs beside the content, not on top of it. -->
+  <div class="dlgMain">
+  <div class="dlgPanes">
   <!-- Spec + work report are ONE pane. They were two tabs telling one story: the description is
        what the card ASKED for, the report is what an agent DID about it, and judging either alone
        is guesswork — you cannot tell whether a report answers its brief without the brief in front
@@ -821,9 +910,23 @@
     <!-- headed, and hidden as a UNIT when there is no description: merged in bare, the brief reads
          as just more agent prose, and telling the ask from the answer is the whole point of the
          pane. The <h4> carries what the old tab label used to. -->
-    <div id="dlgSpecBlock"><h4>Spec</h4><div class="desc" id="dlgDesc"></div></div>
+    <div id="dlgSpecBlock">
+      <div class="h4row"><h4>Spec</h4>
+        <button type="button" class="edBtn" id="dlgSpecEdit">Edit</button></div>
+      <div class="desc" id="dlgDesc"></div>
+      <!-- shown INSTEAD of the rendered spec when there is none: the absence is the message -->
+      <div class="specEmpty" id="dlgSpecEmpty" hidden>No spec. Write what this card actually asks
+        for — acceptance criteria, constraints, what "done" means.</div>
+      <div class="edBox" id="dlgSpecEditor" hidden>
+        <textarea id="dlgSpecTa" spellcheck="false"></textarea>
+        <div class="edRow">
+          <button type="button" class="flowBtn edSave" id="dlgSpecSave"><span class="cdot"></span>Save</button>
+          <button type="button" class="flowBtn edCancel" id="dlgSpecCancel"><span class="cdot"></span>Cancel</button>
+          <span class="edHint">markdown · ⌘/Ctrl+Enter to save · Esc to cancel</span>
+        </div>
+      </div>
+    </div>
     <div id="dlgWorkReport"></div>
-    <div id="dlgRelations"></div>
   </div>
   <div class="tabPane" id="paneSession" hidden>
     <div id="dlgSessionMeta"></div>
@@ -841,8 +944,26 @@
       <input type="text" id="commentBody" placeholder="add a comment…" autocomplete="off">
       <button type="submit">Send</button>
     </form>
-    <details class="ext" id="dlgExt"><summary>ext (raw)</summary><pre id="dlgExtPre"></pre></details>
   </div>
+  </div><!-- /dlgPanes -->
+
+  <!-- The card's STATE and the actions on it. Everything here was previously stacked in the fixed
+       header (or, for Relations, buried under the work report and, for raw ext, at the bottom of
+       Discussion — two strays that were nobody's idea of where to look). -->
+  <aside class="dlgSide">
+    <!-- NB: the lane pill stays up in .dlgIdRow beside the card key. It is the one piece of state
+         that costs no vertical space to keep in the head (it shares the key's line), and identity
+         and lane belong together. A second copy here would be a duplicate id, which is how the
+         sidebar's own Lane section came up empty. -->
+    <div class="sideSec"><h5>Move to</h5><div class="moveBtns" id="dlgMoves"></div></div>
+    <div class="sideSec"><dl class="metaGrid" id="dlgGrid"></dl></div>
+    <div id="dlgRelations"></div>
+    <!-- a real host, rather than the old splice-a-node-in-after-the-move-row-then-remove-it-again -->
+    <div id="dlgBuild"></div>
+    <div class="sideSec dlgSub" id="dlgMeta"></div>
+    <details class="ext" id="dlgExt"><summary>ext (raw)</summary><pre id="dlgExtPre"></pre></details>
+  </aside>
+  </div><!-- /dlgMain -->
 </div></dialog>
 
 <div id="toast"></div>
@@ -1007,14 +1128,41 @@ const AGENT_VERBS = {
 };
 const verbPool = actor => AGENT_VERBS[animFor(actor)] || AGENT_VERBS.orchestrator;
 
+/* The last thing the agent was THINKING, for the slot beside its animation. `kind === "thinking"`
+   entries in the session log are the model's own reasoning, and the final non-empty line of the
+   newest one is the closest thing we have to "what is it doing right now". Only the log carries
+   it, so it fills in once you are watching a session and the whimsy pool covers everything else. */
+let lastThinking = { cardId: null, text: "" };
+let verbActor = null;                       // whose verb the header is currently showing
+
+const lastLine = s => String(s || "").split("\n").map(l => l.trim()).filter(Boolean).pop() || "";
+
+function updateAgentVerb() {
+  paintAgentVerb($("dlgAgentVerb"), verbActor,
+    lastThinking.cardId === openCardId ? lastThinking.text : "");
+}
+
 /** Drive a breathing, rotating status verb into `el`, or stop+hide it when `actor` is falsy.
     The rotation handle is stashed on the element, so re-painting the same host — or clearing it
-    before a re-render — never leaks a timer onto a detached node. */
-function paintAgentVerb(el, actor) {
+    before a re-render — never leaks a timer onto a detached node.
+    `thinking`, when present, WINS: the pool exists so a long run doesn't read as frozen, and an
+    actual sentence from the agent does that job better. The pool stays as the fallback — before
+    the first thinking block, and on a card whose log nobody is watching. */
+function paintAgentVerb(el, actor, thinking) {
   if (!el) return;
   if (el._verbTimer) { clearInterval(el._verbTimer); el._verbTimer = null; }
-  el.classList.remove("swap");   // a re-paint mid-fade must not leave the new word stuck at opacity 0
+  el.classList.remove("swap", "think");   // a re-paint mid-fade must not leave a word stuck at opacity 0
+  el.removeAttribute("title");
   if (!actor) { el.hidden = true; el.textContent = ""; return; }
+  el.style.setProperty("--chip-h", agentHue(actor));
+  el.hidden = false;
+  if (thinking) {
+    el.classList.add("think");
+    el.innerHTML = `<span class="verbText"></span>`;
+    el.lastChild.textContent = thinking;  // textContent, not innerHTML — this is raw model output
+    el.title = thinking;                  // the slot is width-capped; the tooltip carries the rest
+    return;
+  }
   const pool = verbPool(actor);
   let i = Math.floor(Math.random() * pool.length);
   const longest = pool.reduce((a, b) => (b.length > a.length ? b : a));
@@ -1022,8 +1170,6 @@ function paintAgentVerb(el, actor) {
   const sizer = el.firstChild, text = el.lastChild;
   sizer.textContent = longest;              // holds the slot open; the live word is layered over it
   const paint = () => { text.textContent = pool[i++ % pool.length]; };   // CSS ::after adds the ellipsis
-  el.style.setProperty("--chip-h", agentHue(actor));
-  el.hidden = false;
   paint();
   // fade out, swap at the trough, fade back in — a word that hard-cuts reads as a glitch
   el._verbTimer = setInterval(() => {       // slow enough to read, fast enough to feel alive
@@ -1032,7 +1178,11 @@ function paintAgentVerb(el, actor) {
   }, 3200);
 }
 
-const showAgentAnim = actor => { paintAgentAnim($("dlgAgent"), actor); paintAgentVerb($("dlgAgentVerb"), actor); };
+const showAgentAnim = actor => {
+  paintAgentAnim($("dlgAgent"), actor);
+  verbActor = actor;
+  updateAgentVerb();
+};
 
 const agentChip = (actor, extra = "") => {
   const name = String(actor ?? "").split(":").pop();
@@ -2163,9 +2313,81 @@ async function applyRoute() {
 
 window.addEventListener("hashchange", () => { applyRoute(); });
 
+/* --- inline field editing (title, spec) ------------------------------------------------
+   kanban-pro OWNS a card's text, so the panel that shows it is where you fix it. Before this
+   the detail panel was read-only for everything but assignees: a card whose spec was a single
+   imported line could only be corrected through the MCP or the tracker it came from, which is
+   why so many cards still carry a spec that says nothing.
+
+   `editing` is non-null while an editor is open, and exists for ONE reason: the panel
+   re-renders on every change-feed event, and a re-render rebuilds the DOM the draft lives in.
+   An agent commenting on the card while you wrote its spec would otherwise wipe what you had
+   typed. While an editor is open the panel is deliberately STALE — it re-reads on save/cancel.
+   The raw markdown is kept in the textarea by openCard; it is never re-derived from the
+   rendered HTML, which is lossy. */
+let editing = null;                       // { cardId, field } | null
+
+function beginEdit(field) {
+  if (!openCardId || editing) return;
+  editing = { cardId: openCardId, field };
+  if (field === "title") {
+    $("dlgTitleInput").value = $("dlgTitle").textContent;
+    $("dlgTitle").hidden = true;
+    $("dlgTitleEditor").hidden = false;
+    $("dlgTitleInput").focus();
+    $("dlgTitleInput").select();
+  } else {
+    $("dlgDesc").style.display = "none";
+    $("dlgSpecEmpty").hidden = true;
+    $("dlgSpecEditor").hidden = false;
+    const ta = $("dlgSpecTa");
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);   // caret at the end, not over the text
+  }
+}
+
+function cancelEdit() {
+  if (!editing) return;
+  const id = editing.cardId;
+  editing = null;
+  openCard(id);                           // re-render from saved truth; the draft is discarded
+}
+
+async function saveEdit() {
+  if (!editing) return;
+  const { cardId, field } = editing;
+  const value = field === "title" ? $("dlgTitleInput").value.trim() : $("dlgSpecTa").value;
+  if (field === "title" && !value) return toast("a card must have a title");
+  try {
+    await api(`/api/cards/${cardId}`, {
+      method: "PATCH", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ [field]: value }),
+    });
+  } catch (e) { return toast(e.message); }  // editor stays open — the draft is still in it
+  editing = null;
+  toast(field === "title" ? "title saved" : "spec saved");
+  openCard(cardId);
+}
+
+$("dlgSpecEdit").onclick = () => beginEdit("description");
+$("dlgSpecEmpty").onclick = () => beginEdit("description");
+$("dlgTitle").onclick = () => beginEdit("title");
+$("dlgSpecSave").onclick = saveEdit;
+$("dlgSpecCancel").onclick = cancelEdit;
+$("dlgTitleSave").onclick = saveEdit;
+$("dlgTitleCancel").onclick = cancelEdit;
+// Enter commits a one-line title; a spec is multi-line, so it takes the ⌘/Ctrl modifier
+$("dlgTitleInput").onkeydown = ev => { if (ev.key === "Enter") { ev.preventDefault(); saveEdit(); } };
+$("dlgSpecTa").onkeydown = ev => {
+  if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); saveEdit(); }
+};
+
 /** `opts.tab` / `opts.role` deep-link into a pane — the dashboard's ACTIVE RUNS uses it to drop
     you straight into the running agent's session log instead of the report tab. */
 async function openCard(id, opts = {}) {
+  // An open editor OWNS the panel: re-rendering under it replaces the DOM holding the draft.
+  // A stale panel is the lesser harm — see `editing`.
+  if (editing && editing.cardId === id) return;
   openCardId = id;
   if (opts.tab) activeTab = opts.tab;
   if (opts.role) sessionRole = opts.role;
@@ -2182,6 +2404,8 @@ async function openCard(id, opts = {}) {
   reportTimes = new Map(Object.entries(times));
   const card = d.card;
   $("dlgTitle").textContent = card.title;
+  $("dlgTitle").hidden = false;
+  $("dlgTitleEditor").hidden = true;
   $("dlgKey").textContent = card.id;
   showAgentAnim(d.claim ? d.claim.owner : null);   // only while someone actually holds the lease
 
@@ -2365,7 +2589,6 @@ async function openCard(id, opts = {}) {
      Hiding the illegal ones hides the FLOW: you could never see why a move wasn't offered. A
      dashed lane is still clickable with ⌘/Ctrl to force, which is audited (forced: true). */
   $("dlgMoves").innerHTML = "";
-  document.querySelectorAll("#cardDlg .buildInfo").forEach(el => el.remove());
   const legal = new Set((trans ? trans.options : []).map(o => o.column_id));
   const here = (card.placements || []).find(p => p.board_id === boardId);
   const move = async (colId, force) => {
@@ -2398,9 +2621,17 @@ async function openCard(id, opts = {}) {
     $("dlgMoves").appendChild(n);
   }
 
+  /* `md()` is only a VIEW of the description; the textarea keeps the raw markdown, because that
+     is what a save must round-trip. A description that is a ```json payload (some agents stash
+     one there) renders as nothing but is still editable — otherwise the one card shape you most
+     need to repair is the one shape you cannot. */
   const desc = card.description || "";
-  $("dlgDesc").innerHTML = desc.trim().startsWith("```json") ? "" : md(desc);
-  $("dlgDesc").style.display = $("dlgDesc").innerHTML ? "" : "none";
+  const rendered = desc.trim().startsWith("```json") ? "" : md(desc);
+  $("dlgDesc").innerHTML = rendered;
+  $("dlgDesc").style.display = rendered ? "" : "none";
+  $("dlgSpecEmpty").hidden = !!rendered;
+  $("dlgSpecEditor").hidden = true;
+  $("dlgSpecTa").value = desc;
   const reportHtml = renderWorkReport((card.ext || {}).work_report, id, reportRequiredFor(card),
     reportSectionOrderFor(card), Array.isArray(card.checks) && card.checks.length > 0);
   $("dlgWorkReport").innerHTML = "";
@@ -2435,20 +2666,21 @@ async function openCard(id, opts = {}) {
     } catch (e) { toast(e.message); }
   };
 
-  /* Build info (surfaced from ext — visible without opening raw ext) */
+  /* Build info (surfaced from ext — visible without opening raw ext). Same .mi/.mk/.mv shape as
+     the card's own meta above it: these were bare <dt>/<dd> while every other labelled value in
+     the panel used .mi, so one rail section indented differently from its neighbour for no reason. */
   /* `ext` is declared up by the attention banner — it needs it first. */
+  const metaRow = (k, v, style = "") =>
+    `<span class="mi"><span class="mk"${style}>${esc(k)}</span><span class="mv"${style}>${esc(v)}</span></span>`;
   const buildRows = [];
-  if (ext.verify) buildRows.push(`<dt>verify</dt><dd>${esc(ext.verify)}</dd>`);
-  if (ext.branch) buildRows.push(`<dt>branch</dt><dd>${esc(ext.branch)}</dd>`);
-  if (ext.diffstat) buildRows.push(`<dt>diffstat</dt><dd style="white-space:pre-wrap">${esc(ext.diffstat)}</dd>`);
-  if (ext.changes && Array.isArray(ext.changes)) buildRows.push(`<dt>changes</dt><dd>${esc(ext.changes.join("; "))}</dd>`);
-  if (ext.notes) buildRows.push(`<dt style="color:var(--danger)">notes</dt><dd style="color:var(--danger)">${esc(ext.notes)}</dd>`);
-  if (buildRows.length) {
-    const sec = document.createElement("div");
-    sec.className = "buildInfo";
-    sec.innerHTML = `<h4>Build</h4><dl class="metaGrid">${buildRows.join("")}</dl>`;
-    $("dlgMoves").after(sec);
-  }
+  if (ext.verify) buildRows.push(metaRow("verify", ext.verify));
+  if (ext.branch) buildRows.push(metaRow("branch", ext.branch));
+  if (ext.diffstat) buildRows.push(metaRow("diffstat", ext.diffstat, ` style="white-space:pre-wrap"`));
+  if (ext.changes && Array.isArray(ext.changes)) buildRows.push(metaRow("changes", ext.changes.join("; ")));
+  if (ext.notes) buildRows.push(metaRow("notes", ext.notes, ` style="color:var(--danger)"`));
+  $("dlgBuild").innerHTML = buildRows.length
+    ? `<div class="sideSec"><h5>Build</h5><dl class="metaGrid">${buildRows.join("")}</dl></div>`
+    : "";
 
   /* Subcards lead. On a ticket card the children ARE the work — everything else on the edge list
      (blocks, duplicates) is context you go looking for, while "what are my children and is any of
@@ -2456,7 +2688,7 @@ async function openCard(id, opts = {}) {
   const rels = [...(d.relations || [])].sort((a, b) =>
     (relLabel(b, id) === "subcard") - (relLabel(a, id) === "subcard"));
   $("dlgRelations").innerHTML = rels.length
-    ? `<h4>Relations</h4>` + rels.map(r => {
+    ? `<div class="sideSec"><h5>Relations</h5>` + rels.map(r => {
         const label = relLabel(r, id);
         const isSub = label === "subcard";
         const chk = renderRelChecks(r.other_checks, isSub);
@@ -2510,7 +2742,14 @@ async function openCard(id, opts = {}) {
   writeRoute();
 }
 $("dlgClose").onclick = () => $("cardDlg").close();
+/* Esc belongs to an open editor before it belongs to the dialog: a modal <dialog> closes on Esc
+   by default, which would take the whole panel down and the draft with it. First Esc cancels the
+   edit, a second one closes the panel. */
+$("cardDlg").addEventListener("cancel", ev => {
+  if (editing) { ev.preventDefault(); cancelEdit(); }
+});
 $("cardDlg").addEventListener("close", () => {
+  editing = null;
   openCardId = null;
   writeRoute();
   if (logTarget === $("dlgSessionLog")) { stopSessionWatch(); logCardId = null; logTarget = null; }
@@ -3011,7 +3250,9 @@ async function pollLog(initial) {
   const view = logTarget;
   if (!view) return;
   const atBottom = view.scrollHeight - view.scrollTop - view.clientHeight < 40;
+  let thought = "";                       // newest thinking line in THIS batch, for the header slot
   for (const e of data.entries) {
+    if (e.kind === "thinking") thought = lastLine(e.text) || thought;
     const el = logEntryEl(e);
     // ring only the lines that streamed in AFTER the first paint — see .le.fresh
     if (!initial) {
@@ -3021,6 +3262,13 @@ async function pollLog(initial) {
     view.appendChild(el);
   }
   logOffset = data.eof_offset;
+  /* Only repaint when this batch actually carried a thinking line — paintAgentVerb rebuilds the
+     node and re-arms its timer, so calling it on every empty poll would restart the animation a
+     few times a second. */
+  if (thought) {
+    lastThinking = { cardId: logCardId, text: thought };
+    if (logCardId === openCardId) updateAgentVerb();
+  }
   if (initial && !data.entries.length) view.innerHTML = `<div class="le">log is empty</div>`;
   if (atBottom || initial) view.scrollTop = view.scrollHeight;
 }

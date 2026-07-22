@@ -1,5 +1,101 @@
 # kanban-pro — Journal
 
+## 2026-07-22 — Thinking is not chatter: it gets its own colour, and the header says it out loud
+
+`.le.thinking` rendered in `--dim` — the same grey as `tool_result`. The one part of a session log
+that says *why* the agent did something looked exactly like the part that says nothing. Thinking is
+now `--think`, a blue deliberately distinct from `--accent` (links are that blue, and thinking is
+prose you read, not something you click).
+
+The slot beside the agent animation showed a rotating whimsy phrase — "juggling", "yak-shaving".
+It now shows the agent's **last thinking line** when there is one, and falls back to the pool when
+there isn't (before the first thinking block, or on a card whose log nobody is watching — only the
+log carries this, so it fills in once you open the Session tab). Words moved to the LEFT of the
+icon, and the two travel together inside `.agentBox`, whose `margin-left:auto` pins the pair — and
+the ✕ after it — right. That is what keeps a long thinking line growing away from the close button
+instead of shoving it off the row.
+
+**Whimsy could size its own slot; model output cannot.** The pool trick sizes the slot once from
+the longest phrase and floats the live word over it, so nothing jumps on rotation. A thinking line
+is unbounded, so `.agentVerb.think` caps at `34ch`, ellipsises, and puts the full text in the
+tooltip — and drops the breathing `::after` dots, which read as "still typing" on a real sentence.
+
+`paintAgentVerb` rebuilds the node and re-arms its timer, so `pollLog` repaints **only** on a batch
+that actually carried a thinking line. Repainting every poll restarted the animation several times
+a second.
+
+No card on the board currently produces `kind: "thinking"` entries, so this was verified against a
+constructed fixture driven through the real path (`fetch` stubbed → `api()` → `pollLog()` → render):
+the header takes the *last* line of the newest block, its colour resolves to the same computed
+`oklch` as the log line it came from, the text overflows its cap, and the tooltip carries the whole
+thing. Client-side only — nothing was written to any log.
+
+## 2026-07-22 — The detail panel is two columns: what the card says, and what it is
+
+The fixed header had accumulated the card key, lane, title, scheme line, status line, attention
+banner, the metadata grid, the full eleven-lane Move-to row and a spliced-in Build block. On a
+1840px dialog that was a third of the height spent on chrome, the content below it was a narrow
+strip, and the right half of the panel was empty. Two more blocks had no home at all: Relations
+sat under the work report, and raw `ext` at the bottom of Discussion.
+
+Content now takes the left column; a 310px rail on the right holds Move-to, assignees, dates,
+origin/priority, Relations, Build, scheme and raw ext. Each scrolls on its own — a long work
+report must not scroll the Move-to buttons out of reach, which was the original reason the move
+row lived in the fixed header at all. The head keeps only identity, title, the one-line status
+and the attention banner (an alert about the whole card, carrying the buttons that clear it — a
+sidebar would file it away as metadata). Below 1100px the rail becomes a footer block.
+
+**Two CSS overrides in the rail look redundant and are not.** The base `.metaGrid` was written for
+a horizontal row: it sets `align-items:center` on the container and again on `.mi`. Flipping the
+rail to `flex-direction:column` turns both into *cross-axis* centring, so every label and value in
+the sidebar rendered centred and inset. `.dlgSide .metaGrid` therefore restates `align-items` at
+both levels. Delete either and the rail goes crooked again.
+
+Build info was also the last place still emitting bare `<dt>/<dd>` while every other labelled
+value used `.mi/.mk/.mv`, so it indented differently from the section directly above it. One shape
+now, one rule.
+
+The lane pill stays in the id row beside the card key rather than moving to the rail: it shares a
+line with the key, so it costs no vertical space, and identity and state belong together. It was
+briefly in both, which is a duplicate id — `getElementById` returned the header copy and the
+rail's Lane section rendered empty.
+
+## 2026-07-22 — The card's own text is editable, because kanban-pro owns it
+
+The detail panel was read-only for everything except assignees. Every other affordance on it —
+move, comment, answer a question, clear attention — acts on state *around* the card; the two
+fields that say what the card IS could not be touched. To fix a title or a spec you left the
+panel for the MCP, or for the tracker the card was imported from.
+
+Title and spec are now edited in place: `PATCH /api/cards/{id}` and `CardPatch.title` /
+`.description` already existed, and the UI already used that endpoint for assignees — nobody
+had wired the other two fields. Title is click-to-edit; the spec takes an explicit **Edit**
+button, because it renders markdown and click-to-edit would swallow a link.
+
+**The reason this came up is worth recording, and it is not a UI bug.** Every Jira-imported card
+on `default` carries a description of the shape
+`<url> -- To Do | Medium | Bug | <the title again>` — a link, the tracker's own status/priority/type,
+and a verbatim repeat of the title. No acceptance criteria, no constraints, nothing an agent could
+work from. `[BUILD]` children have `description: null` outright. The panel was rendering that
+faithfully; "the spec is always one line" was the data, not the view. Making the field editable is
+the chosen fix (kanban-pro owns the spec) rather than teaching the importer to mirror Jira.
+
+Note also that `ext["kanban_pro.origin"]` — `{id, url}`, with a dedicated "origin ↗" metadata row
+built for exactly this — is set on **none** of those cards. The importer puts the URL in the
+description instead, so the good affordance sits unused while the bad one fills the Spec pane.
+
+**The one non-obvious part is `editing`.** The panel re-renders on every change-feed event, and a
+re-render rebuilds the DOM the draft lives in — an agent commenting while you wrote a spec would
+wipe what you had typed. `openCard` now returns early while an editor is open, so the panel goes
+deliberately stale until you save or cancel. For the same reason Esc is intercepted on the
+dialog's `cancel` event: a modal `<dialog>` closes on Esc by default, which would take the draft
+with it. First Esc cancels the edit, a second closes the panel. A failed PATCH leaves the editor
+open with the text still in it.
+
+The textarea holds the RAW markdown, never a re-derivation from the rendered HTML. A description
+that is a ```` ```json ```` payload (some agents stash one there) still renders as nothing but is
+now editable — otherwise the one card shape you most need to repair is the one you cannot.
+
 ## 2026-07-18 — A guard in one consumer is not a guard (and the audit that found it)
 
 `docs/audit-2026-07-18.md` is a critical review of the three things this project claims to be:
