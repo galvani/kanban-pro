@@ -279,49 +279,118 @@
   /* NB: `display` goes ONLY in the [open] rule. A bare `display:flex` here overrides the UA's
      `dialog { display: none }` for the CLOSED state, so the dialog stays in the layer, invisible
      but swallowing every click on the board behind it. */
-  #cardDlg { width: min(1840px, 98vw); height: 94vh; flex-direction: column; padding: 0; }
+  /* One column of content, not three. 1840px bought a wide strip of findings flanked by two rails
+     of metadata; the reading column is now ~760px and everything reference-shaped sits in ONE rail
+     inside the report tab. */
+  #cardDlg { width: min(1080px, 95vw); height: 93vh; flex-direction: column; padding: 0;
+             border-radius: 14px; }
   #cardDlg[open] { display: flex; }
   #cardDlg .body { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden;
                    padding: 0; }
-  /* Two columns below the head: the panes take the width, the sidebar is a fixed rail. Each
-     scrolls on its OWN — a long work report must not scroll the Move-to buttons out of reach,
-     which is the whole reason the move row used to live in the fixed header. */
-  .dlgMain { display: flex; flex: 1; min-height: 0; }
   /* min-height:0 as well as min-width:0 — without it the pane's own overflow never engages and
      the whole dialog grows instead of the pane scrolling */
   .dlgPanes { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
-  .dlgSide { flex: none; width: 310px; overflow-y: auto; padding: 16px 18px 24px;
-             border-left: 1px solid var(--border); background: oklch(0.21 0.008 260); }
-  /* narrow window: the rail becomes a footer block rather than squeezing the content to a sliver */
-  @media (max-width: 1100px) {
-    .dlgMain { flex-direction: column; }
-    .dlgSide { width: auto; border-left: 0; border-top: 1px solid var(--border);
-               max-height: 40%; }
-  }
-  .sideSec { margin-bottom: 16px; }
-  .sideSec h5 { font-size: 10px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase;
-                color: oklch(0.54 0.01 260); margin: 0 0 7px; }
-  /* the rail's own headings match its section labels, so Relations/Build read as part of the rail
-     and not as content that wandered in from a pane */
-  .dlgSide h4 { margin-top: 0; }
-  #cardDlg .tabPane { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 20px 24px; }
+  /* The rail is no longer a fixed column beside every tab: it belongs to the work report, which is
+     the only pane whose content it describes, and it scrolls WITH it. */
+  .sideCard { border: 1px solid oklch(0.3 0.01 260); border-radius: 10px;
+              background: oklch(0.215 0.012 260); padding: 12px 14px; }
+  .sideCard h5 { font-size: 10px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase;
+                 color: oklch(0.58 0.01 260); margin: 0 0 10px; }
+  #cardDlg .tabPane { flex: 1; min-height: 0; overflow-y: auto; padding: 22px 26px 60px; }
   /* The Session pane had TWO scrollers: the pane itself, and the .logView's own max-height. You
      ended up scrolling the section, not the log — and the log could never sit at the bottom.
      The pane doesn't scroll; the log box fills it and is the only thing that does. */
   #cardDlg #paneSession { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 18px; }
   #cardDlg #paneSession[hidden] { display: none; }
   #dlgSessionLog { flex: 1; min-height: 0; max-height: none; margin-top: 0; }
-  /* the head is FIXED: identity, attention, meta and the move row never scroll away. On a long
-     work report you could previously lose the card's own title and its Move-to buttons. */
-  .dlgHead { flex: none; padding: 12px 20px 0; border-bottom: 1px solid var(--border);
-             background: var(--panel); }
-  .dlgIdRow { display: flex; align-items: center; gap: 10px; }
+  /* The head holds identity, the one-line status and the attention flag — and it is CAPPED and
+     scrolls on its own. It used to be `flex: none` around a reason field that routinely runs to
+     2–3k characters, so on a blocked card the head ate a third of the panel and the report below
+     it opened already scrolled past its own heading. Bounded at 52vh: still the first thing you
+     read, never the whole thing you see. */
+  .dlgHead { flex: none; max-height: 52vh; overflow-y: auto; padding: 16px 24px 14px;
+             border-bottom: 1px solid var(--border); background: var(--panel); }
+  .dlgIdRow { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
   .dlgKey { font-family: var(--mono); font-size: 13px; font-weight: 700;
             color: oklch(0.8 0.08 250); }
-  #cardDlg h3 { font-size: 17px; font-weight: 800; line-height: 1.25; margin: 6px 0 0;
+  /* the ticket-shaped prefix a title carries ([BUILD], [REVIEW]) — lifted out of the title, where
+     it was eight characters of shouting in front of every sentence */
+  .kindTag { font-size: 10px; font-weight: 800; letter-spacing: .06em; padding: 3px 8px;
+             border-radius: 5px; background: oklch(0.34 0.04 265 / 0.6);
+             color: oklch(0.84 0.1 265); }
+  .kindTag[hidden] { display: none; }
+  /* the raw card id: needed to paste into an MCP call, never needed while reading */
+  .idHash { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono);
+            font-size: 11px; color: oklch(0.5 0.01 260); cursor: pointer; }
+  .idHash:hover { color: oklch(0.78 0.01 260); }
+  #cardDlg h3 { font-size: 19px; font-weight: 800; line-height: 1.28; margin: 11px 0 0;
                 color: oklch(0.97 0.005 260); text-wrap: pretty; }
-  .dlgSub { font-family: var(--mono); font-size: 11px; color: oklch(0.54 0.01 260);
-            margin-top: 3px; }
+  /* --- the bar under the head: who owns it, and where it can go ---------------------------
+     Assignees and the lane flow are ACTIONS on the card, not part of its identity, and they must
+     stay put while a pane scrolls — the Move-to buttons used to live in the rail, three scroll
+     regions away from the status sentence telling you to move it. */
+  .dlgBar { flex: none; padding: 12px 24px 10px; border-bottom: 1px solid var(--border); }
+  .barRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .barLabel { flex: none; font-size: 9px; font-weight: 800; letter-spacing: .09em;
+              text-transform: uppercase; color: oklch(0.48 0.01 260); }
+  /* PATH ›…› now  —  NEXT [legal lanes]  —  [⋯ other lane]
+     One row, horizontally scrollable. The path comes from the change-log, so it shows the BOUNCES:
+     a card that went running → blocked → running → blocked reads as exactly that. */
+  .laneFlow { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;
+              overflow-x: auto; padding: 12px 0 2px; }
+  .laneFlow .arw { flex: none; color: oklch(0.4 0.01 260); font-size: 11px; }
+  .laneFlow .gap { flex: none; width: 22px; height: 1px; background: oklch(0.34 0.01 260);
+                   margin: 0 2px; }
+  .lfChip, .lfNext { display: inline-flex; flex-direction: column; gap: 1px; align-items: center;
+                     justify-content: center; height: 40px; box-sizing: border-box; padding: 0 11px;
+                     border-radius: 8px; white-space: nowrap; flex: none; position: relative; }
+  .lfName { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; }
+  .lfSub { font-family: var(--mono); font-size: 9px; opacity: .75; }
+  /* a lane the card has already been in */
+  .lfChip { background: oklch(0.26 0.032 var(--lane-h, 260) / 0.5);
+            border: 1px solid oklch(0.42 0.05 var(--lane-h, 260) / 0.5);
+            color: oklch(0.78 0.06 var(--lane-h, 260)); }
+  /* where it is NOW: brighter, and the dot breathes */
+  .lfChip.now { background: oklch(0.44 0.12 var(--lane-h, 260) / 0.6);
+                border-color: oklch(0.76 0.15 var(--lane-h, 260));
+                color: oklch(0.97 0.06 var(--lane-h, 260)); }
+  .lfChip.now .lfName { font-weight: 800; }
+  .lfChip.now .lfDot { width: 6px; height: 6px; border-radius: 50%; flex: none;
+                       background: oklch(0.86 0.17 var(--lane-h, 260));
+                       animation: kpPulse 1.4s ease-in-out infinite; }
+  /* an entry the flow refused: it happened anyway, and the change-log says who forced it */
+  .lfChip.forced { border-color: oklch(0.66 0.17 25); }
+  .lfChip .bolt { position: absolute; top: -5px; right: -5px; display: inline-flex;
+                  align-items: center; justify-content: center; min-width: 14px; height: 14px;
+                  padding: 0 3px; border-radius: 20px; font-size: 8.5px;
+                  background: oklch(0.68 0.19 25); color: oklch(0.99 0.02 25);
+                  border: 1px solid oklch(0.2 0.02 260); }
+  /* a legal move, offered as a button */
+  .lfNext { cursor: pointer; background: oklch(0.29 0.05 var(--lane-h, 260) / 0.5);
+            border: 1px solid oklch(0.55 0.09 var(--lane-h, 260) / 0.55);
+            color: oklch(0.88 0.1 var(--lane-h, 260)); }
+  .lfNext:hover { background: oklch(0.36 0.07 var(--lane-h, 260) / 0.6); }
+  .lfNext .lfDot { width: 5px; height: 5px; border-radius: 50%; flex: none;
+                   background: oklch(0.62 0.09 var(--lane-h, 260)); }
+  /* CHECK-GATED: the flow allows it, the verification contract does not. This is not the same
+     thing as an illegal move and must not look like one — forcing it is not the fix, running the
+     check is, so it carries the count and refuses the click. */
+  .lfNext.gated { cursor: not-allowed; background: oklch(0.26 0.03 70 / 0.4);
+                  border-color: oklch(0.6 0.11 70 / 0.55); color: oklch(0.84 0.12 70); }
+  .lfNext.gated:hover { background: oklch(0.26 0.03 70 / 0.4); }
+  .lfForce { flex: none; height: 40px; box-sizing: border-box; max-width: 190px;
+             padding: 0 10px; border-radius: 8px; border: 1px dashed oklch(0.38 0.01 260);
+             background: oklch(0.225 0.012 260); color: oklch(0.68 0.01 260);
+             font-size: 11.5px; font-weight: 600; font-family: inherit; cursor: pointer; }
+  .lfForce:hover { border-color: oklch(0.5 0.02 260); color: oklch(0.9 0.005 260); }
+  .lfNote { font-size: 10.5px; color: oklch(0.46 0.01 260); padding: 6px 0 0; }
+  /* what the working agent is thinking, given a line of its own instead of a corner of the id row */
+  .nowBox { display: flex; gap: 9px; align-items: flex-start; margin-top: 10px; padding: 8px 11px;
+            border-radius: 8px; background: oklch(0.215 0.014 260);
+            border: 1px solid oklch(0.28 0.01 260); }
+  .nowBox[hidden] { display: none; }
+  .nowBox .nowLabel { flex: none; font-size: 9.5px; font-weight: 800; letter-spacing: .06em;
+                      color: oklch(0.62 0.1 150); padding-top: 3px; }
   /* verb + icon travel together, pushed right as ONE unit. The auto margin lives on the box, so
      it still pins the pair (and the ✕ after it) right even when both children are hidden. */
   .agentBox { margin-left: auto; display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
@@ -339,14 +408,24 @@
                font-size: 12.5px; font-weight: 600; letter-spacing: .01em;
                color: oklch(0.8 0.12 var(--chip-h, 260)); }
   .agentVerb[hidden] { display: none; }
+  /* the agent's short name, rendered as a muted label before the verb or thinking text */
+  .verbWho { font-weight: 400; opacity: .62; margin-right: .35em; }
+  .verbWrap { position: relative; display: inline; }
   /* A REAL thinking line, when the log has given us one. It is unbounded model prose, so unlike
      the whimsy pool it cannot size its own slot: cap it, ellipsise it, and put the full text in
      the tooltip. Italic blue, matching `.le.thinking` in the log it came from — the header line
      and the log line are the same thing, and should not look like two different features. */
-  .agentVerb.think { max-width: 34ch; flex: 0 1 auto; min-width: 0; }
-  .agentVerb.think .verbText { position: static; display: block; overflow: hidden;
-                               text-overflow: ellipsis; white-space: nowrap;
-                               font-weight: 500; font-style: italic; color: var(--think); }
+  /* TWO rows, not one: the head row is 44px tall (the icon sets it) and a single 12.5px line left
+     half of it empty while the sentence was cut at a third of its length. Clamping to 2 lines buys
+     roughly double the text for free — still bounded, so a long thinking line can never grow the
+     header. `white-space: normal` is required: the base rule is nowrap, which cannot wrap at all. */
+  .agentVerb.think { max-width: 70ch; flex: 0 1 auto; min-width: 0; overflow: hidden;
+                     white-space: normal; line-height: 1.3;
+                     display: -webkit-box; -webkit-box-orient: vertical;
+                     -webkit-line-clamp: 2; line-clamp: 2;
+                     text-overflow: ellipsis; }
+  .agentVerb.think .verbText { position: static; display: inline; font-weight: 500;
+                               font-style: italic; color: var(--think); }
   .agentVerb.think .verbText::after { content: none; }   /* no breathing dots on a real sentence */
   /* The phrases rotate and they are not the same length ("prepping" vs "reading between the lines"),
      so laying the visible word out inline made the icon and the ✕ jump every 3.2s. Instead the slot
@@ -376,16 +455,16 @@
      were two different layouts saying the same kind of thing */
   /* align-items:stretch is NOT redundant either — the base `.metaGrid` sets `align-items:center`
      on the CONTAINER, which centres each row horizontally the moment the rail flips to `column`. */
-  .dlgSide .metaGrid { display: flex; flex-direction: column; align-items: stretch; gap: 14px;
+  .rpSide .metaGrid { display: flex; flex-direction: column; align-items: stretch; gap: 14px;
                        margin: 0; }
   /* align-items:flex-start is NOT redundant — the base `.metaGrid .mi` sets `align-items:center`
      for the horizontal row it used to be, and once the rail stacks these into a COLUMN that
      centre applies to the cross axis and centres every label and value in the rail. */
-  .dlgSide .metaGrid .mi { display: flex; flex-direction: column; align-items: flex-start; gap: 5px;
+  .rpSide .metaGrid .mi { display: flex; flex-direction: column; align-items: flex-start; gap: 5px;
                            min-width: 0; flex: none; max-width: 100%; }
-  .dlgSide .metaGrid .mk { font-size: 10px; font-weight: 700; letter-spacing: .07em;
+  .rpSide .metaGrid .mk { font-size: 10px; font-weight: 700; letter-spacing: .07em;
                            text-transform: uppercase; color: oklch(0.54 0.01 260); }
-  .dlgSide .metaGrid .mv { font-size: 13px; color: oklch(0.86 0.006 260);
+  .rpSide .metaGrid .mv { font-size: 13px; color: oklch(0.86 0.006 260);
                            overflow-wrap: anywhere; }
   .asgBox { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .asgChip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 4px 3px 8px;
@@ -407,8 +486,16 @@
   dialog::backdrop { background: rgba(0,0,0,.55); }
   dialog .body { padding: 18px 20px; }
   dialog h3 { margin: 0 0 4px; }
-  dialog .desc { color: var(--text); margin: 10px 0;
-                 border-left: 3px solid var(--border); padding-left: 10px; }
+  dialog .desc { color: var(--text); margin: 10px 0; }
+  /* a spec runs to thousands of characters; at the pane's full width it wraps at ~140 characters,
+     which is roughly twice a comfortable measure */
+  #cardDlg #paneSpec { max-width: 860px; }
+  #cardDlg #dlgDesc { font-size: 14px; line-height: 1.62; color: oklch(0.87 0.006 260); }
+  /* A spec is now a DOCUMENT — measurement tables, decisions-not-to-revisit, risks — and rendered
+     whole it pushed the work report, the checks and the verdict a full screen below the fold. So
+     the ask arrives as a lede: about a paragraph, faded out at the cut, and expanded on demand.
+     `max-height` + a fade mask rather than `-webkit-line-clamp`, because the clamp only works on a
+     single inline flow and a spec is nested blocks — headings, tables, lists. */
   dialog h4 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
               color: var(--dim); margin: 16px 0 6px; }
 
@@ -472,11 +559,20 @@
                       text-transform: uppercase; padding: 2px 8px; border-radius: 5px;
                       background: var(--warn); color: oklch(0.24 0.06 70); }
   /* checklist rows: the box IS the state (✓ pass, ✗ fail, ⚠ not run, ☐ to do) */
-  /* main column + a narrow rail for the short sections */
-  .rpGrid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+  /* The report and its reference rail. ONE rail now — the card's meta, its handoff, its relations
+     and its build info are all "things about this card" and used to be split across a 340px
+     sub-rail inside the pane and a 310px rail outside it, with a scroll boundary between them. */
+  .rpGrid { display: grid; grid-template-columns: minmax(0, 1fr) 262px; gap: 24px;
+            align-items: start; }
   .rpGrid.noSide { grid-template-columns: minmax(0, 1fr); }
   .rpGrid.noSide .rpSide { display: none; }
-  @media (max-width: 1200px) { .rpGrid { grid-template-columns: minmax(0, 1fr); } }
+  /* the rail STICKS: the report column is far taller than it, and a rail that scrolls away leaves
+     a dead 262px strip for the rest of the pane — which is exactly the complaint about the old
+     two-rail layout, reproduced inside one pane. */
+  .rpSide { display: flex; flex-direction: column; gap: 14px; position: sticky; top: 0;
+            align-self: start; max-height: calc(93vh - 320px); overflow-y: auto; }
+  .rpMain { display: flex; flex-direction: column; gap: 0; min-width: 0; }
+  @media (max-width: 900px) { .rpGrid { grid-template-columns: minmax(0, 1fr); } }
   .rpTally { font-size: 11.5px; font-weight: 700; color: var(--dim); margin-bottom: 8px; }
   .rpBox { flex: none; width: 18px; text-align: center; font-size: 13px; font-weight: 800; }
   .rpCheck.ok .rpBox { color: oklch(0.78 0.13 150); }
@@ -508,10 +604,14 @@
   .attnQ { margin-top: 9px; padding: 9px 11px; border-radius: 7px; font-size: 12.5px; line-height: 1.45;
            background: oklch(0.27 0.014 260); border: 1px solid oklch(0.33 0.02 250);
            color: oklch(0.88 0.03 250); }
-  .attnActs { display: flex; gap: 7px; margin-top: 10px; align-items: center; }
-  .attnActs input { flex: 1; min-width: 0; background: oklch(0.2 0.01 260);
+  /* buttons hug the BOTTOM of the reply box: it is a multi-line textarea (an answer to an agent's
+     question is prose, not a search term), and centring three buttons against a growing box
+     floats them into the middle of nowhere. */
+  .attnActs { display: flex; gap: 7px; margin-top: 10px; align-items: flex-end; }
+  .attnActs textarea { flex: 1; min-width: 0; background: oklch(0.2 0.01 260);
                     border: 1px solid oklch(0.34 0.01 260); color: var(--text);
-                    border-radius: 7px; padding: 6px 10px; font-size: 12.5px; }
+                    border-radius: 7px; padding: 6px 10px; font-size: 12.5px;
+                    font-family: inherit; line-height: 1.5; resize: vertical; }
   /* the tab that HOLDS the thing being asked of you — an unanswered question is inside the work
      report, and a banner that says "answer me" while the answer lives two clicks away is a
      dead end. The tab wears the same amber as the flag. */
@@ -548,9 +648,18 @@
                              color: oklch(0.44 0.01 260); opacity: .55; }
   .moveBtns button.illegal .cdot { background: oklch(0.4 0.01 260); }
   .moveBtns button.illegal:hover { opacity: .9; }
+  /* the watch toggle borrows .illegal's dimmed shape for its OFF state — same visual grammar as a
+     lane you can't move to: present, legible, obviously not active */
+  .flowBtn.off { border: 1px dashed oklch(0.3 0.008 260); background: transparent;
+                 color: oklch(0.44 0.01 260); }
+  .flowBtn.off .cdot { background: oklch(0.4 0.01 260); }
+  .flowBtn.off:hover { background: oklch(0.26 0.01 260 / 0.5); color: oklch(0.6 0.01 260); }
+  .watchHint { margin-top: 6px; font-size: 10px; line-height: 1.45; color: var(--dim); }
   /* tabbed detail: the old dialog stacked report+comments+activity+log in one scroll, which is
      exactly what buried the work report. One tab at a time; the report is the default. */
   .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin: 14px 0 0; }
+  /* in the card panel the strip is a row of its own between the bar and the panes */
+  #cardDlg .tabs { flex: none; margin: 0; padding: 0 24px; }
   .tabs button { display: inline-flex; align-items: center; gap: 7px; padding: 9px 15px;
                  border: 0; background: none; cursor: pointer; font-size: 13px; font-weight: 600;
                  color: oklch(0.6 0.01 260); border-bottom: 2px solid transparent;
@@ -679,19 +788,82 @@
   .mrLink { display: inline-block; font-size: 12px; font-weight: 600; padding: 3px 12px;
             border-radius: 6px; background: #1f3d2f; color: #4ae8a0; text-decoration: none;
             border: 1px solid #2a6b3f; }
-  .answerBox { display: flex; gap: 6px; margin-top: 6px; }
-  .answerBox input { min-width: 0; }
-  /* ~10 rows, then scroll: the change-log on a long-lived card is hundreds of rows and would
-     otherwise push the comments (and the reply box) off the bottom of the pane. */
+  .answerBox { display: flex; gap: 6px; margin-top: 6px; align-items: flex-end; }
+  .answerBox textarea { flex: 1; min-width: 0; background: var(--card); color: var(--text);
+                        border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px;
+                        font-family: inherit; font-size: 12.5px; line-height: 1.5;
+                        resize: vertical; }
   .activity { font-size: 12px; max-height: 232px; overflow-y: auto;
               border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px;
               background: var(--sunken); }
-  .activity .ev { display: flex; gap: 8px; padding: 4px 0; align-items: center; flex-wrap: wrap;
+  /* Comments and Activity are TABS now, not two columns sharing one pane. Side by side, the
+     change-log (hundreds of rows on a long-lived card) sat beside a half-width reply box and
+     neither got the width it needed. In its own pane each one takes the whole column. */
+  #cardDlg #dlgActivity { max-height: none; border: 0; padding: 0; background: none; }
+  #cardDlg #paneComments { display: flex; flex-direction: column; }
+  #cardDlg #paneComments[hidden] { display: none; }
+  #cardDlg #dlgComments { flex: 1; min-height: 0; }
+  /* a comment is a card here, so a wall of them reads as separate voices rather than one column
+     of grey text with rules through it */
+  #cardDlg .comment { border: 1px solid oklch(0.28 0.01 260); border-radius: 10px;
+                      background: oklch(0.21 0.012 260); padding: 12px 14px; margin-bottom: 13px; }
+  #cardDlg .comment .who { margin-bottom: 8px; }
+  /* the composer rides the bottom edge of the pane, so a 30-comment card does not make you scroll
+     to the end to reply. `bottom: 0` pins it to the SCROLL CONTAINER's bottom — the pane's own
+     bottom padding is dropped, or the sticky element parks below the fold. */
+  #cardDlg #paneComments { padding-bottom: 0; }
+  #cardDlg #commentForm { flex: none; margin: 0; position: sticky; bottom: 0; padding: 12px 0;
+                          background: var(--panel); border-top: 1px solid var(--border); }
+  /* Time and actor are FIXED columns and frequently blank (see actRow) — that is what lets the
+     op pills form a column you can run your eye down instead of a ragged left edge. */
+  .activity .ev { display: flex; gap: 8px; padding: 4px 0; align-items: baseline;
                   border-top: 1px solid oklch(0.26 0.01 260); }
   .activity .ev:first-child { border-top: 0; }
-  .activity .t { color: var(--dim); white-space: nowrap; }
-  .activity .who { color: var(--accent); white-space: nowrap; }
+  .activity .t { flex: none; width: 52px; text-align: right; font-family: var(--mono);
+                 font-size: 10.5px; color: oklch(0.52 0.01 260); white-space: nowrap; }
+  /* wide enough for the long role names (hermes-engineer, builder-architect); anything longer
+     clips rather than pushing the pill column out of true, and the slot carries the full name
+     as its tooltip */
+  .activity .who { flex: none; width: 126px; overflow: hidden; white-space: nowrap; }
+  .activity .ev > .opPill { flex: none; }
+  .activity .evTxt { flex: 1; min-width: 0; color: oklch(0.8 0.008 260); overflow-wrap: anywhere; }
   .activity .forced { color: var(--danger); font-weight: 600; }
+  /* the date, once, where the day turns over — instead of on all forty rows */
+  .activity .daySep { display: flex; align-items: center; gap: 8px; margin: 10px 0 2px;
+                      font-size: 10px; font-weight: 700; letter-spacing: .06em;
+                      text-transform: uppercase; color: oklch(0.6 0.01 260); }
+  .activity .daySep::after { content: ""; flex: 1; height: 1px; background: oklch(0.3 0.01 260); }
+  .activity > .daySep:first-child { margin-top: 0; }
+  /* --- one agent's turn at the card (claim → release) ---------------------------------------
+     Closed, a turn is ONE line that says what it produced; open, it is the raw rows. The rows
+     are indented under the summary so an open turn still reads as a block and not as the list
+     coming apart. */
+  .activity .turn { border-top: 1px solid oklch(0.28 0.012 260); }
+  .activity .turn:first-child { border-top: 0; }
+  .activity .turn[open] { background: oklch(0.235 0.008 260); border-radius: 8px;
+                          margin: 4px 0; padding-bottom: 4px; }
+  .activity .turn > summary { display: flex; gap: 8px; align-items: center;
+                              padding: 7px 6px 7px 0; cursor: pointer; list-style: none;
+                              border-radius: 8px; }
+  .activity .turn > summary::-webkit-details-marker { display: none; }
+  .activity .turn > summary:hover { background: oklch(0.27 0.01 260); }
+  /* the caret is the only thing that says a turn OPENS; without it the summary reads as a row.
+     The wider slot is the caret's room PLUS the indent the rows below carry, so the summary's
+     clock still right-aligns with theirs. */
+  .activity .turn > summary > .t { width: 70px; }
+  .activity .turn > summary > .t::before { content: "▸ "; color: oklch(0.62 0.02 260); }
+  .activity .turn[open] > summary > .t::before { content: "▾ "; }
+  .activity .turn > .ev { margin-left: 10px; padding-left: 8px;
+                          border-left: 2px solid oklch(0.32 0.02 260); border-top: 0; }
+  .activity .via { font-size: 10.5px; color: oklch(0.58 0.012 260); font-style: italic; }
+  .activity .turnSum { display: flex; gap: 4px 10px; flex-wrap: wrap; align-items: center;
+                       flex: 1; min-width: 0; }
+  .activity .sumBit { display: inline-flex; gap: 5px; align-items: center; min-width: 0; }
+  .activity .sumTxt { font-size: 11px; color: oklch(0.74 0.01 260); overflow: hidden;
+                      text-overflow: ellipsis; white-space: nowrap; }
+  .activity .turnMeta { flex: none; font-family: var(--mono); font-size: 10px;
+                        color: oklch(0.5 0.01 260); }
+  .activity .loose { padding: 2px 0; }
   details.ext { margin-top: 12px; font-size: 12px; }
   details.ext pre { background: #14161a; border: 1px solid var(--border); border-radius: 6px;
                     padding: 8px; overflow-x: auto; max-height: 180px; }
@@ -860,20 +1032,21 @@
 </dialog>
 
 <dialog id="cardDlg" tabindex="-1" autofocus><div class="body">
-  <!-- Header: identity first (key + lane), then the title, then the machine detail. The old
-       header led with the title and buried the id and lane in a grey run-on line. -->
+  <!-- HEAD: identity, the one-line status, the flag that blocks the card. Capped at 52vh and
+       scrolls on its own — see .dlgHead. -->
   <div class="dlgHead">
     <div class="dlgIdRow">
+      <!-- the [BUILD]/[REVIEW] prefix, lifted out of the title where it shouted on every line -->
+      <span class="kindTag" id="dlgKind" hidden></span>
       <span class="dlgKey" id="dlgKey"></span>
       <span id="dlgLane"></span>
-      <!-- an agent is WORKING this card right now: what it is thinking, then its role animated.
-           Only while a live claim is held — an animation on an idle card would be a lie that never
-           stops moving. The words sit LEFT of the icon and the pair is pushed right as one unit,
-           so a long thinking line grows away from the ✕ instead of shoving it off the row. -->
+      <!-- an agent is WORKING this card right now: its role, animated. Only while a live claim is
+           held — an animation on an idle card would be a lie that never stops moving. -->
       <span class="agentBox">
-        <span id="dlgAgentVerb" class="agentVerb" hidden></span>
         <span id="dlgAgent" class="agentAnim" hidden></span>
       </span>
+      <!-- the raw id: needed to paste into an MCP call, never needed while reading -->
+      <span class="idHash" id="dlgHash" title="click to copy the card id"></span>
       <button type="button" class="xbtn" id="dlgClose" title="Close (Esc)">✕</button>
     </div>
     <!-- the title IS click-to-edit (unlike the spec, it holds no markdown, so nothing to swallow) -->
@@ -886,89 +1059,73 @@
         <span class="edHint">Enter to save · Esc to cancel</span>
       </div>
     </div>
-    <!-- one sentence: where this task stands, and whether it is waiting on YOU. Lives in the
-         head, so it is there from every tab — the report used to make you assemble this yourself
-         out of a verdict, a plan and a list of checks. -->
+    <!-- what the agent holding the lease is thinking, on a line of its own -->
+    <div class="nowBox" id="dlgNow" hidden>
+      <span class="nowLabel">NOW</span>
+      <span id="dlgAgentVerb" class="agentVerb" hidden></span>
+    </div>
+    <!-- one sentence: where this task stands, and whether it is waiting on YOU. -->
     <div id="dlgStatus"></div>
-    <!-- the attention flag stays FULL WIDTH in the head: it is an alert about the whole card,
-         it carries the buttons that clear it, and a sidebar would file it away as metadata -->
+    <!-- the attention flag: an alert about the whole card, carrying the buttons that end it -->
     <div id="dlgAttention"></div>
+  </div>
 
-    <!-- tabs: one pane at a time. The work report is the default — it is the card's current
-         truth, and in the old single-scroll dialog it sat below the description and above the
-         comments, i.e. exactly where nobody looked. -->
-    <div class="tabs" id="dlgTabs"></div>
-  </div><!-- /dlgHead: fixed; only the panes below scroll -->
+  <!-- BAR: what you can DO to the card, fixed above the panes. Assignment, then the lane flow —
+       where the card has BEEN, and where it may go next. -->
+  <div class="dlgBar">
+    <div class="barRow">
+      <span class="barLabel">Assignees</span>
+      <span id="dlgAssignees"></span>
+    </div>
+    <div class="laneFlow" id="dlgFlow"></div>
+    <div class="lfNote" id="dlgFlowNote"></div>
+  </div>
 
-  <!-- Two columns: what the card SAYS on the left, what it IS and what you can DO to it on the
-       right. Before this everything was one column under a header that had grown to hold the
-       metadata grid, the full lane row and a spliced-in Build block — a third of the panel was
-       chrome, the content below it was a narrow strip, and on a 1840px dialog the right half was
-       empty. Metadata is reference material: it belongs beside the content, not on top of it. -->
-  <div class="dlgMain">
+  <div class="tabs" id="dlgTabs"></div>
+
   <div class="dlgPanes">
-  <!-- Spec + work report are ONE pane. They were two tabs telling one story: the description is
-       what the card ASKED for, the report is what an agent DID about it, and judging either alone
-       is guesswork — you cannot tell whether a report answers its brief without the brief in front
-       of you. The ask leads, the answer follows. (Same merge, same reason, as Activity+Comments.) -->
+  <!-- Work report: the card's current truth, and the default tab. -->
   <div class="tabPane" id="paneReport">
-    <!-- headed, and hidden as a UNIT when there is no description: merged in bare, the brief reads
-         as just more agent prose, and telling the ask from the answer is the whole point of the
-         pane. The <h4> carries what the old tab label used to. -->
-    <div id="dlgSpecBlock">
-      <div class="h4row"><h4>Spec</h4>
-        <button type="button" class="edBtn" id="dlgSpecEdit">Edit</button></div>
-      <div class="desc" id="dlgDesc"></div>
-      <!-- shown INSTEAD of the rendered spec when there is none: the absence is the message -->
-      <div class="specEmpty" id="dlgSpecEmpty" hidden>No spec. Write what this card actually asks
-        for — acceptance criteria, constraints, what "done" means.</div>
-      <div class="edBox" id="dlgSpecEditor" hidden>
-        <textarea id="dlgSpecTa" spellcheck="false"></textarea>
-        <div class="edRow">
-          <button type="button" class="flowBtn edSave" id="dlgSpecSave"><span class="cdot"></span>Save</button>
-          <button type="button" class="flowBtn edCancel" id="dlgSpecCancel"><span class="cdot"></span>Cancel</button>
-          <span class="edHint">markdown · ⌘/Ctrl+Enter to save · Esc to cancel</span>
-        </div>
+    <div class="rpGrid">
+      <div class="rpMain" id="dlgReportMain"></div>
+      <!-- ONE reference rail: everything that is ABOUT the card rather than reported on it -->
+      <aside class="rpSide" id="dlgReportSide"></aside>
+    </div>
+  </div>
+  <!-- Spec: what the card ASKED for. Its own tab, so it is neither clamped to a lede nor sitting
+       on top of the report — the two were merged when both shared one scroll, and the merge cost
+       the report its first screen. -->
+  <div class="tabPane" id="paneSpec" hidden>
+    <div class="h4row"><h4>Spec</h4>
+      <button type="button" class="edBtn" id="dlgSpecEdit">Edit</button></div>
+    <div class="desc" id="dlgDesc"></div>
+    <!-- shown INSTEAD of the rendered spec when there is none: the absence is the message -->
+    <div class="specEmpty" id="dlgSpecEmpty" hidden>No spec. Write what this card actually asks
+      for — acceptance criteria, constraints, what "done" means.</div>
+    <div class="edBox" id="dlgSpecEditor" hidden>
+      <textarea id="dlgSpecTa" spellcheck="false"></textarea>
+      <div class="edRow">
+        <button type="button" class="flowBtn edSave" id="dlgSpecSave"><span class="cdot"></span>Save</button>
+        <button type="button" class="flowBtn edCancel" id="dlgSpecCancel"><span class="cdot"></span>Cancel</button>
+        <span class="edHint">markdown · ⌘/Ctrl+Enter to save · Esc to cancel</span>
       </div>
     </div>
-    <div id="dlgWorkReport"></div>
   </div>
   <div class="tabPane" id="paneSession" hidden>
     <div id="dlgSessionMeta"></div>
     <div class="logView" id="dlgSessionLog"></div>
   </div>
-  <!-- Discussion = activity + comments in one place. They were two tabs telling one story:
-       the change-log says what HAPPENED, the comments say what people SAID about it, and
-       reading either alone left you guessing. Activity sits on top, capped and scrollable. -->
   <div class="tabPane" id="paneComments" hidden>
-    <h4>Activity</h4>
-    <div class="activity" id="dlgActivity"></div>
-    <h4>Comments</h4>
     <div id="dlgComments"></div>
     <form id="commentForm">
       <input type="text" id="commentBody" placeholder="add a comment…" autocomplete="off">
       <button type="submit">Send</button>
     </form>
   </div>
+  <div class="tabPane" id="paneActivity" hidden>
+    <div class="activity" id="dlgActivity"></div>
+  </div>
   </div><!-- /dlgPanes -->
-
-  <!-- The card's STATE and the actions on it. Everything here was previously stacked in the fixed
-       header (or, for Relations, buried under the work report and, for raw ext, at the bottom of
-       Discussion — two strays that were nobody's idea of where to look). -->
-  <aside class="dlgSide">
-    <!-- NB: the lane pill stays up in .dlgIdRow beside the card key. It is the one piece of state
-         that costs no vertical space to keep in the head (it shares the key's line), and identity
-         and lane belong together. A second copy here would be a duplicate id, which is how the
-         sidebar's own Lane section came up empty. -->
-    <div class="sideSec"><h5>Move to</h5><div class="moveBtns" id="dlgMoves"></div></div>
-    <div class="sideSec"><dl class="metaGrid" id="dlgGrid"></dl></div>
-    <div id="dlgRelations"></div>
-    <!-- a real host, rather than the old splice-a-node-in-after-the-move-row-then-remove-it-again -->
-    <div id="dlgBuild"></div>
-    <div class="sideSec dlgSub" id="dlgMeta"></div>
-    <details class="ext" id="dlgExt"><summary>ext (raw)</summary><pre id="dlgExtPre"></pre></details>
-  </aside>
-  </div><!-- /dlgMain -->
 </div></dialog>
 
 <div id="toast"></div>
@@ -1167,9 +1324,10 @@ function paintAgentVerb(el, actor, thinking) {
   if (!actor) { el.hidden = true; el.textContent = ""; return; }
   el.style.setProperty("--chip-h", agentHue(actor));
   el.hidden = false;
+  const who = String(actor).split(":").pop();  // short name: "builder-coder", "reviewer", …
   if (thinking) {
     el.classList.add("think");
-    el.innerHTML = `<span class="verbText"></span>`;
+    el.innerHTML = `<span class="verbWho">${esc(who)}</span><span class="verbText"></span>`;
     el.lastChild.textContent = thinking;  // textContent, not innerHTML — this is raw model output
     el.title = thinking;                  // the slot is width-capped; the tooltip carries the rest
     return;
@@ -1177,8 +1335,8 @@ function paintAgentVerb(el, actor, thinking) {
   const pool = verbPool(actor);
   let i = Math.floor(Math.random() * pool.length);
   const longest = pool.reduce((a, b) => (b.length > a.length ? b : a));
-  el.innerHTML = `<span class="verbSizer"></span><span class="verbText"></span>`;
-  const sizer = el.firstChild, text = el.lastChild;
+  el.innerHTML = `<span class="verbWho">${esc(who)}</span><span class="verbWrap"><span class="verbSizer"></span><span class="verbText"></span></span>`;
+  const wrap = el.children[1], sizer = wrap.firstChild, text = wrap.lastChild;
   sizer.textContent = longest;              // holds the slot open; the live word is layered over it
   const paint = () => { text.textContent = pool[i++ % pool.length]; };   // CSS ::after adds the ellipsis
   paint();
@@ -1528,9 +1686,49 @@ function scheduleOpenCardRefresh() {    /* keep an already-open detail dialog li
   if (!openCardId) return;
   clearTimeout(detailRefreshTimer);
   detailRefreshTimer = setTimeout(() => {
-    if (openCardId) openCard(openCardId);
+    if (openCardId) openCard(openCardId, { live: true });
   }, 150);
 }
+
+/* A live re-render must never steal the keyboard.
+   The card panel and the attention rail both rebuild their DOM wholesale on every change-feed
+   event, and an agent working the card emits a steady stream of them — so answering its question
+   meant losing the caret, and the half-typed draft with it, every couple of seconds. You could
+   type a sentence; you could not type a paragraph.
+
+   Same trade as `editing` (see below): while focus sits in a text control the render owns, the
+   view is deliberately STALE, and the render it skipped runs the moment focus leaves. */
+const typingIn = root => {
+  const el = document.activeElement;
+  if (!el || !root || !root.contains(el)) return false;
+  return el.matches("input, textarea, [contenteditable=''], [contenteditable=true]");
+};
+let pendingDetailRender = false, pendingAttnRender = false;
+
+/* Clicking Answer BLURS the box, and blur is what releases the deferred render — so without this
+   the panel could be rebuilt between mousedown and click, deleting the very button under the
+   cursor and swallowing the send. Hold the flush until the press completes. */
+let pointerHeld = false;
+document.addEventListener("pointerdown", () => { pointerHeld = true; }, true);
+document.addEventListener("pointerup", () => {
+  pointerHeld = false;                       // click is dispatched with mouseup, before this fires
+  setTimeout(flushDeferredRenders, 0);
+}, true);
+
+function flushDeferredRenders() {
+  if (pointerHeld) return;                   // a press is mid-flight — it owns the DOM until it lands
+  if (pendingDetailRender && !typingIn($("cardDlg"))) {
+    pendingDetailRender = false;
+    if (openCardId) openCard(openCardId);
+  }
+  if (pendingAttnRender && !typingIn($("dashAttn"))) {
+    pendingAttnRender = false;
+    renderAttnRail();
+  }
+}
+/* focusout fires BEFORE the next element takes focus, so settle on a macrotask — tabbing from the
+   answer box to the reply box next to it must not read as "the user stopped typing". */
+document.addEventListener("focusout", () => setTimeout(flushDeferredRenders, 0));
 
 function connect() {
   /* A live/connecting stream is fine; a CLOSED one (e.g. died silently on sleep,
@@ -1622,7 +1820,8 @@ function renderReportList(title, rows, cardId, kind) {
     const evidence = r.evidence ? `<div class="rpBody dim">${md(r.evidence)}</div>` : "";
     const answer = r.answer ? `<div style="margin-top:5px"><b>Answer:</b> ${md(r.answer)}</div>` : "";
     const answerBox = open ? `<div class="answerBox">
-      <input type="text" id="ans-${esc(r.id)}" placeholder="answer ${esc(r.id)}">
+      <textarea id="ans-${esc(r.id)}" rows="3"
+                placeholder="answer ${esc(r.id)}…  (⌘/Ctrl+Enter to send)"></textarea>
       <button type="button" onclick="answerQuestion('${esc(cardId)}','${esc(r.id)}')">Answer</button>
     </div>` : "";
     // Render extra fields (beyond id/status/severity/evidence/answer) as mini key-value grid
@@ -1812,13 +2011,25 @@ function statusLine(card, ext, claim, missing) {
   const doing = plan.find(p => p.status === "doing");
   const verdict = typeof wr.verdict === "string" ? wr.verdict : (wr.verdict || {}).status;
 
+  /* An open question directed at a human is the strongest "you must act" signal and is itself the
+     block — surface it even when NO attention flag is set. An automated callback can clear the flag
+     while the question stays open (AIR-2732: a report-repair pass dropped the flag), and gating this
+     banner on the flag alone then hid a still-unanswered question. The question's own open→answered
+     lifecycle is the source of truth, not the transient flag. This branch runs before the flag one
+     (identical wording when both are present, so no regression). */
+  if (openQ) {
+    const oq = (wr.questions || []).find(isOpenQuestion) || {};
+    const qFor = oq.for_actor || (att && att.for) || "";
+    const who = qFor ? String(qFor).split(":").pop() : "you";
+    return { h: 15, act: !qFor || /jan|human/.test(String(qFor)),
+             text: `Blocked — an agent asked a question and is waiting on ${who}. Answer it above and the card resumes.`,
+             next: doNext || "", nextActor };
+  }
   if (att && (att.severity || "block") === "block") {
     const who = att.for ? String(att.for).split(":").pop() : "you";
-    const ask = openQ
-      ? `Blocked — an agent asked a question and is waiting on ${who}. Answer it above and the card resumes.`
-      : `Blocked — waiting on ${who}: ${short(att.reason)}`;
     return { h: 15, act: !att.for || /jan|human/.test(String(att.for)),
-             text: ask, next: doNext || "", nextActor };
+             text: `Blocked — waiting on ${who}: ${short(att.reason)}`,
+             next: doNext || "", nextActor };
   }
   if (claim) {
     return { h: 200, act: false,
@@ -2188,25 +2399,141 @@ function renderWorkReport(report, cardId, requiredSections = [], sectionOrder = 
   return html ? `<h4>Work report</h4>${html}` : "";
 }
 
-/* Two columns, because one narrow column of full-width panels is what made you scroll for
-   everything: `about` and `handoff` are three lines each and were taking a full screen-width
-   band, pushing the findings — the part you actually read — below the fold. The wide stuff
-   (findings, checks, plan, the analysis log) stays in the main column; the short metadata-ish
-   sections go in a side rail. */
-const SIDE_SECTIONS = new Set(["about", "handoff", "needs", "questions", "required"]);
-function splitReport(html) {
+/* `about` and `handoff` are REFERENCE — who ran it, on which branch, where it went next — and
+   they belong with the card's other reference material in the rail, not as full-width bands above
+   the findings you actually came to read. Everything else stays in one reading column: the report
+   used to run a second 340px sub-rail INSIDE the pane, next to the panel's own rail, which is how
+   the panel ended up three columns wide with two of them metadata. */
+const SIDE_SECTIONS = new Set(["about", "handoff"]);
+function splitReport(html, sideEl) {
   const host = document.createElement("div");
   host.innerHTML = html;
-  const main = document.createElement("div"), side = document.createElement("div");
-  main.className = "rpMain"; side.className = "rpSide";
+  const main = document.createElement("div");
+  // the rail is already built, and these two lead it — insert, don't append
+  let anchor = sideEl ? sideEl.firstChild : null;
   for (const sec of [...host.children]) {
     if (sec.tagName === "H4") continue;                      // the "Work report" caption
-    (SIDE_SECTIONS.has(sec.dataset.sec) ? side : main).appendChild(sec);
+    if (sideEl && SIDE_SECTIONS.has(sec.dataset.sec)) sideEl.insertBefore(sec, anchor);
+    else main.appendChild(sec);
   }
-  const wrap = document.createElement("div");
-  wrap.className = "rpGrid" + (side.children.length ? "" : " noSide");
-  wrap.append(main, side);
-  return wrap;
+  return main;
+}
+
+/* --- the lane flow: where this card has BEEN, and where it may go now --------------------
+   This replaces a row of every-lane-on-the-board buttons that said nothing about history and
+   could not tell "the flow refuses this" from "the verification contract refuses this".
+
+   Three parts, one row:
+     PATH  — the lanes the card has actually been in, from the change-log, oldest first. A lane
+             visited twice carries ×2 and the time of the last entry, so a bounce reads as a
+             bounce. An entry the flow refused (forced: true) is badged ⚡ — permanently, because
+             that is what the audit trail says.
+     NEXT  — `trans.options`, i.e. what the server will actually accept from THIS lane. A lane
+             that is check-gated is shown but refuses the click and says how many checks are open:
+             forcing is not the fix there, running the check is.
+     ⋯      — every lane the flow refuses, behind a select, because forcing is a deliberate act
+             and is recorded as `forced: true` forever.
+
+   The path is derived from /activity, which serves the newest 200 events: on a very long-lived
+   card the earliest lanes are simply not in it. Said in the note under the row rather than
+   silently under-counted. */
+function renderLaneFlow(cardId, card, trans, activity) {
+  const host = $("dlgFlow");
+  host.innerHTML = "";
+  const cols = lastBoard ? [...lastBoard.columns].sort((a, b) => a.order - b.order) : [];
+  const byId = new Map(cols.map(c => [c.id, c]));
+  const here = (card.placements || []).find(p => p.board_id === boardId);
+  const nowId = (trans && trans.current_column_id) || (here || {}).column_id || "";
+  const legal = new Set((trans ? trans.options : []).map(o => o.column_id));
+
+  const move = async (colId, force) => {
+    try {
+      await api(`/api/cards/${cardId}/move`, { method: "POST",
+        headers: {"content-type": "application/json"},
+        body: JSON.stringify({to_board_id: boardId, to_column_id: colId, position: 0, force}) });
+      if (force) toast("forced — recorded in the change-log as forced");
+    } catch (e) { toast(e.message); }
+  };
+
+  // ---- PATH: one entry per visit, collapsed to one chip per lane in first-visit order
+  const visits = new Map();                       // column_id -> [{ts, forced}]
+  for (const e of activity) {
+    if (e.entity !== "card" || e.op !== "moved") continue;
+    const col = (e.data || {}).column_id;
+    if (!col || !byId.has(col)) continue;
+    if (!visits.has(col)) visits.set(col, []);
+    visits.get(col).push({ ts: e.ts, forced: !!(e.data || {}).forced });
+  }
+  // the lane it is in now always ends the path, even when the move that put it there predates
+  // the event horizon (or was made by a writer that logged nothing)
+  if (nowId && byId.has(nowId) && !visits.has(nowId)) visits.set(nowId, []);
+  const el = (tag, cls, html) => {
+    const n = document.createElement(tag);
+    n.className = cls;
+    if (html != null) n.innerHTML = html;
+    return n;
+  };
+  const chips = [...visits.keys()];
+  if (chips.length) host.appendChild(el("span", "barLabel", "Path"));
+  chips.forEach((colId, i) => {
+    const col = byId.get(colId), vs = visits.get(colId);
+    const isNow = colId === nowId;
+    const forced = vs.filter(v => v.forced);
+    const last = vs.length ? vs[vs.length - 1].ts : null;
+    if (i) host.appendChild(el("span", "arw", "›"));
+    const chip = el("div", "lfChip" + (isNow ? " now" : "") + (forced.length ? " forced" : ""));
+    chip.style.setProperty("--lane-h", laneHue(col));
+    chip.innerHTML =
+      `<span class="lfName">${isNow ? `<span class="lfDot"></span>` : ""}${esc(col.name)}${
+        vs.length > 1 ? ` ×${vs.length}` : ""}</span>` +
+      (last ? `<span class="lfSub">${esc(age(last))}</span>` : "") +
+      (forced.length ? `<span class="bolt">⚡</span>` : "");
+    chip.title = `${col.name}${vs.length ? ` · ${vs.length} visit${vs.length > 1 ? "s" : ""} · last ${
+      new Date(last).toLocaleString()}` : ""}${forced.length
+      ? `\nFORCED entry — the flow refused this move and it was made anyway (recorded as forced)` : ""}`;
+    host.appendChild(chip);
+  });
+
+  // ---- NEXT: exactly what the server will accept from here
+  const gated = new Set(((lastBoard || {}).ext || {})["kanban_pro.check_gated_columns"] || []);
+  const checksOpen = (card.checks || []).filter(c => c.required !== false && !checkPassed(c.status)).length;
+  const nexts = cols.filter(c => legal.has(c.id) && c.id !== nowId);
+  if (nexts.length) {
+    host.appendChild(el("span", "gap"));
+    host.appendChild(el("span", "barLabel", "Next"));
+  }
+  for (const col of nexts) {
+    const isGated = gated.has(col.id) && checksOpen > 0;
+    const b = el("div", "lfNext" + (isGated ? " gated" : ""));
+    b.style.setProperty("--lane-h", laneHue(col));
+    b.innerHTML = `<span class="lfName">${isGated ? "⛿ " : `<span class="lfDot"></span>`}${esc(col.name)}</span>`
+      + (isGated ? `<span class="lfSub">${checksOpen} check${checksOpen > 1 ? "s" : ""} open</span>` : "");
+    b.title = isGated
+      ? `Check-gated — ${checksOpen} required check${checksOpen > 1 ? "s have" : " has"} not passed. `
+        + `The server refuses this move; run the checks, forcing is not the fix.`
+      : `Move to ${col.name}`;
+    b.onclick = () => {
+      if (!isGated) return move(col.id, false);
+      toast(`${col.name} is check-gated — ${checksOpen} required check(s) have not passed`);
+    };
+    host.appendChild(b);
+  }
+
+  // ---- the refused lanes, behind a deliberate control
+  const refused = cols.filter(c => c.id !== nowId && !legal.has(c.id));
+  if (refused.length) {
+    const sel = document.createElement("select");
+    sel.className = "lfForce";
+    sel.title = "Move to a lane this board's flow refuses. The move is allowed, and is stamped "
+              + "`forced: true` on the event forever.";
+    sel.innerHTML = `<option value="">⋯ force a refused lane</option>`
+      + refused.map(c => `<option value="${esc(c.id)}">${esc(c.name)} — refused by flow</option>`).join("");
+    sel.onchange = () => { const v = sel.value; sel.value = ""; if (v) move(v, true); };
+    host.appendChild(sel);
+  }
+
+  $("dlgFlowNote").textContent = (trans && trans.note ? trans.note + " · " : "")
+    + "path from the card's last 200 events";
 }
 
 async function answerQuestion(cardId, questionId) {
@@ -2222,6 +2549,16 @@ async function answerQuestion(cardId, questionId) {
     await openCard(cardId);
   } catch (e) { toast(e.message); }
 }
+
+/* ⌘/Ctrl+Enter sends an answer; plain Enter is a newline, because these boxes hold prose. The
+   listener sits on the container rather than the box: every render replaces the boxes, and the
+   container outlives them. */
+$("dlgReportMain").addEventListener("keydown", ev => {
+  const ta = ev.target.closest("textarea[id^='ans-']");
+  if (!ta || ev.key !== "Enter" || !(ev.metaKey || ev.ctrlKey)) return;
+  ev.preventDefault();
+  answerQuestion(openCardId, ta.id.slice(4));
+});
 
 async function retryCard(cardId) {
   try {
@@ -2342,7 +2679,7 @@ function beginEdit(field) {
   if (!openCardId || editing) return;
   editing = { cardId: openCardId, field };
   if (field === "title") {
-    $("dlgTitleInput").value = $("dlgTitle").textContent;
+    $("dlgTitleInput").value = $("dlgTitle").dataset.raw || $("dlgTitle").textContent;
     $("dlgTitle").hidden = true;
     $("dlgTitleEditor").hidden = false;
     $("dlgTitleInput").focus();
@@ -2380,6 +2717,9 @@ async function saveEdit() {
   openCard(cardId);
 }
 
+/* The spec used to be clamped to a ~5-line lede with an Expand toggle, because it shared a scroll
+   with the work report and a long one pushed the report off the screen. It has its own tab now, so
+   there is nothing to protect and nothing to expand: the ask is shown whole. */
 $("dlgSpecEdit").onclick = () => beginEdit("description");
 $("dlgSpecEmpty").onclick = () => beginEdit("description");
 $("dlgTitle").onclick = () => beginEdit("title");
@@ -2399,6 +2739,9 @@ async function openCard(id, opts = {}) {
   // An open editor OWNS the panel: re-rendering under it replaces the DOM holding the draft.
   // A stale panel is the lesser harm — see `editing`.
   if (editing && editing.cardId === id) return;
+  // ...and so does a caret in an answer/reply box, which is an editor by any other name. Only a
+  // PUSHED render defers; an explicit one (a click, a save) is the user asking for fresh truth.
+  if (opts.live && typingIn($("cardDlg"))) { pendingDetailRender = true; return; }
   openCardId = id;
   if (opts.tab) activeTab = opts.tab;
   if (opts.role) sessionRole = opts.role;
@@ -2414,14 +2757,28 @@ async function openCard(id, opts = {}) {
   // stamps anywhere — the honest degrade, and the same shape as "this card has no events yet".
   reportTimes = new Map(Object.entries(times));
   const card = d.card;
-  $("dlgTitle").textContent = card.title;
+  /* Identity reads as [kind] KEY · lane, with the raw id demoted to the right-hand corner.
+     `card.id` is often a 32-hex uuid: as the headline it told you nothing, and the ticket key —
+     the thing every other system calls this work — was buried mid-title. */
+  const kindTag = (card.title.match(/^\s*\[([A-Z][A-Z -]{1,14})\]/) || [])[1] || "";
+  const originId = ((card.ext || {})["kanban_pro.origin"] || {}).id;
+  const ticketKey = originId ? String(originId) : (card.title.match(/\b([A-Z]{2,}-\d+)\b/) || [])[1] || "";
+  $("dlgKind").textContent = kindTag;
+  $("dlgKind").hidden = !kindTag;
+  $("dlgKey").textContent = ticketKey || card.id;
+  // the id itself is still one click away — it is what you paste into an MCP call
+  const hashEl = $("dlgHash");
+  hashEl.textContent = ticketKey ? card.id.slice(0, 12) : "";
+  hashEl.onclick = () => { navigator.clipboard.writeText(card.id).then(() => toast("card id copied"),
+                                                                      () => toast("clipboard blocked")); };
+  $("dlgTitle").textContent = kindTag ? card.title.replace(/^\s*\[[A-Z][A-Z -]{1,14}\]\s*/, "") : card.title;
+  $("dlgTitle").dataset.raw = card.title;   // the editor round-trips the STORED title, tag and all
   $("dlgTitle").hidden = false;
   $("dlgTitleEditor").hidden = true;
-  $("dlgKey").textContent = card.id;
   showAgentAnim(d.claim ? d.claim.owner : null);   // only while someone actually holds the lease
+  $("dlgNow").hidden = !d.claim;
 
   const scheme = trans ? (trans.resolved_scheme || "backend workflow") : "?";
-  $("dlgMeta").textContent = `scheme: ${scheme}` + (card.archived ? " · ARCHIVED" : "");
 
   const ext = card.ext || {};
   const att = (card.ext || {})["kanban_pro.attention"];
@@ -2430,28 +2787,38 @@ async function openCard(id, opts = {}) {
      the work report. A flag that says "I am blocked on you" must show what is being asked, who is
      waiting, and the buttons that end it — right here. */
   const pendingQ = ((ext.work_report || {}).questions || []).find(isOpenQuestion);
-  if (!att) {
+  /* An open question IS a block. An automated report-repair can clear the attention flag while
+     leaving the question unanswered (AIR-2732: the callback that filled missing report sections
+     dropped the flag) — and then this box, gated on the flag alone, vanished together with the only
+     UI for answering it. Fall back to a synthesized block whenever a question is still open, so the
+     answer box survives the flag. The question's open→answered lifecycle is the real gate. */
+  const effAtt = att || (pendingQ
+    ? { severity: "block", for: pendingQ.for_actor || "human:jan", reason: "" }
+    : null);
+  if (!effAtt) {
     $("dlgAttention").innerHTML = "";
   } else {
-    const sev = att.severity || "block";
+    const sev = effAtt.severity || "block";
     $("dlgAttention").innerHTML = `
       <div class="attention" style="--sev-h:${SEV_HUE[sev] ?? 70}">
         <div class="attnTop">
           <span class="sevPill">${esc(sev.toUpperCase())}</span>
-          <span class="attnWho">waiting on ${att.for ? agentChip(att.for) : "<b>you</b>"}</span>
-          <span class="attnBy">raised by ${agentChip(att.raised_by || "?")}</span>
+          <span class="attnWho">waiting on ${effAtt.for ? agentChip(effAtt.for) : "<b>you</b>"}</span>
+          <span class="attnBy">raised by ${agentChip(effAtt.raised_by || "?")}</span>
         </div>
-        <div class="attnWhy">${esc(att.reason || "")}</div>
-        ${pendingQ ? `<div class="attnQ"><b>Question</b> — ${esc(pendingQ.question || pendingQ.text || "")}</div>` : ""}
+        <div class="attnWhy">${esc(effAtt.reason || "")}</div>
+        ${pendingQ ? `<div class="attnQ"><b>Question</b> ${md(pendingQ.question || pendingQ.text || "")}</div>` : ""}
         <div class="attnActs">
-          <input type="text" id="attnReply" autocomplete="off"
-                 placeholder="${pendingQ ? "Answer the question…" : "Reply, then resolve…"}">
+          <textarea id="attnReply" rows="3"
+                 placeholder="${pendingQ ? "Answer the question…  (⌘/Ctrl+Enter to send)" : "Reply, then resolve…  (⌘/Ctrl+Enter to send)"}"></textarea>
           <button type="button" class="flowBtn" id="attnSend" style="--lane-h:250"
                   title="${pendingQ
                     ? "Answer the agent's question — your text goes into the work report, where the agent reads it. The card stays blocked; use Resolve or Retry to unblock it."
                     : "Add a comment. Talking only — the card stays blocked and nothing is re-run."}"><span class="cdot"></span>${pendingQ ? "Answer" : "Comment"}</button>
           <button type="button" class="flowBtn" id="attnResolve" style="--lane-h:150"
-                  title="Dismiss the flag: the problem is handled, but do NOT restart the work. The card does not move and no agent is spawned. Use this when you (or someone else) will take it from here."><span class="cdot"></span>Resolve</button>
+                  title="${pendingQ
+                    ? "Dismiss this WITHOUT answering: closes the open question as canceled and clears the flag. The card does not move and no agent is spawned. Use it when the question is moot — or was never a question."
+                    : "Dismiss the flag: the problem is handled, but do NOT restart the work. The card does not move and no agent is spawned. Use this when you (or someone else) will take it from here."}"><span class="cdot"></span>Resolve</button>
           <button type="button" class="flowBtn" id="attnRetry" style="--lane-h:70"
                   title="Dismiss the flag AND put the card back to work: clears the attempt/dispatch counters and moves it to ready, so the dispatcher spawns the assigned agent again. Only useful if you changed something that will make the next run go differently."><span class="cdot"></span>Retry</button>
         </div>
@@ -2477,7 +2844,13 @@ async function openCard(id, opts = {}) {
       } catch (e) { toast(e.message); }
     };
     $("attnSend").onclick = send;
-    reply.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); send(); } });
+    // multi-line now: Enter is a newline, ⌘/Ctrl+Enter sends (same grammar as the spec editor)
+    reply.addEventListener("keydown", ev => {
+      if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); send(); }
+    });
+    /* The endpoint cancels every OPEN QUESTION before clearing the flag — without that, this
+       button was a no-op on a synthesized block (`effAtt` above): the POST succeeded, the toast
+       claimed success, and the re-render put the identical banner back. */
     $("attnResolve").onclick = async () => {
       try {
         await api(`/api/cards/${id}/attention/clear`, { method: "POST",
@@ -2546,30 +2919,8 @@ async function openCard(id, opts = {}) {
   const colName = colObj ? colObj.name : (colId.includes(":") ? colId.split(":").pop() : colId);
   const colHue = colObj ? laneHue(colObj) : 260;
   $("dlgLane").innerHTML = `<span class="lanePill" style="--lane-h:${colHue}">${esc(colName)}</span>`;
-  const rows = [
-    ["assignees", assigneeHtml(), true],
-    ["created", fmt(card.created_at)], ["updated", fmt(card.updated_at)],
-  ];
-  if (origin && typeof origin === "object") rows.push(["origin", originHtml(origin), true]);
-  if (provenance) rows.push(["migrated from", provenance]);
-  const work = (card.ext || {}).work;
-  if (work && work.attempts) {
-    const exhausted = work.attempts >= maxRetries;
-    const warn = exhausted ? ` <span style="color:var(--danger);font-weight:600">⚠️ exhausted (${work.attempts}/${maxRetries})</span>` : "";
-    rows.push(["dispatch attempts", String(work.attempts) + warn, true]);
-  }
-  if (work && work.retry_at) rows.push(["retry at", new Date(work.retry_at * 1000).toLocaleString()]);
-  const sess = (card.ext || {}).session || {};
-  const running = !!d.claim;   // a live claim == an agent is working it right now
-  if (d.claim) rows.push(["claimed by", `${d.claim.owner} · lease until ${fmt(d.claim.expires_at)}`]);
-  // no "view log" button: the Session tab IS the log, and a second surface for it was one
-  // click and one pop-out dialog too many.
-  // Retry lives in the attention banner now, next to Answer/Resolve — one place to act, not two.
-  const hermes = (card.ext || {}).hermes;
-  if (card.priority) rows.push(["priority", `${card.priority} / 10`]);
-  else if (hermes && hermes.priority != null) rows.push(["priority", String(hermes.priority)]);
-  $("dlgGrid").innerHTML = rows.map(([k, v, raw]) =>
-    `<span class="mi${k === "assignees" || k === "session log" ? " wide" : ""}"><span class="mk">${esc(k)}</span><span class="mv" title="${esc(String(v).replace(/<[^>]*>/g, ""))}">${raw ? v : esc(v)}</span></span>`).join("");
+  /* ---- the bar: who owns this card ---------------------------------------------------- */
+  $("dlgAssignees").innerHTML = assigneeHtml();
   /* multi-assignee: the whole list is PATCHed every time (assignees is a set, not a diff) */
   const saveAssignees = async list => {
     try {
@@ -2581,7 +2932,7 @@ async function openCard(id, opts = {}) {
       openCard(id);                       // re-render the chips from the saved truth
     } catch (e) { toast(e.message); }
   };
-  for (const x of document.querySelectorAll("#dlgGrid .asgX")) {
+  for (const x of document.querySelectorAll("#dlgAssignees .asgX")) {
     x.onclick = () => saveAssignees((card.assignees || []).filter(a => a !== x.dataset.rm));
   }
   const adder = $("dlgAssignAdd");
@@ -2596,41 +2947,108 @@ async function openCard(id, opts = {}) {
     saveAssignees([...list, v]);
   };
 
-  /* Every lane is shown — legal targets lit in the lane's hue, illegal ones dashed and dimmed.
-     Hiding the illegal ones hides the FLOW: you could never see why a move wasn't offered. A
-     dashed lane is still clickable with ⌘/Ctrl to force, which is audited (forced: true). */
-  $("dlgMoves").innerHTML = "";
-  const legal = new Set((trans ? trans.options : []).map(o => o.column_id));
-  const here = (card.placements || []).find(p => p.board_id === boardId);
-  const move = async (colId, force) => {
+  /* ---- the rail: everything that is ABOUT the card ------------------------------------
+     Grouped cards rather than one long list of label/value pairs: "who is on it" and "when did it
+     happen" are different questions and used to run together in a single 310px column. */
+  const metaRow = (k, v, raw) =>
+    `<span class="mi"><span class="mk">${esc(k)}</span><span class="mv" title="${
+      esc(String(v).replace(/<[^>]*>/g, ""))}">${raw ? v : esc(v)}</span></span>`;
+  const metaCard = (label, rows) => rows.length
+    ? `<div class="sideCard"><h5>${esc(label)}</h5><dl class="metaGrid">${rows.join("")}</dl></div>`
+    : "";
+
+  const work = (card.ext || {}).work;
+  const hermes = (card.ext || {}).hermes;
+  const stateRows = [];
+  if (d.claim) {
+    stateRows.push(metaRow("claimed by", d.claim.owner));
+    stateRows.push(metaRow("lease until", fmt(d.claim.expires_at)));
+  }
+  if (work && work.attempts) {
+    const exhausted = work.attempts >= maxRetries;
+    const warn = exhausted ? ` <span style="color:var(--danger);font-weight:600">⚠️ exhausted (${work.attempts}/${maxRetries})</span>` : "";
+    stateRows.push(metaRow("dispatch attempts", String(work.attempts) + warn, true));
+  }
+  if (work && work.retry_at) stateRows.push(metaRow("retry at", new Date(work.retry_at * 1000).toLocaleString()));
+  if (card.priority) stateRows.push(metaRow("priority", `${card.priority} / 10`));
+  else if (hermes && hermes.priority) stateRows.push(metaRow("priority", String(hermes.priority)));
+
+  const sourceRows = [];
+  if (origin && typeof origin === "object") sourceRows.push(metaRow("origin", originHtml(origin), true));
+  if (provenance) sourceRows.push(metaRow("migrated from", provenance));
+  sourceRows.push(metaRow("scheme", scheme + (card.archived ? " · ARCHIVED" : "")));
+
+  const buildRows = [];
+  if (ext.verify) buildRows.push(metaRow("verify", ext.verify));
+  if (ext.branch) buildRows.push(metaRow("branch", ext.branch));
+  if (ext.diffstat) buildRows.push(metaRow("diffstat", ext.diffstat));
+  if (ext.changes && Array.isArray(ext.changes)) buildRows.push(metaRow("changes", ext.changes.join("; ")));
+  if (ext.notes) buildRows.push(metaRow("notes", ext.notes));
+
+  /* Subcards lead. On a ticket card the children ARE the work — everything else on the edge list
+     (blocks, duplicates) is context you go looking for, while "what are my children and is any of
+     them actually proven?" is the question you opened the ticket to answer. */
+  const rels = [...(d.relations || [])].sort((a, b) =>
+    (relLabel(b, id) === "subcard") - (relLabel(a, id) === "subcard"));
+  const relHtml = rels.length
+    ? `<div class="sideCard"><h5>Relations</h5>` + rels.map(r => {
+        const label = relLabel(r, id);
+        const isSub = label === "subcard";
+        const chk = renderRelChecks(r.other_checks, isSub);
+        return `<div class="relRow${isSub ? " sub" : ""}">${esc(label)}: <a onclick="openCard('${esc(r.other_id)}')">${esc(r.other_title)}</a>${chk ? `<span class="relChks">${chk}</span>` : ""}</div>`;
+      }).join("") + `</div>`
+    : "";
+
+  /* Context watch — an explicit per-card opt-in stored ON THE CARD (`ext.context_watch`), so the
+     board is the registry: the context-watch cron scans a card only if it is toggled on here.
+     Without this every auto-discovered triage card was watched, which is a mail/Jira/git scan of
+     the whole backlog. `ext` shallow-merges on PATCH, so this can't clobber another writer's keys. */
+  let watching = (card.ext || {}).context_watch === true;
+  const watchHtml = `<div class="sideCard"><h5>Context watch</h5>
+      <button type="button" class="flowBtn" id="dlgWatchBtn"><span class="cdot"></span><span id="dlgWatchLbl"></span></button>
+      <div class="watchHint" id="dlgWatchHint"></div></div>`;
+
+  $("dlgReportSide").innerHTML = [
+    metaCard("State", stateRows),
+    metaCard("Timing", [metaRow("created", fmt(card.created_at)), metaRow("updated", fmt(card.updated_at))]),
+    relHtml,
+    metaCard("Build", buildRows),
+    metaCard("Source", sourceRows),
+    watchHtml,
+    Object.keys(ext).length
+      ? `<details class="ext" id="dlgExt"><summary>ext (raw)</summary><pre id="dlgExtPre"></pre></details>` : "",
+  ].filter(Boolean).join("");
+  if ($("dlgExtPre")) $("dlgExtPre").textContent = JSON.stringify(ext, null, 2);
+
+  const watchBtn = $("dlgWatchBtn"), watchLbl = $("dlgWatchLbl"), watchHint = $("dlgWatchHint");
+  const paintWatch = () => {
+    watchBtn.classList.toggle("off", !watching);
+    watchBtn.style.setProperty("--lane-h", watching ? 150 : 260);
+    watchLbl.textContent = watching ? "watching" : "off";
+    watchBtn.title = watching ? "Context-watch scans this card — click to stop"
+                              : "Click to have context-watch scan email / Jira / commits for this card";
+    watchHint.textContent = watching ? "New email, Jira and commit hits are posted here as comments."
+                                     : "Not scanned.";
+  };
+  paintWatch();
+  watchBtn.onclick = async () => {
+    const next = !watching;
     try {
-      await api(`/api/cards/${id}/move`, { method: "POST",
-        headers: {"content-type": "application/json"},
-        body: JSON.stringify({to_board_id: boardId, to_column_id: colId, position: 0, force}) });
-      if (force) toast("forced — recorded in the change-log as forced");
+      await api(`/api/cards/${id}`, {
+        method: "PATCH", headers: {"content-type": "application/json"},
+        // null REMOVES the key (apply_patch drops None values) — "off" is the ABSENCE of the
+        // flag, not a stored false, so an untouched card and a switched-off one read alike.
+        body: JSON.stringify({ ext: { context_watch: next ? true : null } }),
+      });
+      watching = next;
+      card.ext = card.ext || {};
+      if (next) card.ext.context_watch = true; else delete card.ext.context_watch;
+      paintWatch();
+      toast(next ? "context-watch on for this card" : "context-watch off for this card");
     } catch (e) { toast(e.message); }
   };
-  for (const col of (lastBoard ? [...lastBoard.columns].sort((a, b) => a.order - b.order) : [])) {
-    if (here && col.id === here.column_id) continue;         // it's already here
-    const ok = legal.has(col.id);
-    const b = document.createElement("button");
-    b.className = ok ? "" : "illegal";
-    b.style.setProperty("--lane-h", laneHue(col));
-    b.title = ok ? `Move to ${col.name}` : "Not allowed by this board's flow — ⌘/Ctrl-click to force";
-    b.innerHTML = `<span class="cdot"></span>${esc(col.name)}`;
-    b.onclick = ev => {
-      if (ok) return move(col.id, false);
-      if (ev.metaKey || ev.ctrlKey) return move(col.id, true);
-      toast(`flow forbids → ${col.name}. ⌘/Ctrl-click to force (it will be logged as forced).`);
-    };
-    $("dlgMoves").appendChild(b);
-  }
-  if (trans && trans.note) {
-    const n = document.createElement("span");
-    n.style.cssText = "color:var(--dim);font-size:11px;align-self:center";
-    n.textContent = trans.note;
-    $("dlgMoves").appendChild(n);
-  }
+
+  renderLaneFlow(id, card, trans, activity);
 
   /* `md()` is only a VIEW of the description; the textarea keeps the raw markdown, because that
      is what a save must round-trip. A description that is a ```json payload (some agents stash
@@ -2645,12 +3063,21 @@ async function openCard(id, opts = {}) {
   $("dlgSpecTa").value = desc;
   const reportHtml = renderWorkReport((card.ext || {}).work_report, id, reportRequiredFor(card),
     reportSectionOrderFor(card), Array.isArray(card.checks) && card.checks.length > 0);
-  $("dlgWorkReport").innerHTML = "";
+  const main = $("dlgReportMain");
+  main.innerHTML = "";
   // the contract first, the narrative second — a reader must see what was PROVEN before what
   // was claimed about it
   const checksHtml = renderChecks(card.checks);
-  if (checksHtml) $("dlgWorkReport").insertAdjacentHTML("beforeend", checksHtml);
-  if (reportHtml) $("dlgWorkReport").appendChild(splitReport(reportHtml));
+  if (checksHtml) main.insertAdjacentHTML("beforeend", checksHtml);
+  if (reportHtml) main.appendChild(splitReport(reportHtml, $("dlgReportSide")));
+  if (!checksHtml && !reportHtml) {
+    // an empty report is an ANSWER — "nobody has reported anything" — and it is what you came to
+    // find out. Say it, rather than opening on a blank column.
+    main.innerHTML = `<div class="emptyPane"><div class="glyph">□</div>
+      <div class="lead">No work report yet</div>
+      <div class="sub">No worker has filed a structured report on this card. Findings, verdict and
+        the verification contract appear here once one does.</div></div>`;
+  }
 
   // the one-sentence verdict on the WHOLE card (see statusLine)
   const missingNow = reportRequiredFor(card).filter(sec => isReportSectionEmpty((ext.work_report || {})[sec]))
@@ -2661,84 +3088,33 @@ async function openCard(id, opts = {}) {
        <span class="sdot"></span>
        <span class="stext">${esc(st.text)}</span>
        ${st.act ? `<span class="sact">needs you</span>` : ""}
-       ${att ? `<button type="button" class="flowBtn" id="stClear" style="--lane-h:150"
-                  title="clear the flag — the card resumes"><span class="cdot"></span>Clear attention</button>` : ""}
      </div>
      ${st.next ? `<div class="nextLine"><span class="nlabel">next</span>
         ${st.nextActor ? agentChip(st.nextActor) : ""}
         <span class="ntext">${md(String(st.next))}</span></div>` : ""}`;
-  // clear the flag straight from the one-line status — the most common thing you want to do to it
-  if ($("stClear")) $("stClear").onclick = async () => {
-    try {
-      await api(`/api/cards/${id}/attention/clear`, { method: "POST",
-        headers: {"content-type": "application/json"}, body: JSON.stringify({}) });
-      toast("attention cleared");
-      openCard(id);
-    } catch (e) { toast(e.message); }
-  };
-
-  /* Build info (surfaced from ext — visible without opening raw ext). Same .mi/.mk/.mv shape as
-     the card's own meta above it: these were bare <dt>/<dd> while every other labelled value in
-     the panel used .mi, so one rail section indented differently from its neighbour for no reason. */
-  /* `ext` is declared up by the attention banner — it needs it first. */
-  const metaRow = (k, v, style = "") =>
-    `<span class="mi"><span class="mk"${style}>${esc(k)}</span><span class="mv"${style}>${esc(v)}</span></span>`;
-  const buildRows = [];
-  if (ext.verify) buildRows.push(metaRow("verify", ext.verify));
-  if (ext.branch) buildRows.push(metaRow("branch", ext.branch));
-  if (ext.diffstat) buildRows.push(metaRow("diffstat", ext.diffstat, ` style="white-space:pre-wrap"`));
-  if (ext.changes && Array.isArray(ext.changes)) buildRows.push(metaRow("changes", ext.changes.join("; ")));
-  if (ext.notes) buildRows.push(metaRow("notes", ext.notes, ` style="color:var(--danger)"`));
-  $("dlgBuild").innerHTML = buildRows.length
-    ? `<div class="sideSec"><h5>Build</h5><dl class="metaGrid">${buildRows.join("")}</dl></div>`
-    : "";
-
-  /* Subcards lead. On a ticket card the children ARE the work — everything else on the edge list
-     (blocks, duplicates) is context you go looking for, while "what are my children and is any of
-     them actually proven?" is the question you opened the ticket to answer. */
-  const rels = [...(d.relations || [])].sort((a, b) =>
-    (relLabel(b, id) === "subcard") - (relLabel(a, id) === "subcard"));
-  $("dlgRelations").innerHTML = rels.length
-    ? `<div class="sideSec"><h5>Relations</h5>` + rels.map(r => {
-        const label = relLabel(r, id);
-        const isSub = label === "subcard";
-        const chk = renderRelChecks(r.other_checks, isSub);
-        return `<div class="relRow${isSub ? " sub" : ""}">${esc(label)}: <a onclick="openCard('${esc(r.other_id)}')">${esc(r.other_title)}</a>${chk ? `<span class="relChks">${chk}</span>` : ""}</div>`;
-      }).join("")
-    : "";
-
   $("dlgComments").innerHTML = d.comments.map(c =>
     `<div class="comment"><div class="who">${boldAgent(esc(c.author))} · ${c.created_at ? new Date(c.created_at).toLocaleString() : ""}</div>${formatComment(c.body)}</div>`
   ).join("") || `<div class="comment" style="color:var(--dim)">no comments</div>`;
 
   /* Same digest as the dashboard feed — one card's history should read the same way the fleet's
-     does. This is the card's OWN history, though, so nothing is suppressed as noise: the `ext`
-     bookkeeping the digest drops from the dashboard is exactly what you come here to audit. */
-  $("dlgActivity").innerHTML = [...activity].reverse().map(e => {
-    const g = digest(e) || { label: (e.data && e.data.fields || []).join(", ") || e.op,
-                             hue: 260, text: "" };
-    return `<div class="ev">
-      <span class="t">${new Date(e.ts).toLocaleString()}</span>
-      ${agentChip(e.actor)}
-      <span class="opPill" style="--op-h:${g.hue}">${esc(g.label)}</span>
-      <span>${esc(g.text || "")}</span></div>`;
-  }).join("") || `<div style="color:var(--dim)">no recorded activity</div>`;
-
-  $("dlgExt").style.display = Object.keys(ext).length ? "" : "none";
-  $("dlgExtPre").textContent = JSON.stringify(ext, null, 2);
+     does — but grouped by lease and in audit mode, so nothing is dropped. See renderActivity.
+     The bodies are already in hand here, so seed the cache the digest reads: without it every
+     `commented` row in the activity column says "…" while the comment itself sits next to it. */
+  for (const c of d.comments || []) commentCache.set(c.id, c.body);
+  $("dlgActivity").innerHTML = renderActivity(activity);
 
   renderTabs(id, {
     // the report tab is FLAGGED when the attention flag is really about something in it: an
     // unanswered question, or a section the route requires and the worker never filed
     flagged: !!att && (!!pendingQ || !!(reportRequiredFor(card) || []).some(
       sec => !((ext.work_report || {})[sec]))),
-    // one Spec & report tab now: it has content if EITHER side does. A card with a description
-    // and no report yet is not an empty tab — the brief is there to read.
-    report: !!(ext.work_report && Object.keys(ext.work_report).length) || !!$("dlgDesc").innerHTML,
+    report: !!(ext.work_report && Object.keys(ext.work_report).length)
+            || !!(Array.isArray(card.checks) && card.checks.length),
+    spec: !!$("dlgDesc").innerHTML,
     session: !!((ext.session || {}).log || (ext.work || {}).log),
     live: !!d.claim,
-    // one Discussion tab now: it has content if EITHER side does
-    comments: d.comments.length + activity.length,
+    comments: d.comments.length,
+    activity: activity.length,
   });
 
   const dlg = $("cardDlg");
@@ -2780,6 +3156,9 @@ let dashCards = [];                              // cards from the latest snapsh
 const OP_HUE = { moved: 220, created: 150, updated: 260, raised: 15, cleared: 150,
                  claimed: 200, released: 25, added: 175, archived: 25, deleted: 25 };
 
+//: hue per check OUTCOME — a check event is only worth reading if you can see how it landed
+const CHECK_HUE = { passed: 150, failed: 15, blocked: 40, skipped: 260 };
+
 function attentionCards() {
   return dashCards
     .filter(c => (c.ext || {})["kanban_pro.attention"])
@@ -2809,6 +3188,8 @@ const SEV_HUE = { block: 15, warn: 70, info: 250 };
 
 function renderAttnRail() {
   const host = $("dashAttn");
+  // a reply half-typed into one of these cards outranks a fresher rail — see typingIn
+  if (typingIn(host)) { pendingAttnRender = true; return; }
   const items = attentionCards();
   $("dashAttnCount").textContent = items.length;
   if (!items.length) {
@@ -2835,7 +3216,7 @@ function renderAttnRail() {
       <div class="key">${esc(card.id)}</div>
       <div class="ttl">${esc(card.title)}</div>
       <div class="why">${esc(a.reason || "")}</div>
-      ${q ? `<div class="q">${esc(q.question || q.text || "")}</div>` : ""}
+      ${q ? `<div class="q">${md(q.question || q.text || "")}</div>` : ""}
       <div class="reply">
         <textarea rows="1" placeholder="${q ? "Answer the agent…" : "Reply to the agent…"}"></textarea>
         <button type="button" class="flowBtn send" style="--lane-h:250"><span class="cdot"></span>${q ? "Answer" : "Send"}</button>
@@ -2887,8 +3268,11 @@ function renderAttnRail() {
    "rebaser updated e8798148…f12d work_report", which is technically complete and tells you
    nothing. Every event type already carries the bit that MATTERS (the lane it moved to, the
    report section it filed, the severity and reason of an attention flag); this digs it out and
-   says it, against the card's TITLE rather than its uuid. */
-function digest(e) {
+   says it, against the card's TITLE rather than its uuid.
+
+   `audit` is the card's own Discussion tab: there, nothing may be dropped as noise, so the rows
+   the fleet feed suppresses come back wearing a readable label instead of `null`. */
+function digest(e, audit = false) {
   const d = e.data || {};
   const cardId = d.card_id || e.entity_id;                 // comment events are keyed by comment id
   const card = dashCards.find(c => c.id === cardId);
@@ -2909,14 +3293,39 @@ function digest(e) {
       const f = d.fields || [];
       // A patch whose ONLY field is `ext` is bookkeeping — a worker stamping its session pointer,
       // the dispatcher bumping an attempt counter. It is the single most common event on the
-      // board and it says nothing a human wants to read, so the feed drops it. (The card's own
-      // Discussion tab still shows every event; this is the digest, not the audit trail.)
-      if (f.length === 1 && f[0] === "ext") return null;
+      // board and it says nothing a human wants to read, so the feed drops it. On the card's own
+      // audit trail nothing may be dropped, so it is named instead: `ext` is a BAG, and the bag's
+      // name is not an event — the sub-keys the patch wrote are (recorded since the ext_keys
+      // change; older rows have none and can only say that something internal was stamped).
+      if (f.length === 1 && f[0] === "ext") {
+        if (!audit) return null;
+        return { label: "bookkeeping", hue: 250, cardId,
+                 text: (d.ext_keys || []).join(", ") || "internal state" };
+      }
       const what = f.includes("assignees") ? "reassigned"
                  : f.includes("priority") ? "re-prioritised"
                  : f.length ? `edited ${f.join(", ")}` : "edited";
       return { label: what, hue: 260, cardId, text: card ? (card.assignees || []).join(", ") : "" };
     }
+    // The verification contract. `resolved` is coloured by the OUTCOME — a failed check and a
+    // passed one are the same op and could not be told apart at a glance.
+    case "check.declared":
+      return { label: "checks", hue: 285, cardId, text: "declared " + (d.keys || []).join(", ") };
+    case "check.resolved":
+      return { label: "check", hue: CHECK_HUE[d.status] ?? 285, cardId,
+               text: `${d.key} · ${d.status}` };
+    case "check.retracted":
+      return { label: "check", hue: 25, cardId, text: `retracted ${d.key} · ${short(d.reason)}` };
+    case "relation.added":
+      return { label: "linked", hue: 200, cardId: d.from_card || cardId, text: d.kind || "" };
+    case "relation.deleted":
+      return { label: "unlinked", hue: 25, cardId: d.from_card || cardId, text: d.kind || "" };
+    case "card.archived":
+      return { label: "archived", hue: 40, cardId, text: "" };
+    case "card.unarchived":
+      return { label: "restored", hue: 150, cardId, text: "" };
+    case "card.deleted":
+      return { label: "deleted", hue: 15, cardId, text: "" };
     case "work_report.updated": {
       const verb = d.op === "remove" ? "removed" : "filed";
       return { label: "report", hue: 305, cardId,
@@ -2936,6 +3345,185 @@ function digest(e) {
     default:
       return { label: e.op, hue: OP_HUE[e.op] ?? 260, cardId, text: e.entity };
   }
+}
+
+/* --- a card's activity, grouped by the lease that produced it -----------------------------
+   The change-log is one row per WRITE, and a worked card's Discussion tab rendered it literally.
+   Two things made that unreadable, and neither was the volume:
+
+   1. Half the rows were storage echoes. A work_report section lives in the card's `ext` and a
+      check result in its `checks`, so every one of those writes logged a SECOND row — `updated
+      ext`, `edited checks` — milliseconds later. The label was a column name; the row carried
+      no information at all.
+   2. The actor was the wrong name. On a report write it is the RUNTIME holding the MCP
+      connection — `opencode`, `claude-code`, `codex` — which is a tool, not the agent doing the
+      work. The agent is whoever holds the lease. (The log shows this structurally: a runtime
+      actor writes constantly and never once claims a card.)
+
+   So: drop the echoes, and group what is left by lease. `claimed … released` is one agent's turn
+   at the card, and the twenty rows inside it are one story — "prepare filed a plan, four findings
+   and a verdict" — not twenty events. The turn is headed by the CLAIMANT with the runtime demoted
+   to "via opencode", summarised in a line, and collapsed. Every row is still there one click
+   down: this is the card's audit trail and nothing may be silently dropped from it. */
+
+//: card fields that are pure STORAGE for a first-class event of their own (see above)
+const ECHO_FIELDS = new Set(["ext", "checks"]);
+const cardFields = e => e.entity === "card" && e.op === "updated" ? ((e.data || {}).fields || []) : [];
+const isEcho = e => { const f = cardFields(e); return f.length === 1 && ECHO_FIELDS.has(f[0]); };
+const isExtStamp = e => cardFields(e).join() === "ext";
+
+/* A storage row with a real write by the same actor beside it is that write's echo, not an event
+   of its own. What survives the filter is a genuine stamp — the dispatcher bumping an attempt
+   counter, a worker pointing the card at its session log — and stays in the list. */
+const ECHO_MS = 3000;
+function dropEchoes(events) {
+  const at = events.map(e => new Date(e.ts).getTime());
+  return events.filter((e, i) => !isEcho(e) || !events.some(
+    (o, j) => j !== i && !isEcho(o) && o.actor === e.actor && Math.abs(at[j] - at[i]) < ECHO_MS));
+}
+
+/* Split a chronological event list into lease-bounded turns and the loose rows between them. */
+function sessionize(events) {
+  const blocks = [];
+  let turn = null;
+  for (const e of events) {
+    if (e.entity === "card" && e.op === "claimed") {
+      blocks.push(turn = { turn: true, owner: e.actor, open: true, events: [e] });
+      continue;
+    }
+    // A `released` with nothing open above it means the `claimed` fell outside the fetched
+    // window (a card's activity is the newest 200 events). The lease was real, so the loose
+    // stretch leading up to it is that turn — otherwise a long-lived card opens on thirty
+    // orphan rows that WERE somebody's session. Flagged `partial`: its start is unknown.
+    if (e.entity === "card" && e.op === "released") {
+      const prev = blocks[blocks.length - 1];
+      if (prev && !prev.turn) {
+        blocks[blocks.length - 1] =
+          { turn: true, owner: e.actor, open: false, partial: true, events: [...prev.events, e] };
+        continue;
+      }
+    }
+    if (turn) {
+      turn.events.push(e);
+      if (e.entity === "card" && e.op === "released") { turn.open = false; turn = null; }
+      continue;
+    }
+    const last = blocks[blocks.length - 1];
+    if (last && !last.turn) last.events.push(e);
+    else blocks.push({ turn: false, events: [e] });
+  }
+  return blocks;
+}
+
+/* What a turn PRODUCED, as pills — the line that has to be good enough that the rows underneath
+   usually stay closed. Sections are counted, not just listed: "findings ×4" is the shape of the
+   work, and four identical `report filed findings` rows were not. */
+function turnSummary(events) {
+  const secs = new Map(), checks = new Map();
+  let comments = 0, lane = null, edits = 0, stamps = 0, declared = 0, attn = null, cleared = false;
+  for (const e of events) {
+    const d = e.data || {};
+    switch (`${e.entity}.${e.op}`) {
+      case "work_report.updated": { const s = d.section || "report";
+                                    secs.set(s, (secs.get(s) || 0) + 1); break; }
+      case "check.resolved":      checks.set(d.status, (checks.get(d.status) || 0) + 1); break;
+      case "check.declared":      declared += (d.keys || []).length; break;
+      case "comment.added":       comments++; break;
+      case "card.moved":          lane = d.column_id; break;
+      case "attention.raised":    attn = d.severity || "block"; break;
+      case "attention.cleared":   cleared = true; break;
+      case "card.updated":        isExtStamp(e) ? stamps++ : edits++; break;
+    }
+  }
+  const n = (k, c) => c > 1 ? `${k} ×${c}` : k;
+  const pill = (label, hue, text) =>
+    `<span class="sumBit"><span class="opPill" style="--op-h:${hue}">${esc(label)}</span>${
+      text ? `<span class="sumTxt">${esc(text)}</span>` : ""}</span>`;
+  const bits = [];
+  // a turn that filed ten sections would otherwise push everything after it off the line
+  const named = [...secs].slice(0, 5).map(([s, c]) => n(s, c));
+  if (secs.size > named.length) named.push(`+${secs.size - named.length}`);
+  if (secs.size) bits.push(pill("report", 305, named.join(" · ")));
+  if (declared) bits.push(pill("checks", 285, `${declared} declared`));
+  if (checks.size) bits.push(...[...checks].map(([st, c]) =>
+    pill("check", CHECK_HUE[st] ?? 285, n(st, c))));
+  if (lane) bits.push(pill("moved", 220, "→ " + laneLabel(lane)));
+  if (attn) bits.push(pill(attn.toUpperCase(), attn === "warn" ? 70 : attn === "info" ? 250 : 15, ""));
+  if (cleared) bits.push(pill("resolved", 150, ""));
+  if (comments) bits.push(pill(n("comment", comments), 175, ""));
+  if (edits) bits.push(pill(n("edit", edits), 260, ""));
+  if (!bits.length && stamps) bits.push(pill(n("bookkeeping", stamps), 250, ""));
+  return bits.join("");
+}
+
+const clock = ts => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const day = ts => new Date(ts).toLocaleDateString([], { month: "short", day: "numeric" });
+const mins = (a, b) => {
+  const m = Math.round((new Date(b) - new Date(a)) / 60000);
+  return m < 1 ? "<1m" : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`;
+};
+
+/* One row. The two leading columns are fixed-width and often EMPTY, on purpose: the date only
+   where the day turns over (a day separator carries it), the chip only where the actor changes.
+   The old row restated "8/5/2026, 6:19:08 PM" and the same agent name forty times over, which
+   cost a third of the width to say nothing and left the op pills in a ragged column nobody could
+   scan down. Reserving the slots keeps the pills aligned while the repeats go quiet; the full
+   timestamp moves to the tooltip, so nothing is lost for an audit. */
+const actRow = (e, sameActor) => {
+  const g = digest(e, true);
+  return `<div class="ev">
+    <span class="t" title="${esc(new Date(e.ts).toLocaleString())}">${clock(e.ts)}</span>
+    <span class="who" title="${esc(e.actor)}">${sameActor ? "" : agentChip(e.actor)}</span>
+    <span class="opPill" style="--op-h:${g.hue}">${esc(g.label)}</span>
+    <span class="evTxt">${esc(g.text || "")}</span></div>`;
+};
+
+function renderActivity(activity) {
+  const blocks = sessionize(dropEchoes(activity)).reverse();     // newest turn first
+  const newestTurn = blocks.findIndex(b => b.turn);   // the one you opened the tab to read
+  let seenDay = null, seenActor = null;               // running, in DISPLAY order
+  const sep = ts => {
+    const d = day(ts);
+    if (d === seenDay) return "";
+    seenDay = d;
+    seenActor = null;              // a new day starts with a named actor, not an inherited one
+    return `<div class="daySep"><span>${esc(d)}</span></div>`;
+  };
+  const row = e => {
+    const html = sep(e.ts) + actRow(e, e.actor === seenActor);
+    seenActor = e.actor;
+    return html;
+  };
+  return blocks.map((b, i) => {
+    if (!b.turn) return [...b.events].reverse().map(row).join("");
+    const first = b.events[0].ts, last = b.events[b.events.length - 1].ts;
+    // The RUNTIME that filed the work — `opencode`, `claude-code` — when it isn't the agent that
+    // holds the lease. Only work_report/check writes count: another agent commenting or flagging
+    // mid-lease is that agent intervening, not the tool this turn ran on, and it keeps its own
+    // chip on its own row.
+    const via = [...new Set(b.events.filter(e => (e.entity === "work_report" || e.entity === "check")
+                                              && e.actor !== b.owner).map(e => e.actor))];
+    // a turn reads FORWARD even though the list runs backwards: it is one story, and its header
+    // is stamped with the moment the lease was taken, which is where the story starts
+    const head = sep(first);
+    seenActor = b.owner;                     // the header already names it; rows stay quiet
+    const rows = b.events.map(e => {
+      const html = actRow(e, e.actor === seenActor);
+      seenActor = e.actor;
+      return html;
+    }).join("");
+    seenDay = day(last);
+    return head + `<details class="turn"${i === newestTurn ? " open" : ""}>
+      <summary>
+        <span class="t"${b.partial ? ` title="the claim for this lease is older than the fetched window"` : ""
+          }>${b.partial ? "…" : ""}${clock(first)}</span>
+        <span class="who" title="${esc(b.owner)}">${agentChip(b.owner, b.open ? "live" : "")}</span>
+        ${via.length ? `<span class="via">via ${esc(via.map(a => String(a).split(":").pop()).join(", "))}</span>` : ""}
+        <span class="turnSum">${turnSummary(b.events)}</span>
+        <span class="turnMeta">${b.open ? "open" : (b.partial ? "≥" : "") + mins(first, last)} · ${b.events.length}</span>
+      </summary>
+      ${rows}</details>`;
+  }).join("") || `<div style="color:var(--dim)">no recorded activity</div>`;
 }
 
 async function renderFeed() {
@@ -3042,9 +3630,11 @@ $("dashClose").onclick = () => { $("dashDlg").close(); writeRoute(); };
    with nothing in it is shown but dimmed — absence is information ("no work report yet"),
    whereas hiding the tab would just look like the feature doesn't exist. */
 const TABS = [
-  { id: "report",   pane: "paneReport",   label: "Spec & report", hue: 250 },
-  { id: "session",  pane: "paneSession",  label: "Session log",   hue: 150 },
-  { id: "comments", pane: "paneComments", label: "Discussion",    hue: 175 },
+  { id: "report",   pane: "paneReport",   label: "Work report", hue: 250 },
+  { id: "spec",     pane: "paneSpec",     label: "Spec",        hue: 305 },
+  { id: "session",  pane: "paneSession",  label: "Session log", hue: 150 },
+  { id: "comments", pane: "paneComments", label: "Comments",    hue: 175 },
+  { id: "activity", pane: "paneActivity", label: "Activity",    hue: 70 },
 ];
 /* Unseen activity: a tab you are NOT looking at should say when it gained something. The card
    re-renders on every change-feed event, so we remember the counts as of the last time each tab
@@ -3054,7 +3644,7 @@ let seen = { cardId: null, counts: {} };
 const unseen = new Set();
 
 function trackUnseen(cardId, has) {
-  const counts = { comments: has.comments || 0 };
+  const counts = { comments: has.comments || 0, activity: has.activity || 0 };
   if (seen.cardId !== cardId) {          // different card: nothing is "unseen" yet
     seen = { cardId, counts };
     unseen.clear();
@@ -3071,12 +3661,11 @@ function renderTabs(cardId, has) {
   lastHas = has;
   const strip = $("dlgTabs");
   strip.innerHTML = "";
-  // "report" now holds spec+report, so it is always the sensible default: an empty one still
-  // shows the description. A stale `?tab=spec` deep-link lands here with has.spec undefined and
-  // falls back to report — which is exactly where the spec now lives, so the link still works.
+  // an empty report tab is still the right landing place: it says "nothing has been reported",
+  // which is the answer to the question you opened the card with.
   if (!has[activeTab] && !(activeTab === "report" && !has.report)) activeTab = "report";
   for (const t of TABS) {
-    const count = t.id === "comments" ? has.comments : 0;
+    const count = t.id === "comments" ? has.comments : t.id === "activity" ? has.activity : 0;
     const b = document.createElement("button");
     b.type = "button";
     b.dataset.tab = t.id;

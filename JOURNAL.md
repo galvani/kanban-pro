@@ -1,6 +1,286 @@
 # kanban-pro — Journal
 
-## 2026-07-22 — Thinking is not chatter: it gets its own colour, and the header says it out loud
+## 2026-08-05 — `blocked` now has to name the command that was blocked
+
+LETU-332's build card recorded `browser-verify` and `e2e` as `blocked`, evidence: *"No docker
+compose stack running in build environment"*. The dispatcher did what it is supposed to do with a
+blocked required check — parked the card, raised a blocking flag, refused to dispatch the reviewer
+— and paged a human. The builder's transcript contains no command matching `docker`, `compose` or
+`e2e`: it listed `.agents/knowledge/` and stopped. Docker was healthy, the stack was down exactly
+as prepare had described in the card, and `docker compose up -d` was written in the check's own
+text.
+
+So `blocked` was doing the work of "I didn't try", and it is the most expensive status on the
+board: it is the only one that ends the pipeline and spends a person.
+
+Every prompt in the harness already forbade this in capitals, and one of them (`record_check_result`'s
+own docstring) even says a stopped container is `failed`, not `blocked`. That is the lesson, not a
+gap to fill with more prose: a rule an agent can talk itself out of is deterred only after the fact
+— the argument `_refuse_self_service` already makes in this module. So the rule moved into the write
+path. `validate_result_status` now refuses a `blocked` result whose evidence contains no line
+beginning `$ ` — one exact shape, taught by the refusal itself, enforced for `record_check_result`
+and `finish_card`'s batch alike because they share the validator.
+
+This cannot prove a command was run; nothing in-process can. What it changes is the shape of the
+claim: from a sentence about the state of the world into a specific line, in an append-only log,
+that a reviewer falsifies by typing it. `skipped` and `failed` are untouched — `skipped` is an
+admission and `failed` is a red result, and neither claims an attempt nobody made.
+
+## 2026-08-05 — The activity list groups by lease, and `ext` stops being an event
+
+The Discussion tab rendered the change-log literally, one row per write, and on a worked card
+that was unreadable for three reasons that are not "too many rows".
+
+**Half the rows were storage echoes.** A `work_report` section lives in the card's `ext` and a
+check result in its `checks`, so every one of those writes logged a SECOND `card.updated` row
+milliseconds later — `updated ext`, `edited checks`. The label was a column name. On a real card
+50 events were 29; on another, 200 were 131. Those twins are now dropped when a real write by the
+same actor sits within 3s of them. What survives is a genuine stamp (the dispatcher bumping an
+attempt counter, a worker pointing at its session log) and it says `bookkeeping` plus the ext
+sub-keys, which `RecordingBackend.update_card` now records as `ext_keys` — naming the bag was
+never going to tell anyone anything.
+
+**The actor was the wrong name.** On a report write the actor is the RUNTIME holding the MCP
+connection — `opencode`, `claude-code`, `codex` — which is a tool, not the agent doing the work.
+The agent is whoever holds the lease. The log shows this structurally: across 10k events a
+runtime actor writes constantly and never once claims a card. So rows are grouped by lease
+(`claimed … released`), headed by the CLAIMANT with the runtime demoted to `via opencode`.
+
+**A turn is one story, not twenty events.** A lease block collapses to a single summary line —
+`report questions · plan · needs · moved → Scheduled · BLOCK` — with per-section counts, and the
+newest turn opens by default. Every row is still one click down; this is an audit trail and
+nothing is silently dropped from it. Rows inside a turn read forward, matching the header stamp.
+
+A `released` with no `claimed` above it means the claim fell outside the 200-event window
+`/activity` serves, so the loose stretch before it is reclaimed as that turn and marked partial
+(`…`, `≥4m`) rather than left as thirty orphan rows.
+
+Also: the date is drawn once per day as a separator and the actor chip only when it changes, with
+both columns fixed-width so the op pills form a column you can scan; `digest()` learned
+`check.*` (coloured by outcome), `relation.*` and `card.archived/deleted`; and the card's own
+comment bodies seed `commentCache`, so `commented` rows stop saying "…" while the comment itself
+sits in the next column.
+
+## 2026-08-05 — The card panel is one reading column, and the move row is a flow
+
+The detail panel had grown three nested column systems: a 310px rail beside every tab, a second
+340px sub-rail *inside* the report pane, and a two-up split inside Discussion. On an 1840px dialog
+that produced a wide strip of findings flanked by two columns of metadata with a scroll boundary
+between them, and — measured on a real blocked card — a head that ate 400 of the panel's 1128px
+before any content, because the status line and the attention banner were `flex: none` around a
+reason field that routinely runs to 2–3k characters. First open showed three lines of spec and
+four of twelve checks; the verdict the status sentence was summarising sat 12,000px down.
+
+The panel is now 1080px wide with ONE reading column. The head is capped at 52vh and scrolls on
+its own. Spec became its own tab (so it is neither clamped to a lede nor sitting on top of the
+report), Discussion split back into Comments and Activity, and everything reference-shaped — the
+card's own meta, `about`, `handoff`, relations, build info, raw ext — lives in a single 262px rail
+that belongs to the report tab and sticks while the report scrolls. The status line lost its
+"Clear attention" button: it appeared exactly when the attention banner did, and the banner's own
+Resolve does the same thing forty pixels lower.
+
+**Move-to became a lane flow.** The old row printed every lane on the board and could say only
+"legal" or "illegal". It is now PATH → NEXT → force: the lanes the card has actually been in
+(from the change-log, with a ×N count so a bounce reads as a bounce, and a ⚡ badge on any entry
+the flow refused), then what the server will actually accept from *this* lane, then a select
+holding the refused ones because forcing is a deliberate act that is stamped `forced: true`
+forever. The important new state is CHECK-GATED: a lane the flow allows but `_check_verified`
+will refuse until the contract passes. It is drawn amber with the open count and it declines the
+click — forcing is not the fix there, running the check is, and drawing it as an ordinary button
+was telling the user something the server would contradict.
+
+The path is derived from `/activity`, which serves the newest 200 events, so on a long-lived card
+the earliest lanes are not in it. That horizon is printed under the row rather than silently
+under-counted.
+
+Layout came from a Claude Design pass over a written content inventory of the panel; the flow
+model came back wrong the first time (it drew a linear pipeline with a happy path and offered
+moves that are illegal from `blocked`) because the board's flow is a per-lane transition graph,
+not a track. Worth remembering when handing this UI to a tool that cannot read the server.
+
+## 2026-08-05 — You could type a sentence into an answer box, but never a paragraph
+
+Answering an agent's question in the UI was effectively impossible: the field lost focus every
+couple of seconds and took the draft with it. The cause is structural, not a stray `focus()` —
+the card panel re-renders on every change-feed event (`scheduleOpenCardRefresh` → `openCard`),
+and `openCard` rebuilds its sections with `innerHTML`. An agent working the card emits a steady
+stream of events, so the box you were typing into was being deleted and recreated under the
+caret. The dashboard's attention rail had the same shape via `renderAttnRail`.
+
+`editing` already solved this for the title/spec editors by refusing to re-render while an editor
+is open. The fix generalises that: a caret in any text control the render owns counts as an
+editor. `typingIn(root)` decides it, only a PUSHED render defers (an explicit `openCard` from a
+click or a save still re-reads truth), and the skipped render runs on blur. The panel is
+deliberately stale while you type — the same trade `editing` already makes.
+
+The subtle part is the release. Clicking **Answer** blurs the box, so a naive flush-on-`focusout`
+rebuilt the panel between mousedown and click — deleting the button under the cursor and
+swallowing the send. A `pointerHeld` flag holds the flush until the press lands.
+
+Separately, the two answer fields were single-line `<input>`s, which is the wrong shape for prose
+addressed to an agent. Both are now textareas with the ⌘/Ctrl+Enter grammar the spec editor and
+the dash rail already use. The report's boxes are rebuilt by every render, so their key handler is
+delegated from `#dlgWorkReport`, which outlives them.
+
+## 2026-07-28 — One card's `ext` was a string, and it took the whole board UI down
+
+Card bcf69f40 was persisted with its entire `ext` double-encoded: a JSON *string* holding the
+object. Nothing failed at write time. Seven minutes later `/api/boards/default` started returning
+500 — `list_cards` validates every card, so one bad row killed the board snapshot, and the
+traceback named a card the reader had never touched. `/api/meta` and `/api/boards` stayed green,
+which is what made it read as "the UI is down" rather than "a card is broken".
+
+Repaired in place (`json_set(doc,'$.ext', json(json_extract(doc,'$.ext')))`, backup taken first);
+the string was valid JSON so nothing was lost.
+
+**The gap was not the patch model.** `CardPatch.ext` is `dict[str, Any] | None`, so pydantic
+already refuses a string at any interface. The hole is `model_copy(update={"ext": ...})`, which
+does **not** re-validate — so a Card assembled that way carries whatever it was handed,
+`_save_card` serialises it happily, and the damage surfaces in a different process later.
+
+So the guard is `refuse_malformed_ext`, called from `NativeStore._save_card` — the last point
+before the bytes land, which is the only place that catches a value that never passed through a
+patch.
+
+**It lives in `ports`, not `core`.** That is the whole design question here. Adapters need it, and
+`native.py` imports only `domain` + `ports`; importing `core.protected` from an adapter would
+invert the layering. `ports` already defines `Conflict` and already sits above `domain`, so it is
+the lowest layer both sides can share. `core/protected.py` re-exports it, so core keeps ONE import
+site for "what may be written to a card".
+
+Note the asymmetry with the other guards in `protected.py`: those exempt core's own writers via
+`internal_write()`, because they are about WHO may write a field. This one has no exemption — a
+malformed ext is malformed no matter who wrote it.
+
+Tests reproduce the exact shape (`model_copy` with a serialized ext → refused → the card on disk
+is still the good one) and the collateral damage that actually hurt: a board stays listable after
+a refused write. Both fail if the `_save_card` call is removed.
+
+Still unexplained, and worth knowing: WHICH writer produced the string. The payload names
+`agent:upgrade` in its `session` block, so it came from the repair role's run at 15:07–15:15, but
+the code path it took is not identified — `CardPatch` would have refused it, so it was not an
+ordinary `update_card`. The guard makes the question academic for correctness, not for curiosity.
+
+## 2026-07-28 — `finish_card`: a partial handoff was a legal board state
+
+A worker ending its turn made eight-plus independent, non-atomic writes — one `record_work_report`
+per section, one `record_check_result` per check, `update_card` for the assignee, `move_card`,
+`release_claim`. Any subset could land. That is not a theoretical gap: card `bcf69f40` burned five
+dispatches on it. `prepare` wrote all five report sections and cleared attention but never changed
+the assignee, so the dispatcher handed the card straight back to `prepare` — twice — before a
+loop-guard parked it. The consuming dispatcher had grown **ten** backstops to detect subsets of
+those writes disagreeing, every one of them running after a paid model had already done the work.
+
+`finish_card(card_id, outcome, report?, checks?, next_role?, reason?)` inverts the order:
+**validate everything, then apply everything.** Two properties carry it:
+
+- **The lane is derived from the outcome, never chosen.** `handoff`→ready, `done`→done,
+  `blocked`/`question`→blocked. "Moved the lane but not the assignee" stops being expressible.
+  A board that names its lanes differently maps them in `board.ext["kanban_pro.outcome_lanes"]`
+  rather than handing lane choice back to the caller.
+- **`handoff` requires a `next_role` that is not the current assignee** — compared on the bare
+  name, so `agent:prepare` cannot launder a self-loop past a raw string comparison.
+
+Three decisions worth keeping:
+
+**The contract lives on the card, not in this repo.** `report_required` is the dispatcher's
+`routing.yaml`, which kanban-pro cannot read. Rather than teach the board about roles, the party
+that specifies the work stamps `ext.work.report_required` at dispatch and the gate reads it from
+there. Absent ⇒ nothing is enforced, so every non-dispatcher caller is unaffected.
+
+**No new event kind.** The constituent writes already emit `work_report.updated`,
+`check.resolved`, `card.updated`, `card.moved`, `attention.raised`, `card.released`. Adding a
+`card.finished` would give consumers a 27th kind to learn for information they already receive.
+
+**It is validate-then-apply, NOT a transaction, and the docstring says so.** The port has no
+cross-operation transaction, and faking one would mean bypassing the write protocols whose
+per-write audit events are the entire point of `core/protected.py`. What is guaranteed is that no
+write happens until every precondition passes — so half-applied takes an infrastructure failure,
+not a worker mistake. Application order puts the expensive knowledge (report, checks) before the
+cheap routing (assignee, lane), so a crash mid-sequence leaves the recoverable half done.
+
+Refactor that came with it: `record_check_result`'s rules split into
+`validate_result_status` + `require_declared` in `core/checks.py`. `finish_card` must validate a
+whole BATCH of results before writing any — validating half, writing them, then refusing the rest
+is exactly the partial state it exists to abolish — and there must be one copy of those rules, not
+two.
+
+Known gap, stated so nobody mistakes the guarantee: this enforces structural completeness, not
+truthfulness. A fully-populated, entirely fictional report passes every precondition. The
+2026-07-22 narrated-handoff finding is right that fabrication is the more dangerous half, and
+nothing here addresses it — the corollary from that write-up still stands: **do not "fix" the
+shape by letting workers emit stubs**, because absence is what made that run detectable at all.
+
+## 2026-07-28 — Resolve could not clear the thing it pointed at
+
+An open work-report question synthesises the attention banner all by itself (`board.html`, the
+AIR-2732 fallback: a report-repair callback used to drop the flag and take the only UI for
+answering the question down with it). **Resolve only nulled the ext flag.** On a card whose banner
+came from a question — no flag at all — the POST succeeded, the toast said "attention cleared", the
+re-render put the identical banner back, and the card could not be unblocked from the UI by any
+means except answering. Reported by Jan on card `bcf69f40`.
+
+`/attention/clear` now closes every open question (`status: "canceled"`, via the new
+`cancel_work_report_question`) before clearing the flag. Cancel, not answer: fabricating an answer
+nobody gave to make a banner go away is the same class of lie as re-writing a report so a gate
+passes. `open_questions()` mirrors the dashboard's `QUESTION_CLOSED` set — the two must agree, or
+the UI blocks on a question the server thinks is closed.
+
+**Where the bad question came from is the more interesting half.** The dispatcher route for
+`prepare` sets `report_required: [about, questions, findings, plan, needs]`, and
+`_missing_report_sections` accepts any non-empty list. An engineer repairing that card had nothing
+to ask, so it filed a status note — *"no open questions remain for this card"* — into `questions`
+to satisfy the gate. That note then blocked the card, forever, saying the opposite of what it said.
+A required section invites a worker to fill it with something; the schema now states outright that
+an entry with no answer and no closing status is OPEN and blocks the card, and the engineer's SOUL
+says to use `status: "none"` when there is genuinely nothing to ask.
+
+**Retry had the same hole**, and worse consequences: it put the card back in `ready` still carrying
+the open question, so the banner reappeared on a card that had just been relaunched and the next
+worker inherited a question asked by a run that no longer exists. Retry is a stronger dismissal
+than Resolve, not a weaker one — it closes them too.
+
+### The card panel stops being a wall of text
+
+The spec renders as a **lede** — `max-height: 5.4em`, faded out at the cut, Expand/Collapse beside
+the Edit button, and the faded text itself is clickable. A spec is a document now (measurement
+tables, decisions-not-to-revisit, risks) and rendered whole it pushed the work report, the checks
+and the verdict a full screen below the fold. `max-height` + a mask rather than `-webkit-line-clamp`:
+the clamp only works on one inline flow, and a spec is nested blocks.
+
+The toggle appears only when the spec actually overflows, which is a measurement — and a measurement
+has to happen when the thing is on screen. A hidden tab pane and a not-yet-`showModal`'d dialog both
+report zero, so the clamp re-runs after the dialog opens and on arrival at the Spec tab. Getting
+this wrong doesn't render wrong; it renders a spec with no way to open it.
+
+Discussion is **two columns**: what the system did, and what people said. Stacked, the change-log
+sat between you and the reply box — which is why `.activity` was capped at ~10 rows in the first
+place. Each column now scrolls on its own (the pane stops scrolling, exactly as the Session pane
+does), and the cap is lifted — it comes back under 1100px, where the columns stack again.
+
+The header's thinking line clamps to **two** rows rather than one. The row is 44px because the icon
+says so; one 12.5px line left half of it empty while cutting the sentence at a third.
+
+## 2026-07-22 — A card can say "watch me": the board is now the context-watch registry
+
+The rail has a **Context watch** toggle. It writes `ext.context_watch` on the card — `true` when
+on, and on the way off it PATCHes the key to `null`, which `apply_patch` drops. **Off is the
+absence of the flag, not a stored `false`**, so a card nobody has ever touched and a card
+explicitly switched off read identically, and the consumer needs one rule (`=== true`) rather than
+a tri-state.
+
+Why it lives here at all: the outside watcher (`~/.hermes/scripts/context-watch-selection.py`, run
+by a 2-hourly cron) used to get its list from a JSON file that `discovery-scan.py` appended to
+every time it created a triage card. Selection you never made — 27 watches, scanning email, Jira
+and git for every auto-discovered ticket in three projects. The board already knows which cards a
+human cares about; it just had no way to say so. Now it does, and the file is reduced to scan
+state (`seen`/`judged` dedup memory) that a helper reconciles against these toggles.
+
+`ext` shallow-merges on PATCH, so the toggle cannot clobber a concurrent writer's keys — verified
+by round-tripping a real card: `idempotency_key` survived both the on and the off.
+
+The OFF state reuses `.illegal`'s dashed-and-dimmed shape (as `.flowBtn.off`), the same visual
+grammar as a lane you cannot move to — present and legible, obviously not active.
 
 `.le.thinking` rendered in `--dim` — the same grey as `tool_result`. The one part of a session log
 that says *why* the agent did something looked exactly like the part that says nothing. Thinking is
