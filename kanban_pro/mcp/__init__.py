@@ -176,9 +176,22 @@ Destructive things are guarded, deliberately:
   board and nothing else. If you are refused, do not work around it — say which flag is
   missing.
 
+You may be confined to certain boards, and you cannot widen it:
+- Your identity and the boards you may reach are bound HOST-SIDE — by your connection's API
+  key, or by the server's `--board` / `--board-ro`. Neither is anything you declare, so
+  there is no argument, board setting or `force` that changes them.
+- A board you may READ but not write refuses writes and says which; a board outside your
+  scope is not listed by `list_boards`, not in your `list_work`, and not in the change feed.
+  So a board you cannot see is a board you should treat as none of your business.
+- `list_boards` returning [] means you were granted no board at all — that is a
+  misconfigured key, not an empty server. Say so and stop; do not go looking for a way in.
+- If a call is refused for scope, that is the board working. Report it, name the board you
+  needed, and let the operator fix the grant.
+
 Reading the world: `kanban://capabilities` says what this backend can actually do
-(native / polyfilled / unavailable). `list_changes(since)` and `wait_changes(since)` are
-the event feed — `since=-1` probes the current cursor without replaying history.
+(native / polyfilled / unavailable), and reports the server's `version`. `list_changes(since)`
+and `wait_changes(since)` are the event feed — `since=-1` probes the current cursor without
+replaying history.
 """
 
 mcp = FastMCP("kanban_pro", instructions=INSTRUCTIONS)

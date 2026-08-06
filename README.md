@@ -240,6 +240,11 @@ write = ["verde"]      # read + write
 read  = ["shared"]     # read only;  `read` with no `write` = a read-only key
 ```
 
+Two rules: **auth on means the key is required** (no exempt paths — everything is `401`
+without one), and **no permission granted means access denied** (a key with no `write`/`read`
+reaches no board, never all of them; `write = ["*"]` is the one way to be unconfined, and you
+have to type it).
+
 ```bash
 uv run kanban-pro-mcp --issue-key verde --actor agent:verde --board verde   # generate one
 uv run kanban-pro-mcp --http --keys                                         # then serve

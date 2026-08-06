@@ -167,11 +167,28 @@ def test_the_refusal_does_not_send_the_agent_hunting_for_a_setting() -> None:
 
 async def _message_is_honest() -> None:
     """The message is the only thing the scoped agent sees. It must say the scope is bound
-    host-side, because there is no board setting the agent could change to widen it."""
+    host-side, and name BOTH ways it can be — the API key or the server flags — because an
+    agent told only about `--board` on a keyed server is sent to fix the wrong thing."""
     store, _ = await _world()
     message = await _refused(lambda: _scoped(store).list_cards("default"))
     assert "--board" in message
-    assert "ask the operator" in message
+    assert "API key" in message
+    assert "Ask the operator" in message
+
+
+def test_a_connection_granted_nothing_is_told_that_is_what_happened() -> None:
+    asyncio.run(_granted_nothing())
+
+
+async def _granted_nothing() -> None:
+    """An empty scope is a REAL grant of nothing, and the likeliest cause is a key whose
+    `write`/`read` was never written. "can see []" alone reads like a bug in the server."""
+    store, _ = await _world()
+    conn = BoardScopeBackend(store, frozenset())
+    assert await conn.list_boards() == []
+    message = await _refused(lambda: conn.list_cards("default"))
+    assert "NO board at all" in message
+    assert "grants nothing, never everything" in message
 
 
 def test_list_work_is_filtered_and_keeps_its_shape() -> None:

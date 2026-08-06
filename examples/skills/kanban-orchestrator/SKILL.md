@@ -120,6 +120,16 @@ You administer it — workers only follow it.
 - Never delete to "clean up": `archive_card` is removal; purge only archived cards.
 - The board is shared with humans — titles and comments are read by people in a web
   UI. Write them for people.
+- **Plan only onto boards you can actually see.** Your connection may be confined to a
+  subset of boards by its API key or by the server's `--board`/`--board-ro` — `list_boards`
+  shows exactly what you have, and nothing you do widens it. Never plan work onto a board
+  that is not in that list: the cards would be refused, and the agents you are routing to
+  may be confined differently again. If the work belongs somewhere you cannot reach, say so
+  and name the board rather than routing it into a board that will refuse it.
+- **Grant read-only sight, not write access, when an agent only needs context.** An agent
+  with its own board that must follow a hand-off on a shared one wants the shared board in
+  its key's `read`, not its `write`. That is an operator change, so ask for it explicitly
+  rather than moving the work to a board the agent already owns.
 
 ## Tool reference
 

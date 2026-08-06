@@ -102,6 +102,15 @@ record_check_result(card_id, key="browser-verify", status="passed",
 - **Your writes must be attributable.** If a write is refused for "no identity", your MCP
   connection was started without `--actor kind:name` — the write would have been logged as
   `actor: unknown`. Don't work around it and don't retry: say which flag is missing.
+- **You may be confined to certain boards — treat the limit as the job's shape, not an
+  obstacle.** Which boards you may read and write is bound host-side, by your connection's
+  API key or the server's `--board`/`--board-ro` flags. It is not something you declare, so
+  no argument, board setting or `force` widens it. A board outside your scope is absent from
+  `list_boards`, absent from `list_work` and absent from the change feed — if you cannot see
+  it, it is not yours to touch. A refusal naming a board is the board working: report it,
+  say which board you needed and why, and let the operator fix the grant. If `list_boards`
+  comes back empty you were granted nothing at all — that is a misconfigured key, so say so
+  and stop rather than hunting for another way in.
 
 ## Linking your session log
 

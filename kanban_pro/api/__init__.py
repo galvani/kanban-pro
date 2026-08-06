@@ -47,7 +47,7 @@ from kanban_pro.core.work_report import (
     open_questions,
 )
 from kanban_pro.domain import Board, Card, CardPatch, Comment
-from kanban_pro.ports import KanbanError, NotFound, NotSupported, Unauthorized
+from kanban_pro.ports import KanbanError, NotFound, NotSupported
 from kanban_pro.rpc import STATUS_BY_CODE, RpcRequest, encode_result, invoke, service_operations
 
 logger = logging.getLogger("kanban_pro.api")
@@ -353,16 +353,9 @@ def create_app(
     if backend is not None:
         state["backend"] = backend
     if keyring is not None:
-        # `/` and the icons are exempt so the page can LOAD and hand its key to the cookie
-        # bootstrap below — a plain navigation cannot send an Authorization header. The page
-        # itself carries no board data; everything it shows comes from /api/*, which is not
-        # exempt.
-        app.add_middleware(
-            PrincipalMiddleware,
-            keyring=keyring,
-            exempt_exact=("/", "/favicon.ico", "/api/docs", "/api/openapi.json"),
-            exempt_prefix=("/agents/",),
-        )
+        # Guards EVERY path, the board page included. A navigation cannot send a header, so
+        # the page is opened once as `/?key=…` and parks the key in a cookie from there.
+        app.add_middleware(PrincipalMiddleware, keyring=keyring)
 
     async def _wire_service() -> None:
         """Point the tool module's global at the stack THIS process owns.
@@ -454,15 +447,12 @@ def create_app(
         # send by themselves. Redirect so the token does not sit in the address bar, in the
         # history, or in the referrer of anything the page loads.
         if key is not None:
-            if keyring.resolve(key) is None:
-                raise Unauthorized("unknown API key")
+            # The middleware already refused an unknown one — reaching here means it resolved.
             redirect = RedirectResponse("/", status_code=303)
             redirect.set_cookie(
                 COOKIE_NAME, key, httponly=True, samesite="strict", max_age=_COOKIE_MAX_AGE
             )
             return redirect
-        # Serving the page itself unauthenticated is deliberate — it holds no board data, and
-        # it is what renders the "add ?key=" hint when the cookie is missing or stale.
         return page
 
     @app.get("/agents/{name}.svg")

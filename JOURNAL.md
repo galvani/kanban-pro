@@ -1,5 +1,42 @@
 # kanban-pro — Journal
 
+## 2026-08-06 — Auth had two holes, and both were the same mistake
+
+Jan, on reading it back: *"when enabled, the key is required, when no permission granted,
+access is denied."* Neither held.
+
+**The key was not required.** `/`, the agent icons, `/api/docs` and `/favicon.ico` were exempt,
+so a server reporting "auth enabled" served four paths without one. The justification was that
+the board page carries no board data and needed to load in order to collect its key — true, and
+still the wrong shape: an exemption list is a second policy that has to be kept in step with the
+first, and its failure is a route quietly reachable while the server claims otherwise. The list
+is gone. A key may now also be PRESENTED as `?key=…`, checked exactly like a header, which is
+what the browser needs without anything being exempt.
+
+**No permission meant every permission.** A key with no `write`/`read` produced an UNCONFINED
+principal. It was written down as "the one place this module fails open" — which is a thing to
+notice and then fix, not a thing to document and ship. Every other layer here is default-deny
+for a reason the keyfile does not get to opt out of: the cost is asymmetric. A key that is too
+narrow refuses immediately and names the board; a key that is silently too wide does nothing
+visible until it matters. Absent scope now grants nothing, and `write = ["*"]` is the only way
+to be unconfined.
+
+Deny-all is still almost never what the operator MEANT, so the loader warns at startup naming
+the key that grants nothing — warned rather than refused, because "no permission = no access" is
+the rule, so the server must start and must deny. `list_boards` returning `[]` is now a state an
+agent can be told about, and the refusal message says it: "granted NO board at all, which usually
+means its API key has no write/read — an unwritten scope grants nothing, never everything."
+
+That message also stopped naming only `--board`/`--board-ro`. On a keyed server the scope comes
+from the key, and an agent sent to fix a flag that is not there is an agent that gives up or
+improvises.
+
+Documented where an agent will actually meet it, not only in the docs: the MCP `INSTRUCTIONS`
+(what every client reads on connect) now say the scope is bound host-side, that an invisible
+board is none of your business, and that an empty `list_boards` is a misconfigured key rather
+than an empty server — say so and stop. The worker and orchestrator skills say the same in their
+own terms.
+
 ## 2026-08-06 — The key is the identity, and one server can finally hold more than one
 
 `--actor` was a claim a client made about itself and `--board` was bound to a whole process, so

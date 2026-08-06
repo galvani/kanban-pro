@@ -93,7 +93,8 @@ touch, so one server can serve every agent:
 # ~/.config/kanban-pro/keys.toml   — chmod 600, or it is refused
 [keys.jan]
 token = "kp_…"
-actor = "human:jan"          # no write/read at all = unconfined
+actor = "human:jan"
+write = ["*"]                # every board — the one way to be unconfined
 
 [keys.verde]
 token = "kp_…"
@@ -106,6 +107,22 @@ token = "kp_…"
 actor = "agent:reporter"
 read  = ["shared"]           # `read` with no `write` = a read-only key
 ```
+
+**Two rules, and they are the whole policy.**
+
+**1. Auth on means the key is required.** There are no exempt paths — not the board page,
+not the icons, not `/api/docs`. Anything without a valid key gets `401`.
+
+**2. No permission granted means access denied.** A key with no `write`/`read` reaches **no
+board**, not every board. It authenticates fine and is then refused everything, and the
+server warns at startup naming that key. To be unconfined you write `write = ["*"]`; there
+is no way to end up unconfined by omission.
+
+Scope is enforced on reads as well as writes, so a board outside a key's scope is missing
+from `list_boards`, from `list_work` and from the change feed — a confined agent does not
+know it exists. `read` with no `write` is a read-only key. "Read every board, write some" is
+not expressible in the scope layer, so `read = ["*"]` alongside a narrower `write` is
+refused at load rather than quietly granted as something narrower.
 
 Generate a key rather than inventing one — the stanza is printed, never written, because
 the file is yours and holds other secrets:
@@ -123,11 +140,18 @@ uv run kanban-pro-ui --keys
 ```
 
 Clients send `Authorization: Bearer kp_…`. The browser cannot set a header on a page
-navigation, so it collects its key once from the URL and keeps it in a cookie:
+navigation, so it presents its key once in the URL and the server parks it in an HttpOnly
+cookie, then redirects to drop it from the address bar, the history and any referrer:
 
 ```
-http://127.0.0.1:8747/?key=kp_…      → redirects to /, key parked in a cookie
+http://127.0.0.1:8747/?key=kp_…      → 303 to /, key parked in a cookie
 ```
+
+That is a way of *presenting* the key, not an exemption — `/?key=` with an unknown key is
+`401` like anything else. One caveat worth knowing: the key appears once in the server's own
+access log line for that request. That log is readable by the same uid as the keyfile, so it
+gives away nothing the keyfile does not, but avoid pasting a `?key=` URL anywhere it will be
+recorded by something else.
 
 **All of this is optional, and off unless you pass `--keys`.** Without it there is no
 authentication and `--actor`/`--board` apply to the whole process, exactly as before. `--keys`
@@ -135,8 +159,9 @@ applies to HTTP only: stdio has one client and no headers to carry a key.
 
 What the keyfile refuses, at load time rather than on some later write: a file readable by
 group or other, a token under 24 characters, an actor that is not `kind:name`, two keys
-sharing a token, and any field it does not recognise (a typo'd `writes = […]` would
-otherwise hand out an unconfined key that looks confined in the file).
+sharing a token, `read = ["*"]` with a narrower `write`, and any field it does not recognise
+(a typo'd `writes = […]` would otherwise leave the scope the operator thinks they wrote
+nowhere in effect).
 
 > **What a key does and does not buy.** Every process on this box runs as the same uid, so a
 > keyfile readable by you is readable by anything running as you — a key stops accidents and

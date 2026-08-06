@@ -2,7 +2,8 @@
 
 The properties these hold are the ones the feature is worth having for:
 
-- a request with no key, or an unknown one, reaches NOTHING;
+- auth on means the key is REQUIRED — every path, with no exemptions;
+- a key that grants no board reaches NO board (never every board);
 - the actor stamped on a write is the KEY's, not the server's flag, so one process can
   serve several agents without the change-log losing its meaning;
 - a key's board scope is enforced on writes AND reads, including the change feed;
@@ -29,6 +30,7 @@ KEYFILE = f"""
 [keys.jan]
 token = "{JAN}"
 actor = "human:jan"
+write = ["*"]
 
 [keys.verde]
 token = "{VERDE}"
@@ -97,7 +99,7 @@ def make_card(client: TestClient, token: str, board_id: str, column_id: str, tit
 def test_a_key_carries_actor_and_both_board_sets(keyring: KeyRing) -> None:
     verde = keyring.resolve(VERDE)
     assert verde == Principal("verde", "agent:verde", frozenset({"verde"}), frozenset({"shared"}))
-    # No scope written at all is the unconfined case every pre-key client already was.
+    # `*` is the ONE way to be unconfined, and it had to be typed out.
     assert keyring.resolve(JAN) == Principal("jan", "human:jan", None, None)
     # `read` alone is a read-only key: confined (not None) with nothing writable.
     assert keyring.resolve(READER).write_boards == frozenset()
@@ -162,13 +164,17 @@ def test_an_unknown_key_is_refused(client: TestClient) -> None:
     assert response.json()["error"] == "unauthorized"
 
 
-def test_the_page_loads_unauthenticated_so_it_can_collect_a_key(client: TestClient) -> None:
-    """`/` is exempt deliberately: a navigation cannot send an Authorization header, and the
-    page holds no board data. Everything it then FETCHES is guarded."""
-    assert client.get("/").status_code == 200
+def test_auth_on_means_the_key_is_required_everywhere(client: TestClient) -> None:
+    """No exemptions. An exemption list is a second, quieter policy that has to be kept in
+    step with the first, and its failure is a route reachable without a key while the server
+    reports auth enabled. The board page is not special."""
+    for path in ("/", "/api/docs", "/api/openapi.json", "/agents/worker.svg", "/favicon.ico"):
+        assert client.get(path).status_code == 401, f"{path} was reachable without a key"
 
 
 def test_the_browser_bootstraps_a_cookie_from_the_key_in_the_url(client: TestClient) -> None:
+    """The one concession to the browser, and it is not an exemption: `?key=` is a way of
+    PRESENTING the key, checked exactly like a header. A navigation cannot set a header."""
     landing = client.get(f"/?key={JAN}", follow_redirects=False)
     assert landing.status_code == 303
     assert landing.headers["location"] == "/"  # the token must not stay in the address bar
@@ -301,10 +307,39 @@ def test_without_a_keyfile_nothing_authenticates_and_nothing_is_confined() -> No
     assert call(client, None, "list_boards").status_code == 200
 
 
-def test_a_key_with_no_scope_is_unconfined(client: TestClient) -> None:
+def test_a_key_that_grants_nothing_reaches_nothing(client: TestClient, tmp_path) -> None:
+    """The rule that matters most, and the one this originally got backwards: a key with no
+    `write`/`read` used to mean UNCONFINED. A scope the operator forgot, mistyped, or has not
+    written yet must reach no board at all — the same default-deny every other layer uses."""
+    silent = "kp_" + "s" * 40
+    ring = KeyRing.load(
+        write_keyfile(tmp_path, f'[keys.silent]\ntoken = "{silent}"\nactor = "agent:silent"')
+    )
+    principal = ring.resolve(silent)
+    assert principal.grants_nothing
+    assert principal.write_boards == frozenset() and principal.read_boards == frozenset()
+
+    scoped = TestClient(create_app(profile="memory", keyring=ring))
+    # it authenticates — the key is real — and then reaches nothing
+    assert call(scoped, silent, "list_boards").json()["result"] == []
+    denied = call(scoped, silent, "create_board", board={"id": "x", "name": "x"})
+    assert denied.status_code == 409
+    assert call(scoped, silent, "list_cards", board_id="x").status_code == 409
+
+
+def test_only_an_explicit_star_is_unconfined(client: TestClient) -> None:
+    """`write = ["*"]` is the escape hatch, and it has to be written down."""
     make_board(client, JAN, "a")
     make_board(client, JAN, "b")
     assert len(call(client, JAN, "list_boards").json()["result"]) == 2
+
+
+def test_read_all_with_a_narrower_write_is_refused_rather_than_reinterpreted(tmp_path) -> None:
+    """Expressible in a keyfile, not expressible in the scope layer. Granting something
+    narrower than what the operator wrote is the failure this module exists to prevent."""
+    body = f'[keys.a]\ntoken = "{JAN}"\nactor = "human:jan"\nwrite = ["one"]\nread = ["*"]'
+    with pytest.raises(KeyRingError, match="not supported"):
+        KeyRing.load(write_keyfile(tmp_path, body))
 
 
 def test_a_keyed_server_refuses_a_call_that_arrives_with_no_principal() -> None:

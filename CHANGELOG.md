@@ -36,12 +36,26 @@ to be answerable without reading the source tree.
   come from reading the source tree.
 - **API keys — the key is the identity (`--keys`, HTTP only, off by default).** A keyfile maps
   each token to the actor it writes as and the boards it may read and write, so one HTTP server
-  serves every agent instead of one process per actor. Clients send `Authorization: Bearer kp_…`;
-  the browser collects its key once from `?key=…` and keeps it in a cookie. `kanban-pro-mcp
-  --issue-key LABEL` prints a stanza with a generated token. The keyfile is refused at load if it
-  is readable by group/other, names an actor that is not `kind:name`, reuses a token, or carries a
-  field kanban-pro does not know. **Without `--keys` there is no authentication and nothing
-  changes** — `--actor` still applies to the whole process, and stdio is untouched.
+  serves every agent instead of one process per actor. Two rules define it:
+
+  **Auth on means the key is required.** No exempt paths — not the board page, not the icons,
+  not `/api/docs`. Anything without a valid key is `401`. Clients send
+  `Authorization: Bearer kp_…`; a browser presents its key once as `/?key=…` and the server
+  parks it in an HttpOnly cookie and redirects to drop it from the URL. That is a way of
+  presenting the key, not an exemption.
+
+  **No permission granted means access denied.** A key with no `write`/`read` reaches **no
+  board** — it authenticates and is then refused everything, and the server names it at
+  startup. `write = ["*"]` is the only way to be unconfined and has to be typed out, so no
+  omission can leave a key wider than intended.
+
+  `kanban-pro-mcp --issue-key LABEL` prints a stanza with a generated token. The keyfile is
+  refused at load if it is readable by group/other, has a token under 24 characters, names an
+  actor that is not `kind:name`, reuses a token, carries a field kanban-pro does not know, or
+  sets `read = ["*"]` alongside a narrower `write` (not expressible in the scope layer, so it
+  is refused rather than quietly granted as something else). **Without `--keys` there is no
+  authentication and nothing changes** — `--actor` still applies to the whole process, and
+  stdio is untouched.
 - **Per-board access control (`--board`, `--board-ro`), off by default.** Confines a connection to
   the boards it may write and the boards it may only read. Scope covers **reads too** —
   `list_boards`, `list_work` and the change feed are filtered — and a call that cannot be resolved

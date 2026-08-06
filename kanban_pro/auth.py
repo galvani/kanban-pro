@@ -18,12 +18,27 @@ can say which key was used without printing the secret:
 
     [keys.jan]
     token = "kp_…"
-    actor = "human:jan"       # no write/read at all = unconfined, as today
+    actor = "human:jan"
+    write = ["*"]             # every board — the one way to be unconfined, and it is typed out
 
-`write`/`read` map straight onto `BoardScopeBackend`: BOTH ABSENT means unconfined, and
-either one present means confined — so `read = [...]` with no `write` is a read-only key,
-and `write = []` is a key that can write nothing. Absent-means-unconfined is the one place
-this module fails open, and it does so only when the operator wrote no scope at all.
+TWO RULES, and they are the whole policy:
+
+1. **Auth on means the key is required.** There are NO exempt paths — not the board page,
+   not the icons, not `/api/docs`. An exemption list is a second, quieter policy that has to
+   be kept in step with the first, and its failure mode is a route reachable without a key
+   while the server reports "auth enabled".
+
+2. **No permission granted means access denied.** A key with no `write`/`read` reaches NO
+   board — not every board. The unconfined case exists (`write = ["*"]`) but has to be
+   written down. This is the same default-deny `ActorPolicyBackend` and `BoardScopeBackend`
+   already use, and the reason is the same: the cost of being wrong is not symmetric. A key
+   that is too narrow produces an immediate, named refusal; a key that is silently too wide
+   produces nothing at all until it matters.
+
+`write`/`read` map onto `BoardScopeBackend` — `read` with no `write` is a read-only key, and
+a board you may write is always a board you may read. "Read every board, write some" is not
+expressible in that layer, so a `read = ["*"]` with a narrower `write` is refused at load
+rather than quietly granted as something else.
 
 WHAT THIS BUYS, AND WHAT IT DOES NOT. Every process on this box runs as uid `jan`, so a
 keyfile readable by `jan` does not stop a determined local process — it can read the file
@@ -47,6 +62,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 from kanban_pro.core import is_anonymous
 from kanban_pro.ports import Unauthorized
@@ -62,6 +78,14 @@ COOKIE_NAME = "kanban_pro_key"
 #: Tokens are compared, never parsed — the prefix is only so one is recognisable in a config
 #: file or a shell history as a kanban-pro key rather than someone else's secret.
 TOKEN_PREFIX = "kp_"
+
+#: `write = ["*"]` — the ONLY way to be unconfined, and it must be typed out. Absent scope
+#: means NO boards, never all of them.
+ALL_BOARDS = "*"
+
+#: A browser navigation cannot send an Authorization header, so a key may also arrive as
+#: `?key=…` once; the page then parks it in a cookie and redirects to drop it from the URL.
+QUERY_PARAM = "key"
 
 #: Short enough to be a typo, not a credential. Refused at load so it cannot be found out
 #: later, by which time the key is already in three config files.
@@ -81,10 +105,18 @@ class Principal:
     @property
     def scope_summary(self) -> str:
         if self.write_boards is None:
-            return "all boards"
+            return "every board"
+        if not (self.write_boards or self.read_boards):
+            # Worth its own wording: this key authenticates and reaches nothing, which is
+            # almost always a keyfile someone has not finished writing.
+            return "NO boards (grants nothing)"
         rw = ",".join(sorted(self.write_boards)) or "-"
         ro = ",".join(sorted(self.read_boards or ())) or "-"
         return f"rw={rw} ro={ro}"
+
+    @property
+    def grants_nothing(self) -> bool:
+        return self.write_boards is not None and not (self.write_boards or self.read_boards)
 
 
 class KeyRingError(ValueError):
@@ -152,6 +184,19 @@ class KeyRing:
                     f"token — one of them would silently write as the other"
                 )
             by_token[token] = principal
+        # Deny-all is the CORRECT reading of a key with no scope, and it is almost never what
+        # the operator meant. Warned, not refused: the rule is "no permission = no access", so
+        # the server must still start and still deny — it just says which key will be useless.
+        for principal in by_token.values():
+            if principal.grants_nothing:
+                logger.warning(
+                    "key %r grants no board — it will authenticate and be refused everything. "
+                    'Add `write = ["<board>"]` (or `["%s"]` for all boards) to [keys.%s] in %s.',
+                    principal.label,
+                    ALL_BOARDS,
+                    principal.label,
+                    path,
+                )
         return cls(by_token)
 
     @classmethod
@@ -190,18 +235,29 @@ def _parse_entry(label: str, entry: Any, path: Path) -> tuple[Principal, str]:
             )
     unknown = set(entry) - {"token", "actor", "write", "read"}
     if unknown:
-        # Silently ignoring `writes = [...]` would hand out an unconfined key that looks
-        # confined in the file — the failure mode this whole module exists to prevent.
+        # Silently ignoring `writes = [...]` would leave a key with the scope the operator
+        # THINKS they wrote nowhere in effect — the failure this module exists to prevent.
         raise KeyRingError(
             f"keyfile {path}: [keys.{label}] has unknown field(s) {sorted(unknown)}; "
             f"known: token, actor, write, read"
         )
-    if write is None and read is None:
-        return Principal(label, actor), token
-    return (
-        Principal(label, actor, frozenset(write or ()), frozenset(read or ())),
-        token,
-    )
+
+    write, read = list(write or ()), list(read or ())
+    if ALL_BOARDS in read and ALL_BOARDS not in write:
+        # Expressible in a keyfile, not expressible in the scope layer (a board you may write
+        # is a board you may read, and the readable set is derived from the writable one). Say
+        # so instead of quietly granting something narrower than what was written.
+        raise KeyRingError(
+            f'keyfile {path}: [keys.{label}] has `read = ["{ALL_BOARDS}"]` with a narrower '
+            f'`write`. "read every board, write some" is not supported — either list the '
+            f'boards to read, or use `write = ["{ALL_BOARDS}"]` for an unconfined key.'
+        )
+    if ALL_BOARDS in write:
+        # The ONLY way to be unconfined, and it has to be typed out. See the module docstring.
+        return Principal(label, actor, None, None), token
+    # No boards named = no boards reachable. NOT "every board": a key whose scope the operator
+    # forgot, mistyped, or has not written yet must reach nothing at all.
+    return Principal(label, actor, frozenset(write), frozenset(read)), token
 
 
 def _is_str_list(value: Any) -> bool:
@@ -229,10 +285,19 @@ def issue_key(
     that edits it would need to be trusted with the ones already in it.
     """
     token = TOKEN_PREFIX + secrets.token_urlsafe(32)
-    lines = [f"[keys.{label}]", f'token = "{token}"', f'actor = "{actor}"']
-    if write is not None or read is not None:
-        lines.append("write = [" + ", ".join(f'"{b}"' for b in sorted(write or ())) + "]")
-        lines.append("read = [" + ", ".join(f'"{b}"' for b in sorted(read or ())) + "]")
+    # Always emits a scope. A stanza with none would authenticate and reach no board, and the
+    # operator would read the silence as "the key is broken" rather than "I granted nothing".
+    boards = sorted(write or ()) or [ALL_BOARDS]
+    lines = [
+        f"[keys.{label}]",
+        f'token = "{token}"',
+        f'actor = "{actor}"',
+        "write = [" + ", ".join(f'"{b}"' for b in boards) + "]",
+    ]
+    if read:
+        lines.append("read = [" + ", ".join(f'"{b}"' for b in sorted(read)) + "]")
+    if boards == [ALL_BOARDS]:
+        lines.append(f"# `{ALL_BOARDS}` = every board. Name boards instead to confine this key.")
     return "\n".join(lines)
 
 
@@ -255,8 +320,17 @@ def reset_principal(token: Any) -> None:
     _CURRENT.reset(token)
 
 
-def bearer_token(headers: Iterable[tuple[bytes, bytes]], cookies: str | None = None) -> str | None:
-    """Pull a key out of an ASGI header list: `Authorization: Bearer …`, else the cookie."""
+def bearer_token(
+    headers: Iterable[tuple[bytes, bytes]],
+    cookies: str | None = None,
+    query: str | None = None,
+) -> str | None:
+    """The key this request carries, in the order a caller is expected to send it.
+
+    Header first (every programmatic client), then the cookie the browser already holds, then
+    `?key=` — which exists only because a page NAVIGATION cannot set a header, and is meant to
+    be used once before the cookie takes over.
+    """
     for header, raw in headers:
         if header.lower() == b"authorization":
             scheme, _, token = raw.decode("latin-1").partition(" ")
@@ -266,6 +340,10 @@ def bearer_token(headers: Iterable[tuple[bytes, bytes]], cookies: str | None = N
         name, _, value = part.strip().partition("=")
         if name == COOKIE_NAME and value:
             return value
+    for part in (query or "").split("&"):
+        name, _, value = part.partition("=")
+        if name == QUERY_PARAM and value:
+            return unquote(value)
     return None
 
 
@@ -279,33 +357,28 @@ class PrincipalMiddleware:
     app is awaited in this same task, where the contextvar simply holds.
     """
 
-    def __init__(
-        self,
-        app: Any,
-        keyring: KeyRing,
-        exempt_exact: Iterable[str] = (),
-        exempt_prefix: Iterable[str] = (),
-    ) -> None:
+    def __init__(self, app: Any, keyring: KeyRing) -> None:
         self.app = app
         self._keys = keyring
-        # Exact and prefix are SEPARATE lists rather than one clever rule. Under any
-        # "treat a trailing slash as a prefix" scheme, exempting `/` — which the UI needs,
-        # so the page can load and collect its key — exempts the entire server.
-        self._exact = frozenset(exempt_exact)
-        self._prefix = tuple(p for p in exempt_prefix if p not in ("", "/"))
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
-        path = scope.get("path", "")
-        if scope["type"] != "http" or path in self._exact or path.startswith(self._prefix):
+        # NO EXEMPT PATHS. Not the board page, not the icons, not /api/docs. An exemption list
+        # is a second, quieter policy that has to stay in step with the first, and the failure
+        # is that a route is reachable without a key while the server reports "auth enabled".
+        # The page itself is no exception: it fetches everything it shows, so serving it
+        # unauthenticated bought a blank board and one more thing to keep right.
+        if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        path = scope.get("path", "")
 
         headers = scope.get("headers") or []
         cookies = next(
             (v.decode("latin-1") for k, v in headers if k.lower() == b"cookie"),
             None,
         )
-        token = bearer_token(headers, cookies)
+        query = (scope.get("query_string") or b"").decode("latin-1")
+        token = bearer_token(headers, cookies, query)
         principal = self._keys.resolve(token)
         if principal is None:
             logger.warning("refused %s %s: %s", scope.get("method"), path, _why(token))
@@ -320,7 +393,13 @@ class PrincipalMiddleware:
 
 
 def _why(token: str | None) -> str:
-    return "no API key (Authorization: Bearer …)" if not token else "unknown API key"
+    """Why this request was refused — enough for a caller to fix it without reading the docs."""
+    if not token:
+        return (
+            "no API key: send `Authorization: Bearer <key>`, or open the board once as "
+            "`/?key=<key>` and the page will keep it in a cookie"
+        )
+    return "unknown API key"
 
 
 async def _send_401(send: Any, detail: str) -> None:
@@ -342,12 +421,14 @@ async def _send_401(send: Any, detail: str) -> None:
 
 
 __all__ = [
+    "ALL_BOARDS",
     "COOKIE_NAME",
     "KEYS_ENV",
     "KeyRing",
     "KeyRingError",
     "Principal",
     "PrincipalMiddleware",
+    "QUERY_PARAM",
     "current_principal",
     "default_keys_path",
     "issue_key",

@@ -241,10 +241,18 @@ class BoardScopeBackend:
         else:
             visible = sorted(self._read or ())
             detail = f"this connection can see {visible} and that call reaches {reached}"
+        empty = (
+            ""
+            if (self._read or self._write)
+            else (
+                " This connection was granted NO board at all, which usually means its API key "
+                "has no `write`/`read` — an unwritten scope grants nothing, never everything."
+            )
+        )
         raise ScopeViolation(
-            f"refusing {name!r}: {detail}. The scope is bound host-side on this server "
-            f"(--board / --board-ro), so it is not something this connection can widen — "
-            f"ask the operator."
+            f"refusing {name!r}: {detail}.{empty} The scope is bound host-side — by this "
+            f"connection's API key, or by the server's --board / --board-ro — so it is not "
+            f"something this connection can widen. Ask the operator."
         )
 
     async def _scoped_work(self, attr: Any, *args: Any, **kwargs: Any) -> Any:
