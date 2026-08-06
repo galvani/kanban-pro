@@ -11,6 +11,6 @@ adapter. See SPEC.md for the authoritative design.
 #: for one specific reason: a server serves the board with the classes it imported at
 #: STARTUP, so an edited file and a running process routinely disagree. A version nobody can
 #: read from the outside makes that indistinguishable from a bug in the code you are reading.
-__version__ = "0.1.0"
+__version__ = "0.11.1"
 
 __all__ = ["__version__"]

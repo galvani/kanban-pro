@@ -8,20 +8,38 @@ uses [Semantic Versioning](https://semver.org/). Until 1.0.0 the canonical model
 tool surface, and the `ext` conventions may change without a major bump — pin a commit if
 you need stability.
 
+> **The releases below 0.12.1 were reconstructed** from JOURNAL.md and the git history on
+> 2026-08-06. The project shipped continuously from 2026-07-03 without ever tagging, so the
+> dates are real and the boundaries are a reading of where one body of work ended and the
+> next began — not a record of seventeen separate publish events.
+
 ## [Unreleased]
 
 Nothing yet.
 
-## [0.1.0] - 2026-08-06
+## [0.11.1] - 2026-08-06
 
-The first tagged release. Everything here had landed on `main` untagged against a package
-that permanently reported `0.0.1`; this is where that stops. The version is now single-sourced
-and every long-lived surface reports it — `--version`, `GET /api/meta`, `kanban://capabilities` —
-because a server runs the classes it imported at startup, so "which build am I talking to" has
-to be answerable without reading the source tree.
+### Fixed
+
+- **The documented install path was broken by MCP SDK 2.0.** `mcp` was required as
+  `>=1.28.1` with no upper bound. SDK v2 (2026-07-28) rebuilt the protocol layer and removed
+  `mcp.server.fastmcp` — the import this server is built on — so `uvx --from git+…`, which
+  resolves from package metadata and never sees `uv.lock`, installed 2.x and died with
+  `ModuleNotFoundError: No module named 'mcp.server.fastmcp'`. Now pinned `>=1.28.1,<2`.
+
+## [0.11.0] - 2026-08-06
+
+Authentication and per-board access control: one server can serve every agent, and neither identity nor scope is anything a client declares about itself.
 
 ### Added
 
+- **`finish_card` — end a turn in one call, or not at all.** A worker ending its turn made
+  eight-plus independent, non-atomic writes (a `record_work_report` per section, a
+  `record_check_result` per check, `update_card`, `move_card`, `release_claim`), and any
+  subset could land. A partial handoff was a legal board state, and one card burned five
+  dispatches on it: every section written, attention cleared, and the assignee never changed,
+  so the next dispatch re-ran the same role. `finish_card` takes the whole ending — report,
+  check results, assignee, lane, claim — and applies it as one operation.
 - **`list_work(…, board_id=…)` — narrow the queue to one board.** The queue is *actor*-scoped,
   so without this it spans every board in the store and the other boards' cards look exactly
   like yours — a poller driving one board cannot tell the difference. An unknown `board_id` is
@@ -61,6 +79,127 @@ to be answerable without reading the source tree.
   `list_boards`, `list_work` and the change feed are filtered — and a call that cannot be resolved
   to a board is refused rather than passed through. Omit both flags and the connection is
   unconfined, as before.
+
+### Changed
+
+- **mypy strict passes.** The interfaces annotated their backend as the PORT
+  (`ports.KanbanBackend`), but no interface talks to an adapter — they talk to the assembled
+  core stack, so every legitimate `transitions` / `force=` / `idempotency_key=` call was a
+  type error. New `core.CoreBackend` names that surface: the port widened by what the stack
+  guarantees. Widening the port itself would have been wrong — a Jira adapter has no business
+  implementing claims or dedupe.
+
+## [0.10.0] - 2026-08-05
+
+### Changed
+
+- **A `blocked` check must name the command that was blocked.** `blocked` is the most
+  expensive status on the board — the only one that ends the pipeline and spends a person —
+  and it was doing the work of "I didn't try": a card recorded two checks blocked with
+  *"No docker compose stack running"* while its transcript contained no matching command, and
+  the stack was down exactly as the card already said. Every prompt in the harness forbade
+  this in capitals; a rule an agent can talk itself out of is deterred only after the fact.
+  So it moved into the write path — `record_check_result` and `finish_card` share a validator
+  that refuses a `blocked` result whose evidence has no line beginning `$ `. `skipped` and
+  `failed` are untouched: one is an admission, the other a red result, and neither claims an
+  attempt nobody made.
+- **The card panel is one reading column.** It had grown three nested column systems, and on
+  a real blocked card the head took 400 of the panel's 1128px before any content. Spec gets
+  its own tab, Discussion splits into Comments and Activity, and everything reference-shaped
+  lives in one rail that belongs to the report tab. Move-to becomes the card's lane flow:
+  the path so far from the change-log, what the server will accept from *this* lane, and
+  refused lanes behind a deliberate select because forcing is stamped `forced: true` forever.
+- **The activity list groups by lease and stops rendering storage echoes.** A work-report
+  section lives in the card's `ext` and a check result in its `checks`, so every such write
+  logged a second `card.updated` row milliseconds later — on real cards, 50 events were 29
+  and 200 were 131. Those twins are dropped when a real write by the same actor sits within
+  3s of them; what survives says `bookkeeping` and names the `ext` sub-keys it touched.
+
+### Fixed
+
+- You can type a paragraph into an answer box. The field lost focus every couple of seconds
+  and took the draft with it — the panel re-renders on every change-feed event and rebuilt its
+  sections with `innerHTML`, so an agent working the card wiped the box under you.
+
+## [0.9.0] - 2026-07-22
+
+### Added
+
+- **A card can say "watch me" — `ext.context_watch`.** The board becomes the registry a
+  context-watcher reads, instead of a list kept somewhere else. Off is the *absence* of the
+  flag rather than a stored `false`, so a card nobody has touched and a card explicitly
+  switched off read identically and the consumer needs one rule.
+- **The card's own text is editable.** The panel could act on everything *around* a card —
+  move, comment, answer, clear attention — but the two fields that say what the card IS were
+  read-only, so fixing a title or a spec meant leaving for the MCP. Title and description are
+  now edited in place, and the panel is two columns: what the card says, and what it is.
+
+### Changed
+
+- **A worker log is tagged by voice.** The parser knew only the older `[called ` / `Tool
+  result` markers, so every line of the dispatcher's current format fell through to a plain
+  line — the agent's reasoning rendered exactly like the tool chatter around it, and the whole
+  log read as one grey wall. On a live 189-line log that is now 86 `assistant`, 54 `tool_use`
+  and 58 machinery lines.
+
+## [0.8.0] - 2026-07-18
+
+The audit release. A guard that lives in one consumer is not a guard.
+
+### Changed
+
+- **Docs now call the engine a state machine, and name the identifiers it will use.** The
+  concept a board enforces is a **state machine** (states + declared transitions) — the docs
+  say so throughout, instead of calling it a "flow". **No API changed**: `set_flow`,
+  `list_flows`, `clear_flow`, `board.flow`, `ext["kanban_pro.flow"]` and
+  `flows-default.yaml` all still ship under exactly those names, and every tool reference
+  and skill file still names what works today. A planned migration to `transitions`-based
+  identifiers (`replace_transitions`, `clear_transitions`, `list_board_transitions`) is
+  documented in [SPEC.md § Terminology](SPEC.md#terminology) — **not implemented, and it
+  will land as a hard cut with no deprecation aliases**, because two names for one
+  operation is worse than one loose name when your callers are agents.
+
+
+- **The write guards moved below every interface.** `docs/audit-2026-07-18.md` reviewed what
+  this project claims to be; all 167 tests passed while every finding in it was true, because
+  a suite asserts the paths someone thought of. The load-bearing one: a guard living in one
+  consumer is not a guard — the checks and work-report write guards sat where a second
+  interface could walk around them, and one did.
+- **`/rpc` is the service surface, and the only write path.** One endpoint, one method name,
+  one round trip, with the allowlist derived from the MCP tool registry rather than
+  hand-written — so a name that was never registered as a tool is not callable, and the list
+  cannot drift from the real surface. The surface is the SERVICE, not the port: `declare_checks`
+  is get→mutate→save, and exposed as port primitives it would be two round trips with a
+  read-modify-write race spanning the network.
+
+## [0.7.1] - 2026-07-18
+
+### Changed
+
+- **One status vocabulary, one pill, everywhere.** The same word rendered as a flat grey chip
+  in one section and a coloured leading pill in another, so `complete` and `blocked` looked
+  identical within a section and nothing alike between them.
+- **Every work-report item is stamped, and the stamp survives age.** Findings, plan, checks,
+  needs, questions and the analysis log carry when they were written and by whom — read from
+  the change-log, never from an `at` field an agent writes about itself. The report is current
+  truth; the change-log is the audit trail, and a self-reported timestamp would put an agent's
+  unverifiable claim about its own history into the layer that exists not to have any.
+- **Liveness is a property of each session, not of the claim.** A card can have several
+  sessions at once — the worker, plus the engineer called in on an attention flag — and the
+  picker could only say "live" about the worker. `GET /api/cards/{id}/sessions` reports each
+  one with its own liveness, from the log's mtime.
+
+### Fixed
+
+- The rotating agent verb no longer shoves the dialog header around; the slot is sized by the
+  role's longest phrase rather than by whichever word is showing.
+
+## [0.7.0] - 2026-07-14
+
+Checks: a card's verification contract, and the only card state that gates the flow.
+
+### Added
+
 - **Checks — a card's verification contract, and the only card state that gates the flow.**
   `Card.checks[]` + three tools: `declare_checks` (what must be proven — the spec's job),
   `record_check_result(card_id, key, status, evidence)` (what happened — the worker's job), and
@@ -100,6 +239,24 @@ to be answerable without reading the source tree.
   checks declared and no gate configured, nothing changes for any board.
 
 
+- **`kanban-pro-mcp --install-skills [DIR]`** — copy the example agent skills
+  (`kanban-orchestrator`, `kanban-worker`, `kanban-pro-work-reporting`) into a skills dir
+  (default `~/.claude/skills`); never overwrites an existing one. Surfaced by
+  `--print-config claude`.
+
+### Changed
+
+- **A Checklist gates nothing, and is no longer described as a "definition of done."** That
+  wording invited the reading that ticking the boxes meant the card was verified. `done` on a
+  checklist item is a note the ticker wrote about itself; verification that blocks a card is a
+  **Check** (above), which may reference a checklist item via `checklist_item_id`.
+- **The work report's `checks` section is narrative only** and no gate reads it. It predates
+  `Card.checks[]` and still works, so existing writers don't break.
+
+## [0.6.0] - 2026-07-13
+
+### Added
+
 - **Card ids are a board setting — `board.id_scheme`.** A 32-hex uuid is more id than a
   card needs, so a board now says what its cards are called: `short[:N]` (`k7f3q9xw`),
   `prefix:KAN[:N]` (`KAN-k7f3q9`), or `seq:KAN` (`KAN-1`, `KAN-2`, …); unset stays uuid.
@@ -112,16 +269,96 @@ to be answerable without reading the source tree.
   they survive restarts and skip numbers already taken; `hermes` mints ids its own way and
   ignores the scheme.
 
-- **`kanban-pro-mcp --install-skills [DIR]`** — copy the example agent skills
-  (`kanban-orchestrator`, `kanban-worker`, `kanban-pro-work-reporting`) into a skills dir
-  (default `~/.claude/skills`); never overwrites an existing one. Surfaced by
-  `--print-config claude`.
-- **MCP server** over stdio — 41 tools and 9 `kanban://` resources. No daemon, no port;
-  your harness spawns it. `--print-config claude|codex|opencode|hermes` prints the
-  registration snippet.
+### Changed
+
+- **Card ids are minted by the store, not by the caller.** `Card.id` now defaults to `""`
+  — "mint me one" — and `create_card` fills it in the shape the card's board asks for.
+  Pinning an id still works (migration preserves the source's ids); the MCP/HTTP surface is
+  unchanged, since `id` was already optional there.
+- **`create_card` refuses an id that already exists** (`Conflict`) instead of silently
+  overwriting that card — the guard that makes short random ids safe. Re-importing over
+  existing cards is now explicit: `create_card(card, overwrite=True)`, which is what
+  `kanban-pro-migrate` uses to stay a re-runnable upsert.
+
+## [0.5.0] - 2026-07-10
+
+### Changed
+
+- **Workflow is now board data, not a config file.** Transition rules moved out of
+  `flows-<profile>.yaml` (retired, along with `$KANBAN_PRO_FLOWS`) and onto the board as
+  `board.flow` — allowed moves keyed by **column id**, administered over MCP. New tools:
+  `set_flow`, `set_transitions`, `clear_flow`, and `init_board` (onboard a new board from a
+  preset: `blank` / `simple-kanban` / `docs` / `agent-lifecycle`). `list_flows` now reports
+  each board's flow instead of YAML schemes. Because edges reference the board's own
+  columns, a flow can't dangle: `set_flow` refuses unknown column ids and `delete_column`
+  cascades to strip edges. A per-card inline flow (`ext["kanban_pro.flow"]`) and the
+  `"free-roam"` per-card escape are unchanged. `WORKFLOW` is now reported `polyfilled`
+  wherever the backend doesn't own its own workflow.
+
+## [0.4.0] - 2026-07-10
+
+First public release.
+
+### Added
+
 - **Orientation instructions** in the MCP `initialize` result, so a connecting agent
   learns the board's rules (claim before touching, archive-first deletes, audited
   `force`) before its first call rather than after its first rejected one.
+- `docs/configuration.md`, `llms.txt`, `CONTRIBUTING.md`.
+
+### Fixed
+
+- The web board no longer freezes on writes from another process. A closed `EventSource`
+  (server restart, laptop sleep, dropped connection) was never replaced; the stream now
+  reconnects with backoff, refreshes on regaining focus or connectivity, and the server
+  emits an idle heartbeat so a dead connection surfaces instead of hanging silent.
+
+### Security
+
+- Licensed **AGPL-3.0-only** as of 2026-07-10 (previously unlicensed, i.e. all rights
+  reserved). If you distribute a modified version, or run one as a service others can
+  reach, you must publish your source.
+
+## [0.3.0] - 2026-07-09
+
+### Added
+
+- **Structured work reports** — `record_work_report` upserts sections (`about`, `plan`,
+  `findings`, `needs`, `analysis_log`, `checks`, `verdict`, `handoff`, `questions`) by
+  item id, emitting a `work_report.updated` event. `answer_work_report_question` resolves
+  a question and mirrors the answer as a comment. This is the handoff contract between
+  one agent and the next.
+
+## [0.2.1] - 2026-07-06
+
+### Fixed
+
+- The `done` lane sorts by recency rather than creation order.
+
+## [0.2.0] - 2026-07-06
+
+### Added
+
+- **`wait_changes(since)` — long-poll the change feed.** Returns as soon as events exist after
+  the cursor (instantly for writes through this server), or empty after a timeout. Push
+  semantics without a polling loop; `since=-1` probes the current cursor without replaying.
+- **Rich card detail** in the UI and over HTTP: the activity timeline, relations, the legal
+  moves for the board you are looking at, the attention flag, and a link to the worker's log.
+  Card tiles carry the attention flag, priority, id scheme and age.
+
+### Fixed
+
+- `move_card` validates that the destination column belongs to the destination board.
+
+## [0.1.0] - 2026-07-05
+
+The first working system, end to end.
+
+### Added
+
+- **MCP server** over stdio — 41 tools and 9 `kanban://` resources. No daemon, no port;
+  your harness spawns it. `--print-config claude|codex|opencode|hermes` prints the
+  registration snippet.
 - **Native SQLite store** as the default backend, plus a `memory` profile (ephemeral) and
   a `hermes` adapter. All three pass one shared contract suite.
 - **Actor identity** — `--actor agent:claude-code` / `human:jan`, stamped on every write.
@@ -136,11 +373,6 @@ to be answerable without reading the source tree.
   `ext["kanban_pro.scheme"]`, one-off inline flows via `ext["kanban_pro.flow"]`, a
   built-in `free-roam`, and a `force=true` override that stamps `forced: true` on the
   event. No `flows.yaml` → the whole board is free-roam.
-- **Structured work reports** — `record_work_report` upserts sections (`about`, `plan`,
-  `findings`, `needs`, `analysis_log`, `checks`, `verdict`, `handoff`, `questions`) by
-  item id, emitting a `work_report.updated` event. `answer_work_report_question` resolves
-  a question and mirrors the answer as a comment. This is the handoff contract between
-  one agent and the next.
 - **Attention flag** — `raise_attention(card_id, reason, for_actor)` routes a decision to
   any actor, `agent:architect` as readily as `human:jan`, through the change-feed.
   `clear_attention` retires it.
@@ -154,70 +386,37 @@ to be answerable without reading the source tree.
   session log, and card retry.
 - **Migration tool** (`kanban-pro-migrate`) — copies any profile into any other;
   idempotent, dry-run first, provenance-stamped. Has moved a real 172-card board.
-- `docs/configuration.md`, `llms.txt`, `CONTRIBUTING.md`.
 
 ### Changed
 
-- **Docs now call the engine a state machine, and name the identifiers it will use.** The
-  concept a board enforces is a **state machine** (states + declared transitions) — the docs
-  say so throughout, instead of calling it a "flow". **No API changed**: `set_flow`,
-  `list_flows`, `clear_flow`, `board.flow`, `ext["kanban_pro.flow"]` and
-  `flows-default.yaml` all still ship under exactly those names, and every tool reference
-  and skill file still names what works today. A planned migration to `transitions`-based
-  identifiers (`replace_transitions`, `clear_transitions`, `list_board_transitions`) is
-  documented in [SPEC.md § Terminology](SPEC.md#terminology) — **not implemented, and it
-  will land as a hard cut with no deprecation aliases**, because two names for one
-  operation is worse than one loose name when your callers are agents.
-
-
-- **A Checklist gates nothing, and is no longer described as a "definition of done."** That
-  wording invited the reading that ticking the boxes meant the card was verified. `done` on a
-  checklist item is a note the ticker wrote about itself; verification that blocks a card is a
-  **Check** (above), which may reference a checklist item via `checklist_item_id`.
-- **The work report's `checks` section is narrative only** and no gate reads it. It predates
-  `Card.checks[]` and still works, so existing writers don't break.
 - **`apply_patch` no longer round-trips values through `model_dump()`, and deep-copies them.**
   `model_copy(update=…)` re-validates nothing and copies nothing: a dumped model-typed field (the
   new `CardPatch.checks`) landed in the entity as plain **dicts**, and the entity then held a
   **reference** to the caller's list — mutating the patch afterwards silently mutated the stored
   card. Both are fixed for every list/dict field, not just `checks`; scalars are unaffected.
 
-- **Card ids are minted by the store, not by the caller.** `Card.id` now defaults to `""`
-  — "mint me one" — and `create_card` fills it in the shape the card's board asks for.
-  Pinning an id still works (migration preserves the source's ids); the MCP/HTTP surface is
-  unchanged, since `id` was already optional there.
-- **`create_card` refuses an id that already exists** (`Conflict`) instead of silently
-  overwriting that card — the guard that makes short random ids safe. Re-importing over
-  existing cards is now explicit: `create_card(card, overwrite=True)`, which is what
-  `kanban-pro-migrate` uses to stay a re-runnable upsert.
-- **Workflow is now board data, not a config file.** Transition rules moved out of
-  `flows-<profile>.yaml` (retired, along with `$KANBAN_PRO_FLOWS`) and onto the board as
-  `board.flow` — allowed moves keyed by **column id**, administered over MCP. New tools:
-  `set_flow`, `set_transitions`, `clear_flow`, and `init_board` (onboard a new board from a
-  preset: `blank` / `simple-kanban` / `docs` / `agent-lifecycle`). `list_flows` now reports
-  each board's flow instead of YAML schemes. Because edges reference the board's own
-  columns, a flow can't dangle: `set_flow` refuses unknown column ids and `delete_column`
-  cascades to strip edges. A per-card inline flow (`ext["kanban_pro.flow"]`) and the
-  `"free-roam"` per-card escape are unchanged. `WORKFLOW` is now reported `polyfilled`
-  wherever the backend doesn't own its own workflow.
+## [0.0.2] - 2026-07-04
 
-### Fixed
+### Added
 
-- **The documented install path was broken by MCP SDK 2.0.** `mcp` was required as
-  `>=1.28.1` with no upper bound. SDK v2 (2026-07-28) rebuilt the protocol layer and removed
-  `mcp.server.fastmcp` — the import this server is built on — so `uvx --from git+…`, which
-  resolves from package metadata and never sees `uv.lock`, installed 2.x and died with
-  `ModuleNotFoundError: No module named 'mcp.server.fastmcp'`. Now pinned `>=1.28.1,<2`.
+- **The first two adapters behind one port**: an in-memory reference implementation and the
+  native SQLite store that became the default backend.
+- `docs/methods.md` — every canonical operation and how it projects onto MCP.
 
-- The web board no longer freezes on writes from another process. A closed `EventSource`
-  (server restart, laptop sleep, dropped connection) was never replaced; the stream now
-  reconnects with backoff, refreshes on regaining focus or connectivity, and the server
-  emits an idle heartbeat so a dead connection surfaces instead of hanging silent.
-- The `done` lane sorts by recency rather than creation order.
+## [0.0.1] - 2026-07-03
 
-### Known limitations
+### Added
 
-Stated plainly, because the docs used to imply otherwise:
+- **The canonical model and the port.** Pydantic domain models (board, column, card,
+  comment, relation, placement) and the `KanbanBackend` Protocol every adapter implements —
+  the only types that cross the boundary.
+- **The design rulings Q1–Q17**, recorded in SPEC.md rather than discovered later: the
+  augmenting-proxy shape, archive-first deletion, link-only attachments, checklists and
+  subtasks via relations, idempotency, one active profile per run, and the push surface.
+
+## Known limitations
+
+Stated plainly, because the docs used to imply otherwise — this list describes the CURRENT release, not any one below.
 
 - **No CLI.** It's described as a primary interface throughout the design docs; it does
   not exist.
@@ -240,11 +439,20 @@ Stated plainly, because the docs used to imply otherwise:
   kanban-pro's overlay rather than in the backend's own containers.
 - **Idempotency keys are optional**, though SPEC decision 8 specifies them as required.
 
-### Security
-
-- Licensed **AGPL-3.0-only** as of 2026-07-10 (previously unlicensed, i.e. all rights
-  reserved). If you distribute a modified version, or run one as a service others can
-  reach, you must publish your source.
-
-[Unreleased]: https://github.com/galvani/kanban-pro/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/galvani/kanban-pro/releases/tag/v0.1.0
+[Unreleased]: https://github.com/galvani/kanban-pro/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/galvani/kanban-pro/compare/v0.11.0...v0.11.1
+[0.11.0]: https://github.com/galvani/kanban-pro/compare/v0.10.0...v0.11.0
+[0.10.0]: https://github.com/galvani/kanban-pro/compare/v0.9.0...v0.10.0
+[0.9.0]: https://github.com/galvani/kanban-pro/compare/v0.8.0...v0.9.0
+[0.8.0]: https://github.com/galvani/kanban-pro/compare/v0.7.1...v0.8.0
+[0.7.1]: https://github.com/galvani/kanban-pro/compare/v0.7.0...v0.7.1
+[0.7.0]: https://github.com/galvani/kanban-pro/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/galvani/kanban-pro/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/galvani/kanban-pro/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/galvani/kanban-pro/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/galvani/kanban-pro/compare/v0.2.1...v0.3.0
+[0.2.1]: https://github.com/galvani/kanban-pro/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/galvani/kanban-pro/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/galvani/kanban-pro/compare/v0.0.2...v0.1.0
+[0.0.2]: https://github.com/galvani/kanban-pro/compare/v0.0.1...v0.0.2
+[0.0.1]: https://github.com/galvani/kanban-pro/releases/tag/v0.0.1
