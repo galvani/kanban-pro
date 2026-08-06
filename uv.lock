@@ -345,7 +345,6 @@ wheels = [
 
 [[package]]
 name = "kanban-pro"
-version = "0.0.1"
 source = { editable = "." }
 dependencies = [
     { name = "aiosqlite" },

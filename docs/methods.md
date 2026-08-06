@@ -4,7 +4,7 @@ Every operation exists once in `core/` over the `KanbanBackend` port and is proj
 three surfaces (SPEC decision 5 + "Consuming kanban-pro"):
 
 - **MCP tools** (primary) — one tool per operation, schema generated from the domain
-  models. **46 tools + 9 resources today.**
+  models. **47 tools + 9 resources today.**
 - **CLI** (primary) — `kanban-pro <resource> <verb> [flags]`. _(planned — no `cli/` yet)_
 - **HTTP** (secondary) — `kanban_pro/api/` exists but serves the **web UI** (board
   snapshot, SSE, card detail, move/comment/answer/retry), not the full canonical
@@ -113,7 +113,7 @@ Subtasks = child cards via `PARENT`/`CHILD` relations (`SUBTASKS`).
 
 | Operation | Signature | Notes |
 |---|---|---|
-| work queue | `list_work(assignee?, include_unassigned=True)` | default assignee = the connection's actor; workable = backlog/unstarted/started, cards leased to others excluded, own leases marked; **each item carries its legal transitions inline**. Ordered by tier (started → unstarted → backlog), then **`card.priority`** (0–10, higher = more urgent), then board position — priority orders *within* a tier and never across it, so an urgent backlog card is never offered ahead of work already in flight |
+| work queue | `list_work(assignee?, include_unassigned=True, board_id?)` | default assignee = the connection's actor; **without `board_id` the queue is actor-scoped only and spans every board in the store** — name the board if you drive one, since another board's cards are indistinguishable from your own (an unknown `board_id` is `not_found`, never an empty queue); workable = backlog/unstarted/started, cards leased to others excluded, own leases marked; **each item carries its legal transitions inline**. Ordered by tier (started → unstarted → backlog), then **`card.priority`** (0–10, higher = more urgent), then board position — priority orders *within* a tier and never across it, so an urgent backlog card is never offered ahead of work already in flight |
 | claim | `claim_card(card_id, ttl_seconds=3600, owner?)` | atomic CAS lease (competing consumers); expired leases are silently reclaimable; recorded as `card.claimed` |
 | heartbeat | `heartbeat_claim(card_id, ttl_seconds=3600, owner?)` | renew own live lease (not recorded) |
 | release | `release_claim(card_id, owner?)` | idempotent; recorded as `card.released` |
@@ -229,6 +229,45 @@ run every declared check.
 > lied; the report simply had no notion of a check that was *required*, so "I ran something
 > green" was indistinguishable from "I ran the thing you asked for".
 
+### Finishing a turn (core convenience — not port ops)
+
+`finish_card(card_id, outcome, report?, checks?, next_role?, reason?, board_id?, idempotency_key?)`
+
+One call that ends a worker's turn: the work report, the check results, and where the card goes
+next — **validated as a unit, then applied**. Doing it by hand is eight-plus independent writes
+(a `record_work_report` per section, a `record_check_result` per check, `update_card` for the
+assignee, `move_card`, `release_claim`), and any subset of them can land. That is how a card ends
+up assigned to the role that just finished it, or moved with a stale assignee.
+
+**The lane is derived from the outcome, never chosen by the caller:**
+
+| `outcome` | Requires | Lands in | Also |
+|---|---|---|---|
+| `handoff` | `next_role`, and it may **not** be the current assignee | `ready` | assignee ← `next_role` |
+| `done` | every **required** check `passed` | `done` | — |
+| `blocked` | `reason` | `blocked` | blocking `attention.raised` |
+| `question` | `reason` | `blocked` | blocking `attention.raised` |
+
+`report` is the whole report at once — `{"findings": [...], "verdict": {...}}`; list sections take
+a list, singletons take one object. `checks` is `[{key, status, evidence}]`, each against a
+declared key, with the same evidence rules as `record_check_result`. The claim is released on
+success.
+
+**The report contract.** If the card carries `ext.work.report_required` (a list of section names,
+stamped by whoever dispatched the work), a `handoff` or `done` missing any of them is refused.
+When that list includes `checks`, a card with **no** declared checks is refused too — a pass on a
+card nobody specified is, afterwards, indistinguishable from a genuinely verified one.
+
+Emits no new event kind: the constituent writes emit their own (`work_report.updated`,
+`check.resolved`, `card.updated`, `card.moved`, `attention.raised`, `card.released`), so the audit
+trail is unchanged.
+
+**Not a transaction.** The port has no cross-operation transaction, and faking one would mean
+bypassing the write protocols whose per-write events are the point. The guarantee is that *no
+write happens until every precondition passes* — so landing half-applied takes an infrastructure
+failure, not a worker mistake, which is the class this exists to remove. Application order puts
+the expensive knowledge (report, checks) before the cheap routing (assignee, lane).
+
 ### Work reports (core convenience — not port ops)
 
 Current structured card state, held in `ext["work_report"]`. The changelog is the audit
@@ -339,12 +378,13 @@ outside the core — never a silent read behind a badge.
 
 ## Board `ext` conventions
 
-Two board-level policies live in `board.ext` (set at `init_board`, changed with
+Three board-level policies live in `board.ext` (set at `init_board`, changed with
 `update_board(ext=…)`) — see [configuration.md §3](configuration.md#3-board-settings-boardext):
 
 | Key | Values | Meaning |
 |---|---|---|
 | `anonymous_writes` | `"refuse"` (default) / `"allow"` | may a connection with no actor write to this board? `refuse` → every write from an unidentified connection is a `conflict`; reads always work |
+| `kanban_pro.outcome_lanes` | `{outcome: column_name}` (default none) | overrides where `finish_card` sends each outcome, for a board whose lanes are not named `ready`/`done`/`blocked`. Unlisted outcomes keep the default |
 | `auto_clear_attention_columns` | `[column_id, …]` (default none) | the resting lanes: arriving there clears the card's attention flag. A `block` flag cannot be raised on a card already resting in one (it would be stranded). Never list a lane where cards WAIT on a human (e.g. `scheduled`) — the move would wipe the flag asking for the decision |
 
 **The resting lanes are NOT `category: done`, and the two must not be merged.** They answer
@@ -396,14 +436,14 @@ everything at connect time — no per-backend code.
 
 ### Tools (one per operation)
 
-Snake-case names matching the operations above — **46 tools**, the live surface:
+Snake-case names matching the operations above — **47 tools**, the live surface:
 
 ```
 list_boards, get_board, create_board, update_board, delete_board,
 list_columns, create_column, update_column, delete_column,
 list_cards, get_card, create_card, update_card,
 declare_checks, record_check_result, retract_check,
-record_work_report, answer_work_report_question,
+record_work_report, answer_work_report_question, finish_card,
 move_card, list_transitions, list_flows,
 set_flow, set_transitions, clear_flow, init_board, set_check_gate,
 add_placement, copy_card, remove_placement, archive_card, unarchive_card, delete_card,

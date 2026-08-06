@@ -28,7 +28,17 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 from kanban_pro.domain import CardPatch
-from kanban_pro.ports import Conflict
+from kanban_pro.ports import Conflict, refuse_malformed_ext
+
+#: Re-exported so `core` has ONE import site for "what may be written to a card". The predicate
+#: itself lives in `ports` because ADAPTERS need it too, and an adapter importing `core` would
+#: invert the layering (adapters sit below core, and native.py imports only domain + ports).
+__all__ = [
+    "WORK_REPORT_EXT_KEY",
+    "internal_write",
+    "refuse_malformed_ext",
+    "refuse_protected_fields",
+]
 
 #: ext key the work report lives under. Duplicated from core.work_report to keep this module a
 #: leaf — work_report imports the guard, so the guard cannot import work_report.

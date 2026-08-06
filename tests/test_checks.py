@@ -111,7 +111,9 @@ async def _only_passed(status: str) -> None:
     be, _ = _stack()
     card = await declare_checks(be, (await _seed(be)).id, [SPEC[1]])
 
-    card = await record_check_result(be, card.id, "browser-verify", status, "no dev server")
+    card = await record_check_result(
+        be, card.id, "browser-verify", status, "$ npm run dev\nECONNREFUSED 127.0.0.1:3000"
+    )
     assert [c.key for c in blocking_checks(card)] == ["browser-verify"]
     assert not proven(card)
 
@@ -131,6 +133,47 @@ async def _evidence_required() -> None:
         await record_check_result(be, card.id, "static", "pending", "x")
 
     assert not proven(await be.get_card(card.id))
+
+
+def test_blocked_without_an_attempt_is_refused() -> None:
+    """LETU-332: "No docker compose stack running" is the world's state, not an attempt.
+
+    That evidence stopped a build card and paged a human while the builder's transcript held no
+    docker command at all. `blocked` is the one status that ends the pipeline, so it is the one
+    that has to name what was tried.
+    """
+    asyncio.run(_attempt_required())
+
+
+async def _attempt_required() -> None:
+    be, _ = _stack()
+    card = await declare_checks(be, (await _seed(be)).id, [SPEC[1]])
+
+    with pytest.raises(Conflict, match="ATTEMPT"):
+        await record_check_result(
+            be, card.id, "browser-verify", "blocked", "No docker compose stack running"
+        )
+    # a command with nothing after the prompt is not one either
+    with pytest.raises(Conflict, match="ATTEMPT"):
+        await record_check_result(be, card.id, "browser-verify", "blocked", "$ \nnot running")
+
+    assert (await be.get_card(card.id)).checks[0].status is CheckStatus.PENDING
+
+    # the honest form: what was run, and what came back. Indented and mid-evidence still counts.
+    card = await record_check_result(
+        be,
+        card.id,
+        "browser-verify",
+        "blocked",
+        "the stack never came up:\n"
+        "    $ docker compose up -d\n"
+        "    Cannot connect to the Docker daemon at unix:///var/run/docker.sock",
+    )
+    assert card.checks[0].status is CheckStatus.BLOCKED
+
+    # only `blocked` carries this burden — `skipped` is an admission, `failed` a red result
+    card = await record_check_result(be, card.id, "browser-verify", "skipped", "out of scope")
+    assert card.checks[0].status is CheckStatus.SKIPPED
 
 
 def test_redeclaring_the_contract_does_not_reset_recorded_results() -> None:
@@ -245,7 +288,9 @@ async def _gate_refuses() -> None:
 
     # a worker that runs the cheap check and blocks on the real one still cannot ship
     await record_check_result(be, card.id, "static", "passed", "exit 0")
-    await record_check_result(be, card.id, "browser-verify", "blocked", "no dev server")
+    await record_check_result(
+        be, card.id, "browser-verify", "blocked", "$ npm run dev\nECONNREFUSED 127.0.0.1:3000"
+    )
     with pytest.raises(Conflict, match="browser-verify=blocked"):
         await be.move_card(card.id, board.id, "b:done", 0)
 

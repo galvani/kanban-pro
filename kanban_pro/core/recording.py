@@ -27,7 +27,14 @@ from kanban_pro.domain import (
     Placement,
     Relation,
 )
-from kanban_pro.ports import Capability, Conflict, Fulfilment, KanbanBackend, NotSupported
+from kanban_pro.ports import (
+    Capability,
+    Conflict,
+    Fulfilment,
+    KanbanBackend,
+    NotFound,
+    NotSupported,
+)
 
 from .augment import AugmentingBackend
 from .augment import fulfilments as _fulfilments
@@ -236,16 +243,33 @@ class RecordingBackend:
         return wanted in assignees or bare in assignees
 
     async def list_work(
-        self, assignee: str | None = None, include_unassigned: bool = True
+        self,
+        assignee: str | None = None,
+        include_unassigned: bool = True,
+        board_id: str | None = None,
     ) -> WorkQueue:
         """The agent's queue: workable cards for `assignee` (default: this actor),
-        each annotated with its legal transitions — one call, whole plan."""
+        each annotated with its legal transitions — one call, whole plan.
+
+        `board_id` narrows it to ONE board. Without it the queue is actor-scoped and
+        actor-scoped only: it spans every board in the store, which is rarely what a poller
+        driving a single board means — it just cannot tell, because the extra cards look like
+        ordinary work. A caller that owns one board should name it.
+        """
         if not isinstance(self._inner, AugmentingBackend):
             raise NotSupported("work queue needs the augmenting layer")
         wanted = assignee or self.actor
         live_claims = await self.claims.live()
         items: list[WorkItem] = []
-        for board in await self._inner.list_boards():
+        boards = await self._inner.list_boards()
+        if board_id is not None:
+            boards = [b for b in boards if b.id == board_id]
+            if not boards:
+                # A typo'd board id must not return an empty queue: "no work" and "no such
+                # board" would then be the same answer, and a poller would idle forever
+                # reporting nothing to do.
+                raise NotFound(f"board {board_id!r} not found")
+        for board in boards:
             columns = {c.id: c for c in board.columns}
             for card in await self._inner.list_cards(board.id):
                 placement = next((p for p in card.placements if p.board_id == board.id), None)
@@ -418,7 +442,11 @@ class RecordingBackend:
         old = await self._inner.get_card(card_id)
         updated = await self._inner.update_card(card_id, patch)
         fields = sorted(patch.model_dump(exclude_unset=True))
-        await self._record("card", card_id, "updated", fields=fields)
+        # `ext` is a bag, and naming the bag tells a reader nothing — "updated ext" is the single
+        # most common row in the log and it reads as a column name, not an event. Name the
+        # sub-keys the patch actually wrote so the audit trail can say "stamped session, work".
+        ext_keys = sorted(patch.ext) if isinstance(patch.ext, dict) else None
+        await self._record("card", card_id, "updated", fields=fields, ext_keys=ext_keys or None)
         # auto-decrement attempts when assignee changes (per-card flow opt-in)
         if patch.assignees is not None and patch.assignees != old.assignees:
             await self._maybe_decrement_attempts(card_id, old)

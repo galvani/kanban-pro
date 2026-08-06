@@ -16,9 +16,11 @@ from kanban_pro.core.actor_policy import (
     unwrap,
 )
 from kanban_pro.core.augment import AugmentingBackend, fulfilments
+from kanban_pro.core.board_scope import BoardScopeBackend, ScopedChangeLog, ScopeViolation
 from kanban_pro.core.changelog import ChangeEvent, ChangeLog, WaitResult
 from kanban_pro.core.dedupe import DedupeStore
 from kanban_pro.core.ext_store import ExtStore
+from kanban_pro.core.finish import OUTCOME_LANES_EXT_KEY, OUTCOMES, finish_card
 from kanban_pro.core.flow import (
     FREE_ROAM,
     SCHEME_EXT_KEY,
@@ -32,12 +34,17 @@ from kanban_pro.core.recording import (
     attention_blocks,
     auto_clear_columns,
 )
+from kanban_pro.core.stack import CoreBackend
 from kanban_pro.core.work import Claim, ClaimStore, WorkItem, WorkQueue
 from kanban_pro.ports import Conflict, KanbanBackend, NotFound
 
 __all__ = [
     "ANONYMOUS_WRITES_EXT_KEY",
+    "CoreBackend",
     "ActorPolicyBackend",
+    "BoardScopeBackend",
+    "ScopeViolation",
+    "ScopedChangeLog",
     "anonymous_writes_allowed",
     "is_anonymous",
     "unwrap",
@@ -51,6 +58,9 @@ __all__ = [
     "ClaimStore",
     "DedupeStore",
     "ExtStore",
+    "OUTCOMES",
+    "OUTCOME_LANES_EXT_KEY",
+    "finish_card",
     "FREE_ROAM",
     "SCHEME_EXT_KEY",
     "RecordingBackend",

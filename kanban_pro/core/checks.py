@@ -47,12 +47,44 @@ __all__ = [
     "check_gated_columns",
     "declare_checks",
     "record_check_result",
+    "require_declared",
     "retract_check",
+    "validate_result_status",
 ]
 
 #: Statuses a worker may record. PENDING is the declared-but-untouched default and is not
 #: something you "achieve" — re-pending a check would erase a result, so it is not recordable.
 RECORDABLE = frozenset(CheckStatus) - {CheckStatus.PENDING}
+
+#: How `blocked` evidence names the command that was actually run: a line beginning `$ `.
+#: One exact, falsifiable shape, taught by the refusal itself — see `_shows_attempt`.
+ATTEMPT_PREFIX = "$ "
+
+
+def _shows_attempt(evidence: str) -> bool:
+    """Does this evidence name a command someone actually RAN?
+
+    `blocked` is the only status whose entire claim is about an attempt, and the only one that
+    ends the pipeline: the dispatcher refuses to re-dispatch a card with a blocked required check
+    and pages a human instead. So its cheapest fabrication — a sentence about the state of the
+    world — is also its most expensive mistake.
+
+    LETU-332 (2026-08-05): a builder recorded `browser-verify` and `e2e` as `blocked` with "No
+    docker compose stack running in build environment". Its transcript contains no command
+    matching `docker`, `compose` or `e2e` — it ran `ls` on the knowledge directory and stopped.
+    Docker was healthy; `docker compose up -d` was in the check's own text and would have worked.
+    The card went to a human, and the build sat unverified overnight for nothing.
+
+    Every prompt in the harness already forbade this, at length and in capitals. That is the
+    lesson: a rule an agent can talk itself out of is deterred only after the fact (the argument
+    `_refuse_self_service` makes above). This cannot prove a command was run — nothing in-process
+    can — but it changes the shape of the lie from a shrug into a specific claim, in an
+    append-only log, that a reviewer can falsify by typing the same line.
+    """
+    return any(
+        line.lstrip().startswith(ATTEMPT_PREFIX) and line.lstrip()[len(ATTEMPT_PREFIX) :].strip()
+        for line in evidence.splitlines()
+    )
 
 
 def _require_checks_capability(backend: KanbanBackend) -> None:
@@ -110,6 +142,61 @@ def _key(raw: str) -> str:
     if not key:
         raise Conflict("a check needs a non-empty key")
     return key
+
+
+def validate_result_status(key: str, status: CheckStatus | str, evidence: str) -> CheckStatus:
+    """The rules a recorded result must satisfy, with no card and no I/O.
+
+    Split out of `record_check_result` so `finish_card` can check a whole BATCH of results before
+    writing any of them. A finish that validates half its checks, writes them, then refuses the
+    rest is precisely the partial state that call exists to abolish — so the rules have to be
+    runnable ahead of the write, and there must be exactly one copy of them.
+    """
+    try:
+        state = CheckStatus(status)
+    except ValueError:
+        expected = sorted(s.value for s in RECORDABLE)
+        raise Conflict(f"unknown check status {status!r}; expected one of {expected}") from None
+    if state not in RECORDABLE:
+        raise Conflict(
+            f"{state.value!r} is not a result — it is the absence of one. Record "
+            f"{sorted(s.value for s in RECORDABLE)}, or leave the check alone."
+        )
+    # every recordable status needs evidence: passed/failed must show the receipt, skipped/blocked
+    # must give the reason — which is what the engineer actually acts on.
+    if not (evidence or "").strip():
+        raise Conflict(
+            f"check {key!r}: `{state.value}` needs evidence — the command and its observed output, "
+            "or (for skipped/blocked) the reason nobody could run it. A status with nothing behind "
+            "it is a claim, and the next reader cannot tell it from a verified one."
+        )
+    if state is CheckStatus.BLOCKED and not _shows_attempt(evidence):
+        seen = " ".join(evidence.split())[:80]
+        raise Conflict(
+            f"check {key!r}: `blocked` says the WORLD stopped you, so the evidence has to show "
+            f"the ATTEMPT. Put the exact command you ran on its own line beginning with "
+            f"{ATTEMPT_PREFIX!r}, then what it printed:\n"
+            "    $ docker compose up -d\n"
+            "    Cannot connect to the Docker daemon at unix:///var/run/docker.sock\n"
+            f"{seen!r} describes the state of the world — nothing was tried. A service that is "
+            "down, crashing or misconfigured is `failed` (a round fixes it), not `blocked` (a "
+            "person does). If there is no command to attempt because the check needs a human, "
+            "leave it pending and raise_attention instead."
+        )
+    return state
+
+
+def require_declared(card: Card, card_id: str, key: str) -> Check:
+    """The declared check `key`, or the refusal explaining that you may not invent one."""
+    existing = _find(card, key)
+    if existing is None:
+        declared = ", ".join(sorted(c.key for c in card.checks)) or "none"
+        raise NotFound(
+            f"card {card_id!r} has no check {key!r} — you may only record a result against a check "
+            f"someone declared. Declared here: {declared}. If the contract is wrong, say so "
+            "(raise_attention); recording a different check does not satisfy this one."
+        )
+    return existing
 
 
 def _find(card: Card, key: str) -> Check | None:
@@ -202,7 +289,7 @@ async def record_check_result(
 ) -> Card:
     """Record what happened when a DECLARED check was run. Cannot declare, rename or drop one.
 
-    Three refusals, each of them a hole somebody has already climbed through:
+    Four refusals, each of them a hole somebody has already climbed through:
 
     - **Unknown key** → the check must have been declared. Otherwise a worker facing a red
       `browser-verify` can simply record a green `ssr-render` and call the card checked; the new
@@ -210,6 +297,8 @@ async def record_check_result(
     - **No evidence** → a status with nothing behind it is a claim. `passed`/`failed` must show the
       command and what came back; `skipped`/`blocked` must say why, because that reason is the
       thing an engineer acts on.
+    - **`blocked` with no attempt in the evidence** → the status claims the world stopped you, so
+      it has to name the command that the world stopped (`_shows_attempt`, LETU-332).
     - **`pending`** → not recordable. It is the absence of a result, and un-recording a result is
       not something a worker gets to do.
 
@@ -224,34 +313,10 @@ async def record_check_result(
             return Card.model_validate_json(hit)
 
     key = _key(key)
-    try:
-        state = CheckStatus(status)
-    except ValueError:
-        expected = sorted(s.value for s in RECORDABLE)
-        raise Conflict(f"unknown check status {status!r}; expected one of {expected}") from None
-    if state not in RECORDABLE:
-        raise Conflict(
-            f"{state.value!r} is not a result — it is the absence of one. Record "
-            f"{sorted(s.value for s in RECORDABLE)}, or leave the check alone."
-        )
-    # every recordable status needs evidence: passed/failed must show the receipt, skipped/blocked
-    # must give the reason — which is what the engineer actually acts on.
-    if not (evidence or "").strip():
-        raise Conflict(
-            f"check {key!r}: `{state.value}` needs evidence — the command and its observed output, "
-            "or (for skipped/blocked) the reason nobody could run it. A status with nothing behind "
-            "it is a claim, and the next reader cannot tell it from a verified one."
-        )
+    state = validate_result_status(key, status, evidence)
 
     card = await backend.get_card(card_id)
-    existing = _find(card, key)
-    if existing is None:
-        declared = ", ".join(sorted(c.key for c in card.checks)) or "none"
-        raise NotFound(
-            f"card {card_id!r} has no check {key!r} — you may only record a result against a check "
-            f"someone declared. Declared here: {declared}. If the contract is wrong, say so "
-            "(raise_attention); recording a different check does not satisfy this one."
-        )
+    existing = require_declared(card, card_id, key)
 
     checks = list(card.checks)
     checks[checks.index(existing)] = existing.model_copy(

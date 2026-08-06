@@ -16,20 +16,38 @@ import json
 import logging
 import re
 import tempfile
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import (
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    StreamingResponse,
+)
 from pydantic import BaseModel
 
-from kanban_pro import core
+from kanban_pro import __version__, core
+from kanban_pro.auth import (
+    COOKIE_NAME,
+    KEYS_ENV,
+    KeyRing,
+    KeyRingError,
+    PrincipalMiddleware,
+    current_principal,
+    default_keys_path,
+)
 from kanban_pro.config import ACTOR_ENV, PROFILE_ENV, build_backend
-from kanban_pro.core.work_report import answer_work_report_question
+from kanban_pro.core.work_report import (
+    answer_work_report_question,
+    cancel_work_report_question,
+    open_questions,
+)
 from kanban_pro.domain import Board, Card, CardPatch, Comment
-from kanban_pro.ports import KanbanBackend, KanbanError, NotFound, NotSupported
+from kanban_pro.ports import KanbanError, NotFound, NotSupported, Unauthorized
 from kanban_pro.rpc import STATUS_BY_CODE, RpcRequest, encode_result, invoke, service_operations
 
 logger = logging.getLogger("kanban_pro.api")
@@ -62,6 +80,11 @@ _LOG_SUFFIXES = (".log", ".jsonl")
 #: server can actually stand behind — and it fails the safe way (a thinking agent reads quiet,
 #: never a dead one reading live).
 _SESSION_LIVE_S = 90.0
+
+#: How long the browser keeps the key it was handed via `?key=`. A month, so the board is not
+#: a re-authentication chore; re-visiting the `?key=` URL replaces it, and it is the only
+#: credential store the page has.
+_COOKIE_MAX_AGE = 30 * 24 * 3600
 
 
 def _session_sources(ext: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -242,7 +265,7 @@ def _parse_session_lines(lines: list[str], kind: str) -> list[dict[str, object]]
         # This state is per BATCH, and a live poll parses only the bytes appended since the last
         # one (`after=<eof_offset>`), so a message split across two polls loses the tag on its
         # tail. It degrades to the old behaviour — an untagged line — never to a wrong one.
-        out: list[dict[str, object]] = []
+        plain: list[dict[str, object]] = []
         continued = False
         for ln in lines:
             if not ln.strip():
@@ -250,8 +273,8 @@ def _parse_session_lines(lines: list[str], kind: str) -> list[dict[str, object]]
             boundary = bool(_LOG_MARKER_RE.match(ln) or _LOG_SEPARATOR_RE.match(ln))
             entry = _log_line_entry(ln, continued=continued and not boundary)
             continued = entry["role"] == "assistant"
-            out.append(entry)
-        return out
+            plain.append(entry)
+        return plain
     out: list[dict[str, object]] = []
     for ln in lines:
         ln = ln.strip()
@@ -314,44 +337,85 @@ class BoardSnapshot(BaseModel):
 
 
 def create_app(
-    backend: KanbanBackend | None = None,
+    backend: core.CoreBackend | None = None,
     profile: str | None = None,
     actor: str | None = None,
+    keyring: KeyRing | None = None,
 ) -> FastAPI:
+    """The HTTP surface. With a `keyring`, every request must carry a key and the actor and
+    board scope come from it (`kanban_pro.auth`); without one, the whole process is the single
+    identity `actor` — Jan's localhost board, unchanged."""
     app = FastAPI(title="kanban-pro", docs_url="/api/docs", openapi_url="/api/openapi.json")
-    state: dict[str, KanbanBackend] = {}
-    ops_state: dict[str, Any] = {}
+    state: dict[str, core.CoreBackend] = {}
+    #: the service operations, built once on first use — empty until then
+    ops: dict[str, Callable[..., Awaitable[Any]]] = {}
+    wired = False
     if backend is not None:
         state["backend"] = backend
+    if keyring is not None:
+        # `/` and the icons are exempt so the page can LOAD and hand its key to the cookie
+        # bootstrap below — a plain navigation cannot send an Authorization header. The page
+        # itself carries no board data; everything it shows comes from /api/*, which is not
+        # exempt.
+        app.add_middleware(
+            PrincipalMiddleware,
+            keyring=keyring,
+            exempt_exact=("/", "/favicon.ico", "/api/docs", "/api/openapi.json"),
+            exempt_prefix=("/agents/",),
+        )
 
-    async def _backend() -> KanbanBackend:
-        if "backend" not in state:
-            state["backend"] = await build_backend(profile, actor)
-            logger.info("backend built: profile=%s actor=%s", profile or "default", actor)
-        return state["backend"]
-
-    async def _service() -> dict[str, Any]:
-        """The service operations, bound to THIS process's backend.
+    async def _wire_service() -> None:
+        """Point the tool module's global at the stack THIS process owns.
 
         The service functions are the MCP tool functions, and they reach their backend through
         the mcp module's own module-level global — so the server must point that global at the
         stack it owns, or /rpc would quietly build a SECOND backend over the same database and
         reintroduce the multi-writer problem this architecture exists to remove.
         """
-        if "ops" not in ops_state:
+        nonlocal wired
+        if wired:
+            return
+        import kanban_pro.mcp as mcp_module
+
+        if keyring is not None:
+            # Nothing to bind: with keys there is no single backend for the process, and the
+            # tools resolve the caller's own on every call.
+            mcp_module.configure(None, profile, actor, keyed=True)
+        else:
+            mcp_module.configure(await _backend(), profile, actor)
+        wired = True
+
+    async def _backend() -> core.CoreBackend:
+        if keyring is not None:
             import kanban_pro.mcp as mcp_module
 
-            mcp_module.configure(await _backend(), profile, actor)
-            ops_state["ops"] = await service_operations()
-        return ops_state["ops"]
+            # ONE resolver for the whole process: the read routes below must see exactly the
+            # backend /rpc writes through, or a scoped caller could read past its own scope.
+            await _wire_service()
+            return await mcp_module.current_backend()
+        if "backend" not in state:
+            state["backend"] = await build_backend(profile, actor)
+            logger.info("backend built: profile=%s actor=%s", profile or "default", actor)
+        return state["backend"]
 
-    def _changelog() -> core.ChangeLog | None:
-        be = state.get("backend")
+    async def _service() -> dict[str, Callable[..., Awaitable[Any]]]:
+        """The service operations, bound to THIS process's backend."""
+        await _wire_service()
+        if not ops:
+            ops.update(await service_operations())
+        return ops
+
+    def _changelog(be: core.CoreBackend | None) -> core.ChangeLog | core.ScopedChangeLog | None:
+        """The change-log BEHIND this caller's backend — scoped when the caller is.
+
+        Takes the backend rather than reading a process global: with keys there is no single
+        one, and reading the raw log here would hand a confined caller the whole feed (the
+        very hole `ScopedChangeLog` exists to close).
+        """
         rec = core.unwrap(be, core.RecordingBackend)
         return rec.changelog if rec else None
 
-    def _claims() -> core.ClaimStore | None:
-        be = state.get("backend")
+    def _claims(be: core.CoreBackend | None) -> core.ClaimStore | None:
         rec = core.unwrap(be, core.RecordingBackend)
         return rec.claims if rec else None
 
@@ -378,11 +442,28 @@ def create_app(
     # --- UI (one self-contained page) ---
 
     @app.get("/", response_class=HTMLResponse)
-    async def ui() -> HTMLResponse:
+    async def ui(key: str | None = None) -> Response:
         # no-store: the single-file UI carries its own JS, so a cached copy silently pins
         # an old client (e.g. missing an SSE-reconnect fix) — a plain reload must always
         # fetch the current board.html, never a heuristically-cached one.
-        return HTMLResponse(_UI_FILE.read_text(), headers={"Cache-Control": "no-store"})
+        page = HTMLResponse(_UI_FILE.read_text(), headers={"Cache-Control": "no-store"})
+        if keyring is None:
+            return page
+        # The browser's way in. A page navigation cannot carry an Authorization header, so
+        # the key arrives once as `?key=…` and is parked in a cookie the /api/* calls then
+        # send by themselves. Redirect so the token does not sit in the address bar, in the
+        # history, or in the referrer of anything the page loads.
+        if key is not None:
+            if keyring.resolve(key) is None:
+                raise Unauthorized("unknown API key")
+            redirect = RedirectResponse("/", status_code=303)
+            redirect.set_cookie(
+                COOKIE_NAME, key, httponly=True, samesite="strict", max_age=_COOKIE_MAX_AGE
+            )
+            return redirect
+        # Serving the page itself unauthenticated is deliberate — it holds no board data, and
+        # it is what renders the "add ?key=" hint when the cookie is missing or stale.
+        return page
 
     @app.get("/agents/{name}.svg")
     async def agent_icon(name: str) -> Response:
@@ -445,9 +526,16 @@ def create_app(
                 max_retries = raw.get("defaults", {}).get("max_retries", 5)
             except Exception:
                 pass
+        # With keys, "who am I" is the KEY's answer, not the process's — a page told the
+        # server's --actor while writing as someone else is a page that lies about attribution.
+        principal = current_principal()
         return {
+            "version": __version__,
             "profile": profile or "default",
-            "actor": actor or "unknown",
+            "actor": principal.actor if principal else (actor or "unknown"),
+            "principal": (
+                {"label": principal.label, "scope": principal.scope_summary} if principal else None
+            ),
             "known_assignees": known_assignees,
             "report_required_by_assignee": report_required_by_assignee,
             "report_section_order": report_section_order,
@@ -465,8 +553,8 @@ def create_app(
     @app.get("/api/boards/{board_id}")
     async def board_snapshot(board_id: str) -> BoardSnapshot:
         be = await _backend()
-        log = _changelog()
-        claims = _claims()
+        log = _changelog(be)
+        claims = _claims(be)
         live = await claims.live() if claims else {}
         cards = await be.list_cards(board_id)
         # attach live preview state as reserved _-prefixed ext keys (never persisted):
@@ -534,7 +622,7 @@ def create_app(
                 )
         except NotSupported:
             pass
-        claims = _claims()
+        claims = _claims(be)
         claim = await claims.get(card_id) if claims else None
         claim_out = (
             {"owner": claim.owner, "expires_at": claim.expires_at.isoformat()}
@@ -597,7 +685,7 @@ def create_app(
         """
         be = await _backend()
         await be.get_card(card_id)  # 404 for unknown cards
-        log = _changelog()
+        log = _changelog(be)
         if log is None:
             raise NotSupported("change-log is not wired for this backend")
         return await log.report_times(card_id)
@@ -640,7 +728,7 @@ def create_app(
     async def card_activity(card_id: str) -> list[core.ChangeEvent]:
         be = await _backend()
         await be.get_card(card_id)  # 404 for unknown cards
-        log = _changelog()
+        log = _changelog(be)
         if log is None:
             raise NotSupported("change-log is not wired for this backend")
         return await log.for_card(card_id)
@@ -680,7 +768,17 @@ def create_app(
         be = await _backend()
         if not core.unwrap(be, core.RecordingBackend):
             raise NotSupported("clearing attention needs the core stack")
-        await be.clear_attention(card_id, body.resolution or "resolved from the dashboard")
+        resolution = body.resolution or "resolved from the dashboard"
+        # An OPEN QUESTION blocks the card by itself: the dashboard synthesises the attention
+        # banner from one even when no flag is set (board.html, AIR-2732). So clearing only the
+        # flag made Resolve a no-op that reported success — the banner re-rendered unchanged, and
+        # the card stayed blocked. Whatever put the question there, the human just said it is
+        # handled; close it too, or this button lies.
+        for question in open_questions(await be.get_card(card_id)):
+            await cancel_work_report_question(
+                be, card_id, str(question.get("id")), resolution, author=actor
+            )
+        await be.clear_attention(card_id, resolution)
         return await be.get_card(card_id)
 
     @app.post("/api/cards/{card_id}/retry")
@@ -701,7 +799,15 @@ def create_app(
             patch_ext["kanban_pro.attention"] = None
         card = await be.update_card(card_id, CardPatch(ext=patch_ext))
         if core.unwrap(be, core.RecordingBackend):
-            await be.clear_attention(card_id, body.resolution or "retry requested from UI")
+            resolution = body.resolution or "retry requested from UI"
+            # Same reason as Resolve above: an open question blocks the card on its own, so a Retry
+            # that left one open put the card back in `ready` and STILL showed the banner — and the
+            # next worker inherits a question whose asker is a run that no longer exists.
+            for question in open_questions(card):
+                await cancel_work_report_question(
+                    be, card_id, str(question.get("id")), resolution, author=actor
+                )
+            await be.clear_attention(card_id, resolution)
             card = await be.get_card(card_id)
         placement = card.placements[0] if card.placements else None
         if placement is None:
@@ -717,8 +823,7 @@ def create_app(
 
     @app.get("/api/changes")
     async def changes(since: int = 0, limit: int = 100) -> list[core.ChangeEvent]:
-        await _backend()
-        log = _changelog()
+        log = _changelog(await _backend())
         if log is None:
             raise NotSupported("change-log is not wired for this backend")
         return await log.since(since, min(max(limit, 1), 500))
@@ -726,8 +831,7 @@ def create_app(
     @app.get("/api/events")
     async def events(request: Request, since: int = 0) -> StreamingResponse:
         """SSE stream of change events. Browser reconnects resume via Last-Event-ID."""
-        await _backend()
-        log = _changelog()
+        log = _changelog(await _backend())
         if log is None:
             raise NotSupported("change-log is not wired for this backend")
         last_event_id = request.headers.get("last-event-id")
@@ -773,14 +877,42 @@ def main() -> None:
     )
     parser.add_argument("--host", default="127.0.0.1", help="bind address (default: localhost)")
     parser.add_argument("--port", type=int, default=8747, help="port (default: 8747)")
+    parser.add_argument(
+        "--keys",
+        nargs="?",
+        const="",
+        default=None,
+        metavar="FILE",
+        help=(
+            "authenticate every request against this keyfile, and take the actor and the board "
+            f"scope FROM THE KEY (default {default_keys_path()}, or ${KEYS_ENV}). The browser "
+            "gets its key once via http://host:port/?key=… and keeps it in a cookie. Without "
+            "it there is no authentication and --actor applies to everything"
+        ),
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
+    parser.add_argument("--version", action="version", version=f"kanban-pro {__version__}")
     args = parser.parse_args()
 
     import uvicorn
 
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO)
-    app = create_app(profile=args.profile, actor=args.actor or "human:ui")
-    logger.info("kanban-pro UI on http://%s:%s (profile=%s)", args.host, args.port, args.profile)
+    keyring = None
+    if args.keys is not None:
+        try:
+            keyring = KeyRing.load_if_configured(
+                Path(args.keys).expanduser() if args.keys else default_keys_path()
+            )
+        except KeyRingError as exc:
+            parser.error(str(exc))
+    app = create_app(profile=args.profile, actor=args.actor or "human:ui", keyring=keyring)
+    logger.info(
+        "kanban-pro UI on http://%s:%s (profile=%s, %s)",
+        args.host,
+        args.port,
+        args.profile,
+        f"{len(keyring)} key(s): {', '.join(keyring.labels)}" if keyring else "NO AUTH",
+    )
     uvicorn.run(
         app,
         host=args.host,

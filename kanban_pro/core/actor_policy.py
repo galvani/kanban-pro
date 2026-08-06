@@ -22,8 +22,9 @@ a new write method added later is covered without anyone remembering to add it h
 
 from __future__ import annotations
 
+import functools
 import re
-from typing import Any
+from typing import Any, overload
 
 from kanban_pro.domain import Board
 from kanban_pro.ports import Conflict
@@ -71,6 +72,12 @@ def anonymous_writes_allowed(board: Board) -> bool:
     return (board.ext or {}).get(ANONYMOUS_WRITES_EXT_KEY) == "allow"
 
 
+@overload
+def unwrap[Layer](backend: Any, cls: type[Layer]) -> Layer | None: ...
+@overload
+def unwrap(backend: Any, cls: tuple[type, ...]) -> Any | None: ...
+
+
 def unwrap(backend: Any, cls: type | tuple[type, ...]) -> Any | None:
     """The first `cls` layer inside `backend`, unwrapping decorators via `_inner`.
 
@@ -78,6 +85,11 @@ def unwrap(backend: Any, cls: type | tuple[type, ...]) -> Any | None:
     core stack (change-log, claims, dedupe, actor)?". That test silently became False the moment
     ANY decorator went outside RecordingBackend — and a false answer doesn't raise, it just
     quietly disables the change-log, `force` moves and idempotency. Ask structurally instead.
+
+    Typed through, so `unwrap(be, RecordingBackend).changelog` keeps its real type instead of
+    decaying to `Any` — an `Any` here spreads to every caller of whatever it reaches, and that
+    is how a checker ends up silently agreeing with code it never looked at. The tuple form
+    cannot say which of the types it found, so it stays `Any` honestly.
     """
     seen = 0
     while backend is not None and seen < 8:  # bounded: a cycle would hang, not error
@@ -107,6 +119,11 @@ class ActorPolicyBackend:
         return self._guarded(name, attr)
 
     def _guarded(self, name: str, attr: Any) -> Any:
+        # @wraps so `inspect.signature` still reports the WRAPPED method's real parameters.
+        # Without it this closure advertises `(*args, **kwargs)` and every layer above that
+        # binds arguments by name — BoardScopeBackend, which reads `board_id`/`card_id` off
+        # the call — sees nothing and, being default-deny, refuses everything.
+        @functools.wraps(attr)
         async def call(*args: Any, **kwargs: Any) -> Any:
             if is_anonymous(self._actor):
                 await self._refuse(name)

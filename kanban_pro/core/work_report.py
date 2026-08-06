@@ -63,7 +63,10 @@ WORK_REPORT_SCHEMA: dict[str, object] = {
         "about": "object|string — what this card is about; replace as current truth changes",
         "questions": (
             "list[{id, text, status: open|answered|canceled, asked_by?, context?, answer?, "
-            "answered_by?, answered_at?}]"
+            "answered_by?, answered_at?}] — an entry with no answer and no closing status is "
+            "OPEN, and an open question BLOCKS the card in the dashboard by itself, flag or no "
+            "flag. File one only when you are actually waiting on an answer; a status note "
+            "belongs in `about` or `analysis_log`, or here with status 'none'."
         ),
         "findings": "list[{id, summary, severity?, evidence?, status?}]",
         "plan": "list[{id, text, status: todo|doing|done|blocked, owner?, evidence?}]",
@@ -204,6 +207,59 @@ async def record_work_report(
         if idempotency_key:
             await rec.dedupe.put("work_report", idempotency_key, updated.model_dump_json())
     return updated
+
+
+#: statuses that mean a question no longer awaits anyone. Mirrors the dashboard's
+#: QUESTION_CLOSED (api/board.html) — the two must agree or the UI blocks on a question the
+#: server considers closed. A question with NO status is open: that is the shape agents write.
+QUESTION_CLOSED = frozenset({"none", "answered", "canceled", "cancelled", "resolved"})
+
+
+def open_questions(card: Card) -> list[dict[str, Any]]:
+    """The report's questions still awaiting an answer (the thing that blocks the card)."""
+    report = _normalise_report(card.ext.get(WORK_REPORT_EXT_KEY))
+    rows = report.get("questions")
+    if not isinstance(rows, list):
+        return []
+    return [
+        q
+        for q in rows
+        if isinstance(q, dict)
+        and not q.get("answer")
+        and str(q.get("status") or "").lower() not in QUESTION_CLOSED
+        and (q.get("question") or q.get("text"))
+    ]
+
+
+async def cancel_work_report_question(
+    backend: KanbanBackend,
+    card_id: str,
+    question_id: str,
+    reason: str | None = None,
+    *,
+    author: str | None = None,
+) -> Card:
+    """Close a question that will never be answered — it is moot, or it was never a question.
+
+    Distinct from answering: an open question BLOCKS the card in the dashboard on its own
+    (the banner synthesises a block from it, flag or no flag), so a status note filed in the
+    `questions` section parks the card forever. Cancelling closes it honestly, without
+    fabricating an answer nobody gave.
+    """
+    rec = unwrap(backend, RecordingBackend)
+    actor = author or (rec.actor if rec else "human:jan")
+    return await record_work_report(
+        backend,
+        card_id,
+        "questions",
+        {
+            "id": question_id,
+            "status": "canceled",
+            "answered_by": actor,
+            **({"cancel_reason": reason} if reason else {}),
+        },
+        op="upsert",
+    )
 
 
 async def answer_work_report_question(

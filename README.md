@@ -221,6 +221,38 @@ the [configuration guide](docs/configuration.md) covers each in full.
 | Where the board lives | `KANBAN_PRO_DB` | `~/.local/share/kanban-pro/kanban.db` |
 | What a card id looks like | `board.id_scheme` (per board) | `uuid` — 32 hex chars |
 | Which moves are legal | `set_flow` / `set_transitions` (per board) | none — free movement |
+| Who may connect at all | `--keys [file]` / `KANBAN_PRO_KEYS` (HTTP only) | off — no authentication |
+| Which boards a connection may reach | `--board` / `--board-ro` | all of them |
+
+### Keys and per-board access — both optional
+
+Over stdio, each client spawns its own server and `--actor` is a claim it makes about
+itself. Over HTTP that stops working: whoever reaches the port writes as that server's
+actor. A **keyfile** replaces the claim — each key carries the actor it writes as and the
+boards it may read and write, so one server serves every agent:
+
+```toml
+# ~/.config/kanban-pro/keys.toml   — chmod 600, or it is refused
+[keys.verde]
+token = "kp_…"
+actor = "agent:verde"
+write = ["verde"]      # read + write
+read  = ["shared"]     # read only;  `read` with no `write` = a read-only key
+```
+
+```bash
+uv run kanban-pro-mcp --issue-key verde --actor agent:verde --board verde   # generate one
+uv run kanban-pro-mcp --http --keys                                         # then serve
+```
+
+Scope is enforced on reads as well as writes — `list_boards`, `list_work` and the change
+feed are all filtered — and a call the server cannot resolve to a board is refused rather
+than passed through. **Neither is on unless you ask for it**: no `--keys` means no
+authentication, and no `--board` means unconfined, exactly as before.
+
+A key stops accidents and stray clients, not a local attacker: everything running as your
+uid can read the keyfile. See the [configuration guide](docs/configuration.md#api-keys--when-the-actor-should-not-be-self-declared)
+for what that does and does not buy you.
 
 ### Card ids
 
@@ -385,9 +417,11 @@ reprioritize, and answer in a browser. Your task queue finally has a UI.
 ## Why not X?
 
 **If you are a human choosing a kanban board, you probably want one of the others.**
-kanban-pro is single-user, has no auth or permissions, and is version 0.0.1; Trello,
-Linear, Jira, Vikunja, Wekan and GitHub Projects each beat it on UX, mobile, multi-user
-and maturity, and it isn't close. The full, cited breakdown — including who should walk
+kanban-pro has no user accounts and no hosting, and is version 0.1.0. It does have API keys
+and per-board read/write scopes — but they are sized for telling your own agents apart, not
+for holding a boundary against people: everything running as your uid can read the keyfile.
+Trello, Linear, Jira, Vikunja, Wekan and GitHub Projects each beat it on UX, mobile,
+multi-user and maturity, and it isn't close. The full, cited breakdown — including who should walk
 away — is in [docs/comparison.md](docs/comparison.md).
 
 What *is* hard to find elsewhere is the coordination machinery an unattended agent fleet
@@ -480,7 +514,7 @@ interface can bypass the guards or the audit trail. Directory layout:
 
 **Working today:** the canonical model and port, three adapters behind one contract
 suite, the augmenting layer (WIP enforcement, comments/relations polyfill, honest
-capability reporting), the MCP server (46 tools + 9 resources), actor identity + the
+capability reporting), the MCP server (47 tools + 9 resources), actor identity + the
 append-only change-log with both the `list_changes` pull feed and the `wait_changes`
 long-poll, the state machine engine (per-board transitions, inline per-card machines,
 free-roam, audited force), structured work reports with human-answerable questions,

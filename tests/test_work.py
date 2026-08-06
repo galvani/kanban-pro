@@ -179,6 +179,34 @@ async def _list_work() -> None:
     assert {i.card.id for i in bob_queue.items} == {other_ready.id, leased.id}
 
 
+def test_list_work_spans_boards_unless_you_name_one() -> None:
+    asyncio.run(_list_work_board_filter())
+
+
+async def _list_work_board_filter() -> None:
+    """The queue is ACTOR-scoped, not board-scoped. A poller driving one board and omitting
+    `board_id` is handed another board's cards, and they look exactly like its own work —
+    which is how a dispatcher ends up dispatching an agent at a card from a board it does not
+    run."""
+    alice, _bob, _ = _two_actors()
+    mine = await _seed_board(alice)
+    theirs = await _seed_board(alice)
+    my_card = await alice.create_card(_card(mine, "ready", assignees=["alice"]))
+    their_card = await alice.create_card(_card(theirs, "ready", assignees=["alice"]))
+
+    spanning = await alice.list_work()
+    assert {i.card.id for i in spanning.items} == {my_card.id, their_card.id}
+
+    narrowed = await alice.list_work(board_id=mine.id)
+    assert {i.card.id for i in narrowed.items} == {my_card.id}
+    assert {i.board_id for i in narrowed.items} == {mine.id}
+
+    # A typo must not read as "nothing to do" — that is the same silence the filter exists
+    # to remove, arriving by another door.
+    with pytest.raises(NotFound):
+        await alice.list_work(board_id="no-such-board")
+
+
 def test_claim_model_expiry() -> None:
     live = Claim(card_id="x", owner="a", expires_at=datetime.now(UTC) + timedelta(60))
     dead = Claim(card_id="x", owner="a", expires_at=datetime.now(UTC) - timedelta(60))

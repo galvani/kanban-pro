@@ -11,6 +11,7 @@ assignee, checklist, and attachment operations.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from enum import Enum, auto
 from typing import Protocol, runtime_checkable
 
@@ -98,6 +99,33 @@ class Unauthorized(KanbanError):
 
 class NotSupported(KanbanError):
     code = "not_supported"
+
+
+def refuse_malformed_ext(ext: object, *, where: str) -> None:
+    """Raise unless `ext` is a real mapping. Applies to EVERY write, internal ones included.
+
+    `CardPatch.ext` is typed `dict[str, Any] | None`, so a patch arriving through an interface is
+    already rejected by pydantic. This guard exists for the paths that never build a patch:
+    `model_copy(update={"ext": ...})` does NOT re-validate, so any code that hands it a string
+    stores a string, `_save_card` serialises it happily, and nothing complains until some OTHER
+    process reads the card back.
+
+    That is not hypothetical. On 2026-07-28 card bcf69f40 was persisted with its whole `ext`
+    double-encoded — a JSON *string* holding the object. Nothing failed at write time. Seven
+    minutes later the UI died: `list_cards` validates every card, so ONE bad row 500'd
+    `/api/boards/default` and took the entire board down, with a Pydantic traceback naming a card
+    the reader had never touched. The write was cheap to refuse and expensive to discover.
+
+    `where` names the operation, because the useful question afterwards is which write did it.
+    """
+    if ext is None or isinstance(ext, Mapping):
+        return
+    raise Conflict(
+        f"{where}: `ext` must be an object, got {type(ext).__name__}. A serialized ext (a JSON "
+        "string holding the object) persists without complaint and then fails validation on READ "
+        "— in another process, on an unrelated card, minutes later. Pass the mapping itself, not "
+        "json.dumps of it."
+    )
 
 
 class BackendUnavailable(KanbanError):

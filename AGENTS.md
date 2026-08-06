@@ -25,7 +25,7 @@ kanban_pro/
   adapters/   # one module per backend, each implements the port
   core/       # the one service: augmenting dispatch (adapter + overlay), dedupe,
               # change-log, the state machine, work reports
-  mcp/        # MCP server (PRIMARY interface) — 46 tools + 9 resources
+  mcp/        # MCP server (PRIMARY interface) — 47 tools + 9 resources
   api/        # FastAPI: serves the web UI (snapshot + SSE + card detail). Secondary.
   migrate.py  # kanban-pro-migrate — copy any profile into any other
   config.py   # profile selection + per-profile settings
@@ -115,6 +115,22 @@ Record notable decisions in [JOURNAL.md](JOURNAL.md) (newest-first, what + why).
 
 ## Agent notes
 
+- **Two backend types, and picking the wrong one is what made mypy noisy for months.**
+  `ports.KanbanBackend` is the PORT — what an adapter implements, and it stops there on purpose.
+  `core.CoreBackend` is the assembled stack `build_backend()` returns: the port plus idempotency
+  keys, `force`, `transitions`, attention and the work queue. **Interfaces (MCP tools, HTTP
+  routes) annotate `CoreBackend`; adapters annotate `KanbanBackend`.** Typing an interface as the
+  port makes every legitimate core call a type error — 12 of them, which is how the project's own
+  `mypy` gate came to be routinely ignored.
+- **Starlette's `BaseHTTPMiddleware` runs the endpoint in a separate task, so a ContextVar set in
+  `dispatch` may not reach it.** `PrincipalMiddleware` is pure ASGI for exactly this reason — via
+  `BaseHTTPMiddleware` the tools would read `current_principal() is None` and fall back to the
+  process default, i.e. fail open with correct-looking code. Any future per-request context here
+  must be bound the same way.
+- **Per-principal backends share ONE `BackendStack`.** With `--keys`, `config.for_principal()`
+  rebuilds only the stateless decorators; the adapter, change-log, claim and dedupe stores stay one
+  per process. Building a whole stack per key would put several SQLite writers back in one process,
+  which is the thing server mode exists to prevent.
 - **A long-lived MCP server serves the board with the class it imported at startup.** Python builds
   classes at import time, so a server started before a field existed will never see that field, no
   matter how many times you edit the file. Add a field to `Card` → restart every kanban-pro MCP

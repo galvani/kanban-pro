@@ -50,8 +50,10 @@ that two agents can both grab.
 
 ## Who should walk away
 
-- **Any team of humans.** kanban-pro is single-user with no auth, no permissions, no
-  hosting, at version 0.0.1. Trello, Linear, Jira, Planka, Vikunja, Wekan, Kanboard,
+- **Any team of humans.** kanban-pro has no user accounts and no hosting, at version 0.1.0.
+  Its API keys and per-board read/write scopes exist to keep your own agents apart and to
+  stop a stray client, not to separate people who do not trust each other — anything running
+  as your uid can read the keyfile. Trello, Linear, Jira, Planka, Vikunja, Wekan, Kanboard,
   Taiga and GitHub Projects each beat it on UX, mobile, multi-user and maturity. This
   isn't close.
 - **You already live in GitHub.** Use GitHub Projects v2 with the official

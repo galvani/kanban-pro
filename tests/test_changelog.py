@@ -92,6 +92,27 @@ async def _records_writes() -> None:
     assert events[4].data["author"] == "human:jan"  # comment author != actor, both kept
 
 
+def test_ext_patch_records_its_subkeys() -> None:
+    asyncio.run(_ext_subkeys())
+
+
+async def _ext_subkeys() -> None:
+    """`fields: [ext]` alone is the commonest row in the log and names a bag, not an event.
+    The sub-keys make it readable — the board UI renders them as "stamped session, work"."""
+    log = ChangeLog()
+    be = _stack(log)
+    board = await be.create_board(Board(name="B", columns=[Column(name="a")]))
+    card = await be.create_card(
+        Card(title="T", placements=[Placement(board_id=board.id, column_id=board.columns[0].id)])
+    )
+    await be.update_card(card.id, CardPatch(ext={"session": {"actor": "agent:x"}, "work": {}}))
+    await be.update_card(card.id, CardPatch(title="T2"))
+
+    events = [e for e in await log.since(0) if e.kind == "card.updated"]
+    assert events[0].data == {"fields": ["ext"], "ext_keys": ["session", "work"]}
+    assert events[1].data == {"fields": ["title"]}  # no ext in the patch -> no ext_keys
+
+
 def test_reads_and_failures_not_recorded() -> None:
     asyncio.run(_reads_and_failures())
 

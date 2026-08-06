@@ -17,7 +17,7 @@ Every interface calls `core/`. Nothing calls an adapter directly. That is what m
 guards and the audit trail unbypassable.
 
 ```
-mcp/  ──┐                            (46 tools + 9 kanban:// resources)
+mcp/  ──┐                            (47 tools + 9 kanban:// resources)
 api/  ──┼──▶  ActorPolicyBackend     outermost: an unidentified connection may read,
 cli/  ──┘         │                  but its writes are refused (default-deny)
  (🔜)             ▼

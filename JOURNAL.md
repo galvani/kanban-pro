@@ -1,5 +1,93 @@
 # kanban-pro — Journal
 
+## 2026-08-06 — The key is the identity, and one server can finally hold more than one
+
+`--actor` was a claim a client made about itself and `--board` was bound to a whole process, so
+an HTTP server was one identity: whoever reached the port wrote as its actor. The comment in
+`mcp/main` said so plainly and drew the obvious conclusion — run one process per agent — because
+resolving an actor per request looked like it meant rebuilding the backend inside all 46 tools.
+
+It does not. What has to stay one-per-process is the STATE: the adapter that owns the database,
+the change-log, the claim and dedupe stores. Everything above that — `RecordingBackend`,
+`ActorPolicyBackend`, `BoardScopeBackend` — is stateless decoration over it. So `config.py` splits
+into a `BackendStack` (shared, opened once) and `for_principal()` (cheap, cached per key), and the
+tools reach their backend through a ContextVar the request set. One process, many identities, one
+writer.
+
+A key carries the actor AND the board scope, which is the part worth having: both stop being
+things a client asserts and become facts about the credential it presented. `write`/`read` map
+straight onto the scope layer, so `read` with no `write` is a read-only key and no scope at all is
+unconfined — which is every pre-key client, unchanged.
+
+**The trap this nearly walked into.** Starlette's `BaseHTTPMiddleware` runs the downstream app in a
+separate anyio task, so a ContextVar set in `dispatch` is not reliably visible to the endpoint. The
+tools would have read `current_principal() is None` and fallen back to the process default: failing
+OPEN, silently, with code that looks right. The middleware is therefore pure ASGI, awaiting the app
+in the request's own task. Related, and also a fail-open shape: the exempt-path list is two explicit
+sets (exact and prefix) because under any "trailing slash means prefix" rule, exempting `/` — which
+the UI needs so the page can load and collect its key — exempts the entire server.
+
+Verified against the real transports, not only the test client: a keyed `--http` server refuses an
+unknown key and a missing one with 401, a scoped key sees only its own boards through
+`list_boards`, its writes land in the log as its own actor, and a card it aims at another board is
+refused. `_get_backend` fails closed if a call arrives with keys configured and no principal bound
+— that combination means the guard did not run.
+
+Both halves are opt-in and tested as such. No `--keys` is no authentication and today's behaviour
+exactly; `--keys` is HTTP-only, since stdio has one client and no headers to carry a key. On a
+single-uid box a keyfile readable by you is readable by anything running as you — the docs say
+that rather than implying a boundary the deployment cannot provide.
+
+## 2026-08-06 — mypy strict actually passes, and the 12 "false positives" were one real gap
+
+`AGENTS.md` says mypy strict must pass and the documented gate runs it, but there were 17 errors
+at HEAD — so the gate had been failing long enough that its output was noise everyone scrolled
+past. A check nobody reads is worse than no check: it still runs, still looks like coverage, and
+the one real regression in it is indistinguishable from the fourteen you already ignore.
+
+Twelve of the seventeen were the same thing, and it was not a mypy problem. The MCP tools and the
+HTTP routes annotate their backend as `ports.KanbanBackend` — but no interface ever talks to an
+adapter. They talk to what `build_backend()` assembles, which is the port PLUS what the core
+decorators add: `idempotency_key`, `force`, `transitions`, `clear_attention`, the work queue.
+Every one of those calls was flagged, correctly, against the type it was given.
+
+The port is right to stop where it does — a Jira adapter has no business implementing claims or
+dedupe (SPEC decision 2), so widening `KanbanBackend` would have been the wrong repair. The
+missing thing was a name for the OTHER surface: `core.CoreBackend`, the port widened by what the
+stack guarantees. Every override only adds keyword-only extras, so anything satisfying it still
+satisfies the port, and `BoardScopeBackend`/`RecordingBackend` were checked against it rather
+than assumed compatible.
+
+The rest were ordinary sloppiness worth fixing at the root instead of the call site. `unwrap()`
+returned `Any | None`, so `unwrap(be, RecordingBackend).changelog` decayed to `Any` and took
+every downstream return type with it — it now carries its type parameter through, and only the
+tuple form stays `Any`, honestly, because it cannot say which type it matched. A shadowed `out`,
+and a `dict[str, Any]` doing duty as both a flag and a cache, accounted for the last two.
+
+37 files, zero errors. The value is not the zero: it is that the next real error will be visible.
+
+## 2026-08-06 — `list_work` spans every board, and nothing said so
+
+Reported from a live dispatcher: `_collect()` polls `list_work(assignee=…)` and gets workable
+cards from boards it does not run. Confirmed in the signature — the queue is filtered by ACTOR
+and by column category, and by nothing else. The only board filtering that existed was
+`BoardScopeBackend._scoped_work`, which applies to a *scoped connection*; an unscoped poller was
+correctly served the whole store.
+
+What makes this expensive is that the extra cards are not malformed. They are ordinary workable
+cards, carrying legal transitions, sorted into the same queue — so "take the top item" hands an
+agent a card from someone else's board and every layer downstream behaves normally.
+
+`list_work` now takes `board_id`. Two refusals rather than conveniences, both against the same
+failure shape: an unknown board is `not_found` instead of an empty queue, and on a scoped
+connection an out-of-scope `board_id` is REFUSED instead of filtered away. In both cases the
+tempting answer is an empty list, and an empty list means "nothing to do" — a poller told that
+idles forever and reports healthy.
+
+The default is unchanged and still spans boards, because narrowing it would silently change what
+existing callers receive. Instead the docstring and `docs/methods.md` now say plainly that the
+queue is actor-scoped only, and that a caller driving one board should name it.
+
 ## 2026-08-05 — `blocked` now has to name the command that was blocked
 
 LETU-332's build card recorded `browser-verify` and `e2e` as `blocked`, evidence: *"No docker

@@ -48,7 +48,7 @@ def test_tools_registered_match_methods_doc() -> None:
         "list_columns", "create_column", "update_column", "delete_column",
         "list_cards", "get_card", "create_card", "update_card", "move_card",
         "declare_checks", "record_check_result", "retract_check",
-        "record_work_report", "answer_work_report_question",
+        "record_work_report", "answer_work_report_question", "finish_card",
         "add_placement", "copy_card", "remove_placement",
         "archive_card", "unarchive_card", "delete_card",
         "list_comments", "add_comment", "delete_comment",
@@ -185,7 +185,13 @@ async def _checks_gate_survives_the_mcp_surface() -> None:
     with pytest.raises(ToolError, match="ssr-render"):
         await kmcp.record_check_result(card.id, "ssr-render", "passed", "curl -> HTTP 200")
 
-    await kmcp.record_check_result(card.id, "browser-verify", "blocked", "no dev server in CI")
+    # a shrug about the world is refused at the MCP edge too — `blocked` must show the attempt
+    with pytest.raises(ToolError, match="ATTEMPT"):
+        await kmcp.record_check_result(card.id, "browser-verify", "blocked", "no dev server in CI")
+
+    await kmcp.record_check_result(
+        card.id, "browser-verify", "blocked", "$ npm run dev\nECONNREFUSED 127.0.0.1:3000"
+    )
     (check,) = (await kmcp.get_card(card.id)).checks
     assert check.status is CheckStatus.BLOCKED  # honest, and still gated — not a pass
 
@@ -336,3 +342,33 @@ async def _update_card_refuses_to_clobber_the_report() -> None:
 
 def test_update_card_refuses_to_clobber_the_report() -> None:
     asyncio.run(_update_card_refuses_to_clobber_the_report())
+
+
+def test_http_refuses_an_anonymous_actor(monkeypatch: pytest.MonkeyPatch) -> None:
+    """--http without an actor must die at STARTUP, not at the first write.
+
+    The actor is bound once, when the backend is built, so an HTTP server started
+    without one is a listening socket that stamps every client as `unknown` — and
+    over a shared transport that silently destroys what the change-log is for.
+    Over stdio the same mistake is merely useless; over HTTP it is a wrong audit
+    trail, so this is the one place the two transports must behave differently.
+    """
+    monkeypatch.delenv("KANBAN_PRO_ACTOR", raising=False)
+    monkeypatch.setattr("sys.argv", ["kanban-pro-mcp", "--http"])
+
+    with pytest.raises(SystemExit) as exc:
+        kmcp.main()
+    assert exc.value.code == 2  # argparse usage error, not a crash
+
+
+def test_http_accepts_the_actor_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """$KANBAN_PRO_ACTOR is the documented fallback (config.py), so the guard must
+    honour it — checking only the flag would reject a correctly-configured server."""
+    monkeypatch.setenv("KANBAN_PRO_ACTOR", "agent:verde")
+    monkeypatch.setattr("sys.argv", ["kanban-pro-mcp", "--http", "--port", "0"])
+    # Stop before actually binding: we are testing the guard, not uvicorn.
+    ran: dict[str, str] = {}
+    monkeypatch.setattr(kmcp.mcp, "run", lambda transport="stdio": ran.update(t=transport))
+
+    kmcp.main()
+    assert ran == {"t": "streamable-http"}

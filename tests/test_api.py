@@ -9,6 +9,7 @@ import time
 
 import httpx
 
+from kanban_pro import __version__
 from kanban_pro.adapters.memory import MemoryBackend
 from kanban_pro.api import create_app
 from kanban_pro.core import AugmentingBackend, ChangeLog, RecordingBackend
@@ -46,6 +47,9 @@ async def _snapshot_move_comment_feed() -> None:
     async with _client(backend) as client:
         meta = (await client.get("/api/meta")).json()
         assert meta["actor"] == "human:test"
+        # A running server holds the classes it imported at startup, so a client needs to be
+        # able to ask which build it is actually talking to.
+        assert meta["version"] == __version__
         assert meta["capabilities"]["wip_limits"] == "polyfilled"
         assert "report_required_by_assignee" in meta
 
@@ -535,3 +539,60 @@ async def _worker_log_markers(tmp_path) -> None:  # type: ignore[no-untyped-def]
     ]
     assert entries[1]["text"] == "I'll read the card first."  # marker stripped
     assert entries[5]["text"].startswith("1. **The spec pre-exists**")  # continuation kept verbatim
+
+
+def test_resolve_closes_the_open_question() -> None:
+    asyncio.run(_resolve_closes_the_open_question())
+
+
+async def _resolve_closes_the_open_question() -> None:
+    """Resolve must close open questions, not just the flag.
+
+    An open question synthesizes the dashboard's attention banner all by itself (board.html),
+    so a Resolve that only nulled the ext flag re-rendered the identical banner and reported
+    success — the button could not clear the thing it was pointed at. Worse, the card here has
+    NO flag at all: exactly the shape a `report_required: [questions]` gate produces when a
+    worker with nothing to ask files a status note in `questions`.
+    """
+    backend = _stack()
+    _, card = await _seed(backend)
+    await record_work_report(
+        backend, card.id, "questions", {"id": "q1", "text": "Status: nothing to ask."}
+    )
+    async with _client(backend) as client:
+        resolved = (await client.post(f"/api/cards/{card.id}/attention/clear", json={})).json()
+
+    q = resolved["ext"]["work_report"]["questions"][0]
+    assert q["status"] == "canceled"  # closed WITHOUT fabricating an answer
+    assert "answer" not in q
+    assert q["cancel_reason"] == "resolved from the dashboard"
+
+
+def test_retry_closes_the_open_question() -> None:
+    asyncio.run(_retry_closes_the_open_question())
+
+
+async def _retry_closes_the_open_question() -> None:
+    """Retry sends the card back to `ready` — it must not leave it blocked on arrival.
+
+    An open question survives a Retry as a block, so the banner reappears on a card that was
+    just relaunched, and the next worker inherits a question asked by a run that no longer
+    exists. Retry is a stronger dismissal than Resolve, not a weaker one.
+    """
+    backend = _stack()
+    board = await backend.create_board(
+        Board(name="B", columns=[Column(name="blocked"), Column(name="ready")])
+    )
+    card = await backend.create_card(
+        Card(title="T", placements=[Placement(board_id=board.id, column_id=board.columns[0].id)])
+    )
+    await backend.raise_attention(card.id, "which auth provider?", for_actor="human:jan")
+    await record_work_report(
+        backend, card.id, "questions", {"id": "q1", "text": "which auth provider?"}
+    )
+    async with _client(backend) as client:
+        retried = (await client.post(f"/api/cards/{card.id}/retry", json={})).json()
+
+    assert retried["placements"][0]["column_id"] == board.columns[1].id  # back to ready...
+    assert "kanban_pro.attention" not in retried["ext"]  # ...with nothing left blocking it
+    assert retried["ext"]["work_report"]["questions"][0]["status"] == "canceled"

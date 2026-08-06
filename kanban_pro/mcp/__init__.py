@@ -18,16 +18,27 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import shutil
 from collections.abc import Awaitable
 from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
-from kanban_pro import core
-from kanban_pro.config import ACTOR_ENV, PROFILE_ENV, build_backend
+from kanban_pro import __version__, core
+from kanban_pro.auth import (
+    KEYS_ENV,
+    KeyRing,
+    KeyRingError,
+    PrincipalMiddleware,
+    current_principal,
+    default_keys_path,
+    issue_key,
+)
+from kanban_pro.config import ACTOR_ENV, PROFILE_ENV, PrincipalBackends, build_backend
 from kanban_pro.core.actor_policy import ANONYMOUS_WRITES_EXT_KEY
 from kanban_pro.core.checks import (
     declare_checks as _declare_checks,
@@ -39,6 +50,9 @@ from kanban_pro.core.checks import (
     retract_check as _retract_check,
 )
 from kanban_pro.core.copy import copy_card as _copy_card
+from kanban_pro.core.finish import (
+    finish_card as _finish_card,
+)
 from kanban_pro.core.presets import PRESETS, build_preset_board
 from kanban_pro.core.verification import CHECK_GATE_EXT_KEY
 from kanban_pro.core.work_report import (
@@ -62,7 +76,7 @@ from kanban_pro.domain import (
     Placement,
     Relation,
 )
-from kanban_pro.ports import KanbanBackend, KanbanError, NotFound
+from kanban_pro.ports import KanbanError, NotFound, Unauthorized
 
 logger = logging.getLogger("kanban_pro.mcp")
 
@@ -95,7 +109,8 @@ Verification — CHECKS gate the card; nothing else does:
   `blocked` (COULD not run it). ONLY `passed` lets a card advance. `evidence` is mandatory —
   the command and the output you actually observed, or why nobody could run it. A green
   type-check is not evidence that a page renders.
-- Cannot run a required check? Record it `blocked` with the exact blocker, then
+- Cannot run a required check? TRY IT FIRST, then record it `blocked` with the command you ran
+  on a line beginning `$ ` and what it printed (evidence without that attempt is REFUSED), and
   `raise_attention` so the engineer can fix the environment. Do NOT run something cheaper
   and record that instead: a different green check satisfies nothing, and a card that reaches
   review with its real check unrun ships the bug it was opened for.
@@ -174,27 +189,74 @@ _WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False)
 _IDEMPOTENT = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True)
 _DESTRUCTIVE = ToolAnnotations(readOnlyHint=False, destructiveHint=True)
 
-_backend: KanbanBackend | None = None
+_backend: core.CoreBackend | None = None
 _profile: str | None = None
 _actor: str | None = None
+_write_boards: frozenset[str] | None = None
+_read_boards: frozenset[str] | None = None
+#: Set only when this process serves API keys. Then the actor and the board scope come from
+#: the key on each request instead of from the flags above — see `kanban_pro.auth`.
+_principals: PrincipalBackends | None = None
 
 
 def configure(
-    backend: KanbanBackend | None, profile: str | None = None, actor: str | None = None
+    backend: core.CoreBackend | None,
+    profile: str | None = None,
+    actor: str | None = None,
+    write_boards: frozenset[str] | None = None,
+    read_boards: frozenset[str] | None = None,
+    keyed: bool = False,
 ) -> None:
-    """Bind the backend tools dispatch to (startup wiring + tests)."""
-    global _backend, _profile, _actor
+    """Bind the backend tools dispatch to (startup wiring + tests).
+
+    `keyed=True` switches this process to per-request identity: every call must then arrive
+    with a principal bound, and the flags above stop being the identity of anything.
+    """
+    global _backend, _profile, _actor, _write_boards, _read_boards, _principals
     _backend, _profile, _actor = backend, profile, actor
+    _write_boards, _read_boards = write_boards, read_boards
+    # Rebuilt rather than kept: a reconfigure that left the old per-principal backends in
+    # place would serve the previous process wiring to any key already seen — and in tests,
+    # the previous test's store.
+    _principals = PrincipalBackends(profile) if keyed else None
 
 
-async def _get_backend() -> KanbanBackend:
+async def _get_backend() -> core.CoreBackend:
+    """The backend for THIS call: the current principal's when keys are in play, else the
+    single one this process was configured with."""
     global _backend
+    if _principals is not None:
+        principal = current_principal()
+        if principal is None:
+            # Fail closed. Reaching a tool with keys configured and no principal means the
+            # middleware did not run — an unauthenticated path, or a transport nobody wired
+            # the guard into. Falling back to the process default here would serve that call
+            # with whatever identity the flags happened to carry.
+            raise ToolError(
+                f"{Unauthorized.code}: this server authenticates every call, and this one "
+                f"arrived with no API key bound"
+            )
+        return await _principals.get(principal)
     if _backend is None:
-        _backend = await build_backend(_profile, _actor)
+        _backend = await build_backend(_profile, _actor, _write_boards, _read_boards)
         logger.info(
-            "backend built: profile=%s actor=%s", _profile or "default", _actor or "unknown"
+            "backend built: profile=%s actor=%s rw=%s ro=%s",
+            _profile or "default",
+            _actor or "unknown",
+            ",".join(sorted(_write_boards)) if _write_boards else "(all)",
+            ",".join(sorted(_read_boards)) if _read_boards else "(none extra)",
         )
     return _backend
+
+
+async def current_backend() -> core.CoreBackend:
+    """Public alias of the per-call resolution, for the HTTP surface in `kanban_pro.api`.
+
+    One resolver per process on purpose: `/rpc` dispatches to the tool functions below, so
+    if the read routes resolved their own backend the two could disagree about who is
+    calling — reads scoped to one principal, writes recorded as another.
+    """
+    return await _get_backend()
 
 
 async def _call[T](op: Awaitable[T]) -> T:
@@ -407,6 +469,16 @@ async def record_check_result(
     or why nobody could run it (for skipped/blocked). "Type-check passes" is not evidence that a
     page renders.
 
+    `blocked` evidence is REFUSED unless it shows the attempt — the exact command on its own line
+    beginning "$ ", then what it printed:
+
+        $ docker compose up -d
+        Cannot connect to the Docker daemon at unix:///var/run/docker.sock
+
+    "the stack is not running" names the state of the world, not something you tried, and a world
+    you have not touched is not a blocker. Nothing to attempt because the check needs a human?
+    Leave it pending and raise_attention.
+
     You may only record against a key someone DECLARED. Recording a different, greener check does
     not satisfy a required one — that is how a card once reached the rebaser with the very bug it
     was opened for still unverified (AIR-2915). If the contract is wrong, say so; don't route
@@ -433,6 +505,65 @@ async def retract_check(card_id: str, key: str, reason: str) -> Card:
     raise_attention and let the actor who declared it decide.
     """
     return await _call(_retract_check(await _get_backend(), card_id, key, reason))
+
+
+@mcp.tool(annotations=_IDEMPOTENT)
+async def finish_card(
+    card_id: str,
+    outcome: str,
+    report: dict[str, object] | None = None,
+    checks: list[dict[str, object]] | None = None,
+    next_role: str | None = None,
+    reason: str | None = None,
+    board_id: str | None = None,
+    idempotency_key: str | None = None,
+) -> Card:
+    """End your turn on a card in ONE call: report + check results + where it goes next.
+
+    Prefer this over hand-rolling the sequence. Doing it by hand means eight-plus separate writes
+    (a `record_work_report` per section, a `record_check_result` per check, `update_card` for the
+    assignee, `move_card`, `release_claim`), and any subset of them can land — which is how a card
+    ends up assigned to the role that just finished it, or moved to a lane with a stale assignee,
+    or carrying a verdict nobody can verify. This validates EVERYTHING first and then applies it,
+    so a step you forgot is a refusal you can act on, not a broken card someone finds later.
+
+    `outcome` — and note you do NOT pick a lane; it follows from what you say happened:
+
+      handoff   passing the work to another role. Requires `next_role`, and it may not be the
+                role you are: handing a card back to yourself makes the dispatcher re-run you.
+                → lane `ready`, assignee `next_role`.
+      done      the work is finished. Every REQUIRED check must be `passed` — `skipped` ("chose
+                not to") and `blocked` ("could not") do not finish a card. → lane `done`.
+      blocked   you cannot proceed and a human must fix something. Requires `reason`.
+                → lane `blocked` + a blocking attention flag.
+      question  you need a decision before continuing. Requires `reason`. → same as blocked; the
+                difference is what your reason asks for.
+
+    `report` is the whole work_report at once: `{"findings": [...], "verdict": {...}}` — list
+    sections take a list (upserted by item id), singletons (`about`, `handoff`, `verdict`) take
+    one object. `checks` is `[{"key", "status", "evidence"}]`, each against a key someone already
+    declared; evidence is mandatory, exactly as in `record_check_result`.
+
+    If the card carries a report contract (the dispatcher stamps `ext.work.report_required`), a
+    `handoff` or `done` missing any required section is refused. When that contract includes
+    `checks`, a card with none declared is refused too — a pass on a card nobody specified is
+    indistinguishable, afterwards, from one that was genuinely verified.
+
+    Your claim is released on success.
+    """
+    return await _call(
+        _finish_card(
+            await _get_backend(),
+            card_id,
+            outcome,
+            board_id=board_id,
+            report=report,
+            checks=checks or (),
+            next_role=next_role,
+            reason=reason,
+            idempotency_key=idempotency_key,
+        )
+    )
 
 
 @mcp.tool(annotations=_IDEMPOTENT)
@@ -752,14 +883,22 @@ async def delete_relation(relation_id: str) -> str:
 # --- work distribution: the agent loop (claim -> work -> release) ---
 
 
-def _recording(backend: KanbanBackend) -> core.RecordingBackend:
+def _recording(backend: core.CoreBackend) -> core.CoreBackend:
+    """Assert the core stack is present, and hand back the SAME object.
+
+    Not the unwrapped RecordingBackend: the call must keep going through the OUTER
+    decorators (actor policy, board scope), or asking for the layer that implements an
+    operation would be how you skip the layers that guard it.
+    """
     if not core.unwrap(backend, core.RecordingBackend):
         raise ToolError("not_supported: work distribution needs the core stack")
     return backend
 
 
 @mcp.tool(annotations=_RO)
-async def list_work(assignee: str | None = None, include_unassigned: bool = True) -> core.WorkQueue:
+async def list_work(
+    assignee: str | None = None, include_unassigned: bool = True, board_id: str | None = None
+) -> core.WorkQueue:
     """What should I work on? Workable cards for `assignee` (default: YOU, this
     connection's actor) — assigned to you or unassigned, in backlog/ready/started
     columns, cards leased to others excluded. Each item carries its legal transitions,
@@ -768,8 +907,14 @@ async def list_work(assignee: str | None = None, include_unassigned: bool = True
     Ordered: started work first, then actionable, then queued — and WITHIN each of those,
     by `card.priority` (0-10, higher = more urgent; 0 = unprioritised). Priority does not
     outrank the tiers: a P10 backlog card is not offered ahead of the P2 card you already
-    have in flight. Take the top item."""
-    return await _call(_recording(await _get_backend()).list_work(assignee, include_unassigned))
+    have in flight. Take the top item.
+
+    `board_id` narrows the queue to ONE board. Omit it and the queue is actor-scoped ONLY —
+    it spans every board in the store, and the other boards' cards look exactly like yours.
+    If you drive a single board, name it."""
+    return await _call(
+        _recording(await _get_backend()).list_work(assignee, include_unassigned, board_id)
+    )
 
 
 @mcp.tool(annotations=_WRITE)
@@ -955,7 +1100,13 @@ async def capabilities_resource() -> str:
         cap.name.lower(): fulfilment.name.lower()
         for cap, fulfilment in core.fulfilments(backend).items()
     }
-    return json.dumps({"profile": _profile or "default", "capabilities": caps}, indent=2)
+    return json.dumps(
+        # The version is the RUNNING process's, not the source tree's — a server holds the
+        # classes it imported at startup, so this is how a client tells a stale one apart
+        # from a bug.
+        {"version": __version__, "profile": _profile or "default", "capabilities": caps},
+        indent=2,
+    )
 
 
 @mcp.resource("kanban://boards")
@@ -1277,10 +1428,10 @@ def _print_config(harness: str) -> None:
 
 
 def main() -> None:
-    """Entry point: parse args, then serve MCP over stdio."""
+    """Entry point: parse args, then serve MCP over stdio or streamable-HTTP."""
     parser = argparse.ArgumentParser(
         prog="kanban-pro-mcp",
-        description="kanban-pro MCP server (stdio)",
+        description="kanban-pro MCP server (stdio by default, --http for a caged client)",
     )
     parser.add_argument(
         "--profile",
@@ -1293,6 +1444,30 @@ def main() -> None:
         help=(
             f"identity stamped on every write this connection makes (default: ${ACTOR_ENV}"
             " or 'unknown'); convention kind:name, e.g. agent:hermes-engineer, human:jan"
+        ),
+    )
+    parser.add_argument(
+        "--board",
+        action="append",
+        default=None,
+        metavar="BOARD_ID",
+        help=(
+            "board this connection may READ AND WRITE (repeatable); omit both --board and "
+            "--board-ro for every board. Bound "
+            "here, host-side, for the same reason --actor is: on the client's side of the "
+            "socket it is then a fact about which server it reached, not a claim it makes "
+            "about itself. Reads are scoped too, and a call this server cannot resolve to a "
+            "board is refused rather than passed through"
+        ),
+    )
+    parser.add_argument(
+        "--board-ro",
+        action="append",
+        default=None,
+        metavar="BOARD_ID",
+        help=(
+            "board this connection may READ but not write (repeatable). Use with --board to "
+            "give an agent its own board plus sight of a shared one it must not change"
         ),
     )
     parser.add_argument(
@@ -1313,6 +1488,76 @@ def main() -> None:
         ),
     )
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging (stderr)")
+    parser.add_argument("--version", action="version", version=f"kanban-pro {__version__}")
+    parser.add_argument(
+        "--keys",
+        nargs="?",
+        const="",
+        default=None,
+        metavar="FILE",
+        help=(
+            "authenticate every HTTP call against this keyfile, and take the actor and the "
+            f"board scope FROM THE KEY (default {default_keys_path()}, or ${KEYS_ENV}). "
+            "One server then serves every agent, and neither identity nor scope is something "
+            "a client declares about itself. Without it there is no authentication and "
+            "--actor/--board apply to the whole process"
+        ),
+    )
+    parser.add_argument(
+        "--issue-key",
+        default=None,
+        metavar="LABEL",
+        help=(
+            "print a keyfile stanza with a freshly generated token for LABEL, using --actor / "
+            "--board / --board-ro as its identity and scope, and exit. Printed, never written: "
+            "the keyfile holds secrets and stays the operator's"
+        ),
+    )
+    # HTTP exists for ONE reason: a client that cannot spawn this process. A caged
+    # agent in a container has no source tree and no business holding the board's
+    # database — over stdio it would need both, and every guard in core/ would
+    # become advisory because the writer owns the file. Over HTTP it is a client,
+    # and the guards run on this side of the socket where they cannot be bypassed.
+    #
+    # WHO THE WRITES BELONG TO depends on --keys. With a keyfile, the actor and the
+    # board scope are resolved per request from the bearer token, so one process
+    # serves every agent and the audit trail keeps its meaning; the state below the
+    # identity decorators is still one shared stack (config.BackendStack). WITHOUT
+    # one, the actor is bound once at backend construction, so the process is a
+    # single identity and needs its own port per agent.
+    #
+    # BIND LOOPBACK ANYWAY. Unkeyed, whoever reaches the port writes as --actor, so
+    # 127.0.0.1 plus a container route to it is the entire access control. Keyed, the
+    # keyfile is readable by this uid and so is every process running as it — the key
+    # stops accidents and stray clients, not a local attacker. Either way --host is
+    # deliberately not a convenience.
+    parser.add_argument(
+        "--http",
+        action="store_true",
+        help="serve over streamable-HTTP instead of stdio (one process per actor, or --keys)",
+    )
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="bind address for --http (default 127.0.0.1; loopback even with --keys — see notes)",
+    )
+    parser.add_argument(
+        "--allowed-host",
+        action="append",
+        default=[],
+        metavar="HOST:PORT",
+        help=(
+            "Host header the server will accept (repeatable). Default: the bind "
+            "address, localhost, and host.docker.internal, each with the port. "
+            "DNS-rebinding protection stays on either way."
+        ),
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8776,
+        help="port for --http (default 8776)",
+    )
     args = parser.parse_args()
 
     if args.print_config:
@@ -1323,12 +1568,89 @@ def main() -> None:
         _install_skills(Path(args.install_skills).expanduser())
         return
 
+    write_boards = frozenset(args.board) if args.board else None
+    read_boards = frozenset(args.board_ro) if args.board_ro else None
+
+    if args.issue_key:
+        actor = args.actor or os.environ.get(ACTOR_ENV)
+        if not actor:
+            parser.error("--issue-key needs the --actor the key will write as")
+        print(issue_key(args.issue_key, actor, args.board, args.board_ro))
+        return
+
     # stderr only — stdout carries JSON-RPC.
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
-    configure(None, args.profile, args.actor)
+    keyring = None
+    if args.keys is not None:
+        if not args.http:
+            # stdio has one client and no headers to carry a key. A keyfile there would
+            # authenticate nothing while looking like it did.
+            parser.error("--keys applies to --http; over stdio use --actor/--board")
+        try:
+            keyring = KeyRing.load_if_configured(
+                Path(args.keys).expanduser() if args.keys else default_keys_path()
+            )
+        except KeyRingError as exc:
+            parser.error(str(exc))
+
+    configure(None, args.profile, args.actor, write_boards, read_boards, keyed=keyring is not None)
+    if args.http:
+        # Refuse anonymous writes at STARTUP rather than at the first write. Over
+        # stdio an actorless server is merely useless; over HTTP it is a listening
+        # socket that turns every client into `unknown`, and the failure would
+        # surface as a confusing refusal much later. With --keys the actor comes from
+        # each key instead, and the keyfile loader has already rejected an anonymous one.
+        if keyring is None and not (args.actor or os.environ.get(ACTOR_ENV)):
+            parser.error(
+                f"--http requires --actor (or ${ACTOR_ENV}) — one server per actor — or --keys"
+            )
+        mcp.settings.host = args.host
+        mcp.settings.port = args.port
+        # DNS-rebinding protection is ON by default in the MCP SDK and ships with an
+        # EMPTY allowlist, which in practice means only `localhost:<port>` is accepted:
+        # every other Host header is refused with 421 Misdirected Request. A caged
+        # client never sends `localhost` — it dials the bridge, as
+        # `host.docker.internal:8776` — so without this the server answers, the port is
+        # open, TCP connects, and the MCP handshake fails anyway. That is exactly how it
+        # failed: reachability checks passed while the client could not talk to it.
+        #
+        # Keep the protection ON and name the hosts instead of disabling it. The threat
+        # it defends against is real, and a key does not cover it: DNS rebinding turns a
+        # BROWSER into the client, and a browser on a page the attacker controls can be
+        # made to carry a key it already holds.
+        allowed = list(args.allowed_host) or [
+            f"{args.host}:{args.port}",
+            f"localhost:{args.port}",
+            f"host.docker.internal:{args.port}",
+        ]
+        mcp.settings.transport_security = TransportSecuritySettings(
+            allowed_hosts=allowed,
+            allowed_origins=allowed,
+        )
+        logger.info(
+            "kanban-pro MCP server starting on http://%s:%d (profile=%s, identity=%s)",
+            args.host,
+            args.port,
+            args.profile or "default",
+            f"{len(keyring)} key(s): {', '.join(keyring.labels)}" if keyring else args.actor,
+        )
+        if keyring is None:
+            mcp.run(transport="streamable-http")
+            return
+        # Serve the SDK's own ASGI app behind the key guard rather than mcp.run(), which
+        # builds and serves it in one step with nothing to wrap.
+        import uvicorn
+
+        uvicorn.run(
+            PrincipalMiddleware(mcp.streamable_http_app(), keyring),
+            host=args.host,
+            port=args.port,
+            log_level="info",
+        )
+        return
     logger.info(
         "kanban-pro MCP server starting (profile=%s, actor=%s)",
         args.profile or "default",
@@ -1337,4 +1659,4 @@ def main() -> None:
     mcp.run()
 
 
-__all__ = ["configure", "main", "mcp"]
+__all__ = ["configure", "current_backend", "main", "mcp"]

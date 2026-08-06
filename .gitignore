@@ -23,3 +23,6 @@ venv/
 .idea/
 .DS_Store
 *.log
+
+# Serena MCP's per-project state (machine-local; it ships its own .gitignore too)
+.serena/

@@ -10,24 +10,43 @@ you need stability.
 
 ## [Unreleased]
 
-Everything below has landed on `main` but is not tagged. The package still reports
-`0.0.1`.
+Nothing yet.
 
-### Changed
+## [0.1.0] - 2026-08-06
 
-- **Docs now call the engine a state machine, and name the identifiers it will use.** The
-  concept a board enforces is a **state machine** (states + declared transitions) — the docs
-  say so throughout, instead of calling it a "flow". **No API changed**: `set_flow`,
-  `list_flows`, `clear_flow`, `board.flow`, `ext["kanban_pro.flow"]` and
-  `flows-default.yaml` all still ship under exactly those names, and every tool reference
-  and skill file still names what works today. A planned migration to `transitions`-based
-  identifiers (`replace_transitions`, `clear_transitions`, `list_board_transitions`) is
-  documented in [SPEC.md § Terminology](SPEC.md#terminology) — **not implemented, and it
-  will land as a hard cut with no deprecation aliases**, because two names for one
-  operation is worse than one loose name when your callers are agents.
+The first tagged release. Everything here had landed on `main` untagged against a package
+that permanently reported `0.0.1`; this is where that stops. The version is now single-sourced
+and every long-lived surface reports it — `--version`, `GET /api/meta`, `kanban://capabilities` —
+because a server runs the classes it imported at startup, so "which build am I talking to" has
+to be answerable without reading the source tree.
 
 ### Added
 
+- **`list_work(…, board_id=…)` — narrow the queue to one board.** The queue is *actor*-scoped,
+  so without this it spans every board in the store and the other boards' cards look exactly
+  like yours — a poller driving one board cannot tell the difference. An unknown `board_id` is
+  `not_found`, never an empty queue, because "no work" and "no such board" must not be the same
+  answer. On a board-scoped connection, naming a board outside the scope is refused rather than
+  filtered to empty.
+- **The version is single-sourced and readable from a running server.** `kanban_pro.__version__`
+  is the one definition (`pyproject.toml` reads it via hatchling, so the two cannot drift), and
+  every long-lived surface reports it: `kanban-pro-mcp --version`, `kanban-pro-ui --version`,
+  `GET /api/meta`, and the `kanban://capabilities` resource. A server holds the classes it
+  imported at startup, so "which build am I actually talking to" needed an answer that does not
+  come from reading the source tree.
+- **API keys — the key is the identity (`--keys`, HTTP only, off by default).** A keyfile maps
+  each token to the actor it writes as and the boards it may read and write, so one HTTP server
+  serves every agent instead of one process per actor. Clients send `Authorization: Bearer kp_…`;
+  the browser collects its key once from `?key=…` and keeps it in a cookie. `kanban-pro-mcp
+  --issue-key LABEL` prints a stanza with a generated token. The keyfile is refused at load if it
+  is readable by group/other, names an actor that is not `kind:name`, reuses a token, or carries a
+  field kanban-pro does not know. **Without `--keys` there is no authentication and nothing
+  changes** — `--actor` still applies to the whole process, and stdio is untouched.
+- **Per-board access control (`--board`, `--board-ro`), off by default.** Confines a connection to
+  the boards it may write and the boards it may only read. Scope covers **reads too** —
+  `list_boards`, `list_work` and the change feed are filtered — and a call that cannot be resolved
+  to a board is refused rather than passed through. Omit both flags and the connection is
+  unconfined, as before.
 - **Checks — a card's verification contract, and the only card state that gates the flow.**
   `Card.checks[]` + three tools: `declare_checks` (what must be proven — the spec's job),
   `record_check_result(card_id, key, status, evidence)` (what happened — the worker's job), and
@@ -66,40 +85,6 @@ Everything below has landed on `main` but is not tagged. The package still repor
   **Purely additive** — existing agents keep working and simply never call the new tools; with no
   checks declared and no gate configured, nothing changes for any board.
 
-### Changed
-
-- **A Checklist gates nothing, and is no longer described as a "definition of done."** That
-  wording invited the reading that ticking the boxes meant the card was verified. `done` on a
-  checklist item is a note the ticker wrote about itself; verification that blocks a card is a
-  **Check** (above), which may reference a checklist item via `checklist_item_id`.
-- **The work report's `checks` section is narrative only** and no gate reads it. It predates
-  `Card.checks[]` and still works, so existing writers don't break.
-- **`apply_patch` no longer round-trips values through `model_dump()`, and deep-copies them.**
-  `model_copy(update=…)` re-validates nothing and copies nothing: a dumped model-typed field (the
-  new `CardPatch.checks`) landed in the entity as plain **dicts**, and the entity then held a
-  **reference** to the caller's list — mutating the patch afterwards silently mutated the stored
-  card. Both are fixed for every list/dict field, not just `checks`; scalars are unaffected.
-
-- **Card ids are minted by the store, not by the caller.** `Card.id` now defaults to `""`
-  — "mint me one" — and `create_card` fills it in the shape the card's board asks for.
-  Pinning an id still works (migration preserves the source's ids); the MCP/HTTP surface is
-  unchanged, since `id` was already optional there.
-- **`create_card` refuses an id that already exists** (`Conflict`) instead of silently
-  overwriting that card — the guard that makes short random ids safe. Re-importing over
-  existing cards is now explicit: `create_card(card, overwrite=True)`, which is what
-  `kanban-pro-migrate` uses to stay a re-runnable upsert.
-- **Workflow is now board data, not a config file.** Transition rules moved out of
-  `flows-<profile>.yaml` (retired, along with `$KANBAN_PRO_FLOWS`) and onto the board as
-  `board.flow` — allowed moves keyed by **column id**, administered over MCP. New tools:
-  `set_flow`, `set_transitions`, `clear_flow`, and `init_board` (onboard a new board from a
-  preset: `blank` / `simple-kanban` / `docs` / `agent-lifecycle`). `list_flows` now reports
-  each board's flow instead of YAML schemes. Because edges reference the board's own
-  columns, a flow can't dangle: `set_flow` refuses unknown column ids and `delete_column`
-  cascades to strip edges. A per-card inline flow (`ext["kanban_pro.flow"]`) and the
-  `"free-roam"` per-card escape are unchanged. `WORKFLOW` is now reported `polyfilled`
-  wherever the backend doesn't own its own workflow.
-
-### Added
 
 - **Card ids are a board setting — `board.id_scheme`.** A 32-hex uuid is more id than a
   card needs, so a board now says what its cards are called: `short[:N]` (`k7f3q9xw`),
@@ -157,6 +142,51 @@ Everything below has landed on `main` but is not tagged. The package still repor
   idempotent, dry-run first, provenance-stamped. Has moved a real 172-card board.
 - `docs/configuration.md`, `llms.txt`, `CONTRIBUTING.md`.
 
+### Changed
+
+- **Docs now call the engine a state machine, and name the identifiers it will use.** The
+  concept a board enforces is a **state machine** (states + declared transitions) — the docs
+  say so throughout, instead of calling it a "flow". **No API changed**: `set_flow`,
+  `list_flows`, `clear_flow`, `board.flow`, `ext["kanban_pro.flow"]` and
+  `flows-default.yaml` all still ship under exactly those names, and every tool reference
+  and skill file still names what works today. A planned migration to `transitions`-based
+  identifiers (`replace_transitions`, `clear_transitions`, `list_board_transitions`) is
+  documented in [SPEC.md § Terminology](SPEC.md#terminology) — **not implemented, and it
+  will land as a hard cut with no deprecation aliases**, because two names for one
+  operation is worse than one loose name when your callers are agents.
+
+
+- **A Checklist gates nothing, and is no longer described as a "definition of done."** That
+  wording invited the reading that ticking the boxes meant the card was verified. `done` on a
+  checklist item is a note the ticker wrote about itself; verification that blocks a card is a
+  **Check** (above), which may reference a checklist item via `checklist_item_id`.
+- **The work report's `checks` section is narrative only** and no gate reads it. It predates
+  `Card.checks[]` and still works, so existing writers don't break.
+- **`apply_patch` no longer round-trips values through `model_dump()`, and deep-copies them.**
+  `model_copy(update=…)` re-validates nothing and copies nothing: a dumped model-typed field (the
+  new `CardPatch.checks`) landed in the entity as plain **dicts**, and the entity then held a
+  **reference** to the caller's list — mutating the patch afterwards silently mutated the stored
+  card. Both are fixed for every list/dict field, not just `checks`; scalars are unaffected.
+
+- **Card ids are minted by the store, not by the caller.** `Card.id` now defaults to `""`
+  — "mint me one" — and `create_card` fills it in the shape the card's board asks for.
+  Pinning an id still works (migration preserves the source's ids); the MCP/HTTP surface is
+  unchanged, since `id` was already optional there.
+- **`create_card` refuses an id that already exists** (`Conflict`) instead of silently
+  overwriting that card — the guard that makes short random ids safe. Re-importing over
+  existing cards is now explicit: `create_card(card, overwrite=True)`, which is what
+  `kanban-pro-migrate` uses to stay a re-runnable upsert.
+- **Workflow is now board data, not a config file.** Transition rules moved out of
+  `flows-<profile>.yaml` (retired, along with `$KANBAN_PRO_FLOWS`) and onto the board as
+  `board.flow` — allowed moves keyed by **column id**, administered over MCP. New tools:
+  `set_flow`, `set_transitions`, `clear_flow`, and `init_board` (onboard a new board from a
+  preset: `blank` / `simple-kanban` / `docs` / `agent-lifecycle`). `list_flows` now reports
+  each board's flow instead of YAML schemes. Because edges reference the board's own
+  columns, a flow can't dangle: `set_flow` refuses unknown column ids and `delete_column`
+  cascades to strip edges. A per-card inline flow (`ext["kanban_pro.flow"]`) and the
+  `"free-roam"` per-card escape are unchanged. `WORKFLOW` is now reported `polyfilled`
+  wherever the backend doesn't own its own workflow.
+
 ### Fixed
 
 - The web board no longer freezes on writes from another process. A closed `EventSource`
@@ -196,4 +226,5 @@ Stated plainly, because the docs used to imply otherwise:
   reserved). If you distribute a modified version, or run one as a service others can
   reach, you must publish your source.
 
-[Unreleased]: https://github.com/galvani/kanban-pro/commits/main
+[Unreleased]: https://github.com/galvani/kanban-pro/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/galvani/kanban-pro/releases/tag/v0.1.0

@@ -143,6 +143,7 @@ You administer it — workers only follow it.
 - `delete_column(column_id)` — Delete a column permanently. Refused while live cards sit in it — move/archive first.
 - `delete_comment(comment_id)` — Delete a comment permanently.
 - `delete_relation(relation_id)` — Delete a relation permanently.
+- `finish_card(card_id, outcome, report?, checks?, next_role?, reason?, board_id?, idempotency_key?)` — End your turn on a card in ONE call: report + check results + where it goes next.
 - `get_board(board_id)` — Get one board (includes its columns and label registry).
 - `get_card(card_id)` — Get one card (works for archived cards too).
 - `heartbeat_claim(card_id, ttl_seconds?, owner?)` — Renew your live lease on a card while still working it. `owner` must match
@@ -155,7 +156,7 @@ You administer it — workers only follow it.
 - `list_flows()` — Every board's workflow — the allowed column->column moves (by column id) that
 - `list_relations(card_id)` — List a card's typed relations (blocks, parent/child, duplicates, ...).
 - `list_transitions(card_id, board_id?)` — What moves are legal for this card right now, and under which resolved flow.
-- `list_work(assignee?, include_unassigned?)` — What should I work on? Workable cards for `assignee` (default: YOU, this
+- `list_work(assignee?, include_unassigned?, board_id?)` — What should I work on? Workable cards for `assignee` (default: YOU, this
 - `move_card(card_id, to_board_id, to_column_id, position?, force?)` — Move a card within a board it's already on (re-column / re-position).
 - `raise_attention(card_id, reason, for_actor?, severity?)` — Flag a card as needing a decision or input (e.g. a question only a human or a
 - `record_check_result(card_id, key, status, evidence, idempotency_key?)` — Record what happened when you ran a declared check. `status` + `evidence`, against a `key`.

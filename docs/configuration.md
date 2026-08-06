@@ -20,6 +20,8 @@ Every setting has a flag, an env var, or both. Flags win over env vars.
 | Which backend | `--profile <name>` | `KANBAN_PRO_PROFILE` | `default` (native store) |
 | Who is writing | `--actor <kind:name>` | `KANBAN_PRO_ACTOR` | none — **required for writes** |
 | Where the board lives | — | `KANBAN_PRO_DB` | `~/.local/share/kanban-pro/kanban.db` |
+| API keys (HTTP only) | `--keys [file]` | `KANBAN_PRO_KEYS` | off — no authentication |
+| Boards this connection may reach | `--board` / `--board-ro` | — | all of them |
 
 `~/.local/share` follows `XDG_DATA_HOME`, and `~/.config` follows `XDG_CONFIG_HOME`, if
 you set them.
@@ -76,6 +78,88 @@ and permanent. (A board can opt out — see [§3](#3-board-settings-boardext).)
 
 Each harness registers its own copy of the server with its own `--actor`, and they share
 the SQLite store safely.
+
+### API keys — when the actor should not be self-declared
+
+`--actor` is a **claim the client makes about itself**, and `--board` (below) binds a scope
+to the whole process. That is fine when every client spawns its own server over stdio. It
+stops being fine when clients reach a server over HTTP: whoever can dial the port writes as
+that server's actor, so a shared port means one identity for everybody.
+
+A **keyfile** replaces both. Each key carries the actor it writes as and the boards it may
+touch, so one server can serve every agent:
+
+```toml
+# ~/.config/kanban-pro/keys.toml   — chmod 600, or it is refused
+[keys.jan]
+token = "kp_…"
+actor = "human:jan"          # no write/read at all = unconfined
+
+[keys.verde]
+token = "kp_…"
+actor = "agent:verde"
+write = ["verde"]            # may read AND write
+read  = ["shared"]           # may read only
+
+[keys.reporter]
+token = "kp_…"
+actor = "agent:reporter"
+read  = ["shared"]           # `read` with no `write` = a read-only key
+```
+
+Generate a key rather than inventing one — the stanza is printed, never written, because
+the file is yours and holds other secrets:
+
+```bash
+uv run kanban-pro-mcp --issue-key verde --actor agent:verde --board verde --board-ro shared
+```
+
+Then start either surface with `--keys` (the path is optional; it defaults to
+`~/.config/kanban-pro/keys.toml`, or `$KANBAN_PRO_KEYS`):
+
+```bash
+uv run kanban-pro-mcp --http --keys          # one server, every agent
+uv run kanban-pro-ui --keys
+```
+
+Clients send `Authorization: Bearer kp_…`. The browser cannot set a header on a page
+navigation, so it collects its key once from the URL and keeps it in a cookie:
+
+```
+http://127.0.0.1:8747/?key=kp_…      → redirects to /, key parked in a cookie
+```
+
+**All of this is optional, and off unless you pass `--keys`.** Without it there is no
+authentication and `--actor`/`--board` apply to the whole process, exactly as before. `--keys`
+applies to HTTP only: stdio has one client and no headers to carry a key.
+
+What the keyfile refuses, at load time rather than on some later write: a file readable by
+group or other, a token under 24 characters, an actor that is not `kind:name`, two keys
+sharing a token, and any field it does not recognise (a typo'd `writes = […]` would
+otherwise hand out an unconfined key that looks confined in the file).
+
+> **What a key does and does not buy.** Every process on this box runs as the same uid, so a
+> keyfile readable by you is readable by anything running as you — a key stops accidents and
+> stray clients, not a local attacker who goes looking. What it does stop is the frequent,
+> real failure: a harness configured with the wrong actor, an agent reaching a board that is
+> none of its business, and an open write port on a host where anything can dial localhost.
+> Real isolation needs a uid per agent or `SO_PEERCRED` on a unix socket.
+
+### Board scope — confining a connection to its own boards
+
+Independently of keys, a server can be confined host-side:
+
+```bash
+uv run kanban-pro-mcp --actor agent:verde --board verde --board-ro shared
+```
+
+`--board` is read-write, `--board-ro` is read-only, and a board you may write is always a
+board you may read. Reads are scoped too, not just writes: `list_boards`, `list_work` and the
+change feed are filtered, so a confined agent does not enumerate someone else's work. A call
+the server cannot resolve to a board is **refused**, not passed through — the alternative
+fails open, and a scope that silently leaks is worse than none.
+
+Omit both flags and the connection is unconfined, which is what every client gets by default.
 
 ### Where state is kept
 

@@ -37,7 +37,7 @@ from kanban_pro.domain import (
     apply_patch,
 )
 from kanban_pro.domain.ids import IdScheme, parse_scheme
-from kanban_pro.ports import Capability, Conflict, NotFound
+from kanban_pro.ports import Capability, Conflict, NotFound, refuse_malformed_ext
 
 #: random-id mint retries before we call a board's id space exhausted (see _mint_id)
 _MINT_ATTEMPTS = 8
@@ -146,6 +146,11 @@ class NativeStore:
         return card.model_copy(update={"placements": placements})
 
     async def _save_card(self, db: aiosqlite.Connection, card: Card) -> None:
+        # Last gate before the bytes land. Deliberately HERE and not only on the patch: a Card
+        # reaches this point via `model_copy(update=...)`, which does not re-validate, so a
+        # malformed `ext` would serialise cleanly and only fail when another process reads it
+        # back (card bcf69f40, 2026-07-28 — one bad row 500'd the whole board UI).
+        refuse_malformed_ext(card.ext, where=f"save card {card.id!r}")
         # placements are stored ONLY in the placements table (source of truth), not the doc.
         doc = card.model_dump_json(exclude={"placements"})
         await db.execute(
