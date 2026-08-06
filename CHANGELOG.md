@@ -203,6 +203,12 @@ to be answerable without reading the source tree.
 
 ### Fixed
 
+- **The documented install path was broken by MCP SDK 2.0.** `mcp` was required as
+  `>=1.28.1` with no upper bound. SDK v2 (2026-07-28) rebuilt the protocol layer and removed
+  `mcp.server.fastmcp` — the import this server is built on — so `uvx --from git+…`, which
+  resolves from package metadata and never sees `uv.lock`, installed 2.x and died with
+  `ModuleNotFoundError: No module named 'mcp.server.fastmcp'`. Now pinned `>=1.28.1,<2`.
+
 - The web board no longer freezes on writes from another process. A closed `EventSource`
   (server restart, laptop sleep, dropped connection) was never replaced; the stream now
   reconnects with backoff, refreshes on regaining focus or connectivity, and the server
