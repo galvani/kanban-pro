@@ -20,7 +20,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from kanban_pro.api import create_app
-from kanban_pro.auth import COOKIE_NAME, KeyRing, KeyRingError, Principal
+from kanban_pro.auth import COOKIE_NAME, KEYS_CONTENT_ENV, KeyRing, KeyRingError, Principal
 
 JAN = "kp_" + "j" * 40
 VERDE = "kp_" + "v" * 40
@@ -356,3 +356,51 @@ def test_a_keyed_server_refuses_a_call_that_arrives_with_no_principal() -> None:
             asyncio.run(mcp_module.list_boards())
     finally:
         mcp_module.configure(None)  # leave the module as the other tests expect it
+
+
+# ── the ring from the environment (broker-held keys, no file on disk) ────────────────
+
+
+def _ring_toml() -> str:
+    return (
+        "[keys.rook]\n"
+        f'token = "{"kp_" + "R" * 40}"\n'
+        'actor = "agent:rook"\n'
+        'write = ["rook"]\n'
+        'read = ["default"]\n'
+    )
+
+
+def test_the_ring_can_come_from_the_environment_with_no_file(monkeypatch, tmp_path) -> None:
+    """The point of this path: a secret that must be readable on disk to be used is a secret
+    in every backup that touches that disk. A broker holds the ring encrypted and hands it
+    over as env at launch, so there is no keyfile to read, chmod, or forget about."""
+    monkeypatch.setenv(KEYS_CONTENT_ENV, _ring_toml())
+    ring = KeyRing.load_if_configured(tmp_path / "does-not-exist.toml")
+    assert ring is not None and ring.labels == ["rook"]
+    p = ring.resolve("kp_" + "R" * 40)
+    assert p.actor == "agent:rook"
+    assert p.write_boards == frozenset({"rook"}) and p.read_boards == frozenset({"default"})
+
+
+def test_env_ring_is_held_to_the_same_rules_as_a_file(monkeypatch, tmp_path) -> None:
+    """The file-mode check is the only one that cannot apply. Every other validation must,
+    or the environment becomes a way to install a ring that the file loader would refuse."""
+    monkeypatch.setenv(KEYS_CONTENT_ENV, '[keys.weak]\ntoken = "kp_short"\nactor = "agent:x"\n')
+    with pytest.raises(KeyRingError, match="24 characters"):
+        KeyRing.load_if_configured(tmp_path / "nope.toml")
+
+
+def test_two_key_sources_are_refused_rather_than_ranked(monkeypatch, tmp_path) -> None:
+    """Quietly preferring one loads the ring nobody meant, and nothing looks wrong until a
+    token that should have been revoked still works."""
+    keyfile = write_keyfile(tmp_path)
+    monkeypatch.setenv(KEYS_CONTENT_ENV, _ring_toml())
+    with pytest.raises(KeyRingError, match="two key sources"):
+        KeyRing.load_if_configured(keyfile)
+
+
+def test_no_env_and_no_file_says_both_are_missing(monkeypatch, tmp_path) -> None:
+    monkeypatch.delenv(KEYS_CONTENT_ENV, raising=False)
+    with pytest.raises(KeyRingError, match="does not exist"):
+        KeyRing.load_if_configured(tmp_path / "nope.toml")

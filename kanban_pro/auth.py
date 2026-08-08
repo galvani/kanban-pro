@@ -55,6 +55,7 @@ from __future__ import annotations
 
 import hmac
 import logging
+import os
 import secrets
 import tomllib
 from collections.abc import Iterable
@@ -70,6 +71,12 @@ from kanban_pro.ports import Unauthorized
 logger = logging.getLogger("kanban_pro.auth")
 
 KEYS_ENV = "KANBAN_PRO_KEYS"
+
+#: The ring itself, as TOML, in the environment — so a broker (keys-pro) can hold the keys
+#: encrypted and hand them to the server at launch WITHOUT ever writing a keyfile. The
+#: file-based path stays for the hand-managed case; this exists because a secret that has to
+#: be readable on disk to be used is a secret in every backup that touches that disk.
+KEYS_CONTENT_ENV = "KANBAN_PRO_KEYS_TOML"
 
 #: Cookie the browser UI carries, bootstrapped once from `?key=`. A page navigation cannot
 #: set an Authorization header, so without this the UI could not authenticate at all.
@@ -155,11 +162,9 @@ class KeyRing:
     @classmethod
     def load(cls, path: Path) -> KeyRing:
         try:
-            raw = tomllib.loads(path.read_text())
+            text = path.read_text()
         except OSError as exc:
             raise KeyRingError(f"cannot read keyfile {path}: {exc}") from exc
-        except tomllib.TOMLDecodeError as exc:
-            raise KeyRingError(f"keyfile {path} is not valid TOML: {exc}") from exc
 
         # A keyfile the whole machine can read is a keyfile that has already leaked into the
         # next backup or sync. Refuse rather than warn: a warning on stderr of a daemon is a
@@ -170,7 +175,23 @@ class KeyRing:
                 f"keyfile {path} is readable by group/other (mode {mode:03o} bits set) — "
                 f"`chmod 600 {path}`"
             )
+        return cls.loads(text, str(path))
 
+    @classmethod
+    def loads(cls, text: str, source: str) -> KeyRing:
+        """Parse a ring from TOML text. `source` only names it in errors — a path, or
+        `$KANBAN_PRO_KEYS_TOML` when a broker handed it over and there is no file to name.
+
+        Every validation lives here rather than in `load`, so a ring from the environment is
+        held to exactly the same rules as one from disk. The ONLY check that cannot apply is
+        the file mode, because there is no file — which is the point.
+        """
+        try:
+            raw = tomllib.loads(text)
+        except tomllib.TOMLDecodeError as exc:
+            raise KeyRingError(f"keyfile {source} is not valid TOML: {exc}") from exc
+
+        path = source
         keys = raw.get("keys")
         if not isinstance(keys, dict) or not keys:
             raise KeyRingError(f"keyfile {path} has no [keys.<label>] sections")
@@ -201,15 +222,30 @@ class KeyRing:
 
     @classmethod
     def load_if_configured(cls, path: Path | None) -> KeyRing | None:
-        """The opt-in switch: an explicit path must exist, no path means no auth."""
+        """The opt-in switch: `--keys` turns auth on, and decides WHERE the ring comes from.
+
+        Environment first, so a broker can own the keys and no file need exist. If BOTH are
+        present the server REFUSES rather than picking: two credential sources is precisely
+        the situation where quietly choosing one loads the ring nobody meant and nothing looks
+        wrong until an old token still works.
+        """
         if path is None:
             return None
+        content = os.environ.get(KEYS_CONTENT_ENV)
+        if content and path.exists():
+            raise KeyRingError(
+                f"two key sources: ${KEYS_CONTENT_ENV} is set AND the keyfile {path} exists. "
+                f"Pick one — delete the file if the broker owns the keys now, or unset the "
+                f"variable if the file does."
+            )
+        if content:
+            return cls.loads(content, f"${KEYS_CONTENT_ENV}")
         if not path.exists():
-            raise KeyRingError(f"keyfile {path} does not exist")
+            raise KeyRingError(f"keyfile {path} does not exist (and ${KEYS_CONTENT_ENV} is unset)")
         return cls.load(path)
 
 
-def _parse_entry(label: str, entry: Any, path: Path) -> tuple[Principal, str]:
+def _parse_entry(label: str, entry: Any, path: str | Path) -> tuple[Principal, str]:
     if not isinstance(entry, dict):
         raise KeyRingError(f"keyfile {path}: [keys.{label}] must be a table")
     token = entry.get("token")
