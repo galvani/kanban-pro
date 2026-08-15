@@ -592,7 +592,10 @@
                background: oklch(0.32 0.06 var(--sev-h, 70) / 0.18);
                border-radius: 9px; padding: 9px 12px; margin: 8px 0 0; font-size: 12.5px; }
   /* a long dispatcher reason was pushing the whole report below the fold */
-  .attnWhy { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  /* An escalation's reason IS the message — two lines could not hold a question, and
+     nothing ever added `.open`, so `cursor: pointer` invited a click that did nothing.
+     Ten lines shows almost every reason whole; the toggle below makes the rest reachable. */
+  .attnWhy { display: -webkit-box; -webkit-line-clamp: 10; -webkit-box-orient: vertical;
              overflow: hidden; cursor: pointer; }
   .attnWhy.open { display: block; }
   .attnTop { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -2806,7 +2809,7 @@ async function openCard(id, opts = {}) {
           <span class="attnWho">waiting on ${effAtt.for ? agentChip(effAtt.for) : "<b>you</b>"}</span>
           <span class="attnBy">raised by ${agentChip(effAtt.raised_by || "?")}</span>
         </div>
-        <div class="attnWhy">${esc(effAtt.reason || "")}</div>
+        <div class="attnWhy" id="attnWhy" title="click to expand / collapse">${md(effAtt.reason || "")}</div>
         ${pendingQ ? `<div class="attnQ"><b>Question</b> ${md(pendingQ.question || pendingQ.text || "")}</div>` : ""}
         <div class="attnActs">
           <textarea id="attnReply" rows="3"
@@ -2820,7 +2823,7 @@ async function openCard(id, opts = {}) {
                     ? "Dismiss this WITHOUT answering: closes the open question as canceled and clears the flag. The card does not move and no agent is spawned. Use it when the question is moot — or was never a question."
                     : "Dismiss the flag: the problem is handled, but do NOT restart the work. The card does not move and no agent is spawned. Use this when you (or someone else) will take it from here."}"><span class="cdot"></span>Resolve</button>
           <button type="button" class="flowBtn" id="attnRetry" style="--lane-h:70"
-                  title="Dismiss the flag AND put the card back to work: clears the attempt/dispatch counters and moves it to ready, so the dispatcher spawns the assigned agent again. Only useful if you changed something that will make the next run go differently."><span class="cdot"></span>Retry</button>
+                  title="Dismiss the flag AND put the card back to work: clears the attempt/dispatch counters and moves it to ready. Whether anything then PICKS IT UP depends on a dispatcher watching that lane — if none is running, the card simply waits there. Only useful if you changed something that will make the next run go differently."><span class="cdot"></span>Retry</button>
         </div>
       </div>`;
     const reply = $("attnReply");
@@ -2861,6 +2864,10 @@ async function openCard(id, opts = {}) {
       } catch (e) { toast(e.message); }
     };
     $("attnRetry").onclick = () => retryCard(id);
+    /* The `.open` rule existed and nothing ever set it — the reason was permanently
+       clamped and the pointer cursor was a lie. */
+    const why = $("attnWhy");
+    if (why) why.onclick = () => why.classList.toggle("open");
   }
 
   const fmt = ts => ts ? new Date(ts).toLocaleString() : "—";
