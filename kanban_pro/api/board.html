@@ -908,7 +908,8 @@
   .logView .le.tool_use .role { color: var(--ok); }
   /* Step boundaries and token accounting. Real information, but not the run — it recedes further
      than tool output so the eye can fall down the log past it. */
-  .logView .le.meta { color: var(--dim); opacity: .6; font-size: 11px; }
+  .logView .le.meta { color: var(--dim); opacity: .6; font-size: 11px; padding: 1px 0; }
+  .logView .le.meta .lemeta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .logView .le.tool_result { color: var(--dim); }
   /* The agent's own voice — its extended thinking, and its narration in a worker log — reads in
      one colour; the machinery around it (tool calls, results, step markers) stays grey. The log
@@ -3827,11 +3828,19 @@ function logEntryEl(e) {
   /* plain .log lines carry no useful role — label call/result, drop the rest;
      transcript entries keep role (+ kind suffix for tool/thinking). */
   let label;
-  if (e.role === "log") label = { tool_use: "→ call", tool_result: "← result", meta: "·" }[e.kind] || "";
+  if (e.role === "log") label = { tool_use: "→ call", tool_result: "← result" }[e.kind] || "";
   else label = e.role + (e.kind && e.kind !== "text" && e.kind !== "line" ? "/" + e.kind : "");
   const text = e.text || "";
   const head = label ? `<span class="role">${esc(label)}</span>` : "";
   const clock = `<span class="lets">${esc(logClock(e.ts))}</span>`;
+
+  /* Step/token accounting is ONE line and must render as one row. The generic shape below puts
+     the role label and the markdown body in separate block elements inside .lebody, which for a
+     bare one-liner stacked into three rows (clock / marker / text). No label, no markdown. */
+  if (e.kind === "meta") {
+    div.innerHTML = clock + `<div class="lebody"><span class="lemeta">${esc(text)}</span></div>`;
+    return div;
+  }
 
   // a tool payload / JSON fragment: collapse it — it is machine chatter between the sentences
   if (JSON_LINE.test(text) || /^\s*"[\w_]+":/.test(text) || /^\s*[\]}],?\s*$/.test(text)) {
