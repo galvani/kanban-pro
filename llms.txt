@@ -32,7 +32,7 @@ questions — with no bespoke integration per agent.
 Be precise about this. The README marks unbuilt things with 🔜; they are not features.
 
 WORKS:
-- MCP server over stdio: 37 tools + 9 `kanban://` resources. No daemon, no port.
+- MCP server over stdio: 47 tools + 9 `kanban://` resources. No daemon, no port.
 - Native SQLite board (the default). Also a `memory` profile (ephemeral) and a `hermes`
   adapter (drives an existing Hermes harness board).
 - Actor identity: every connection declares `agent:claude-code`, `human:jan`, etc., and
@@ -203,7 +203,7 @@ No clone needed — `uvx` builds it from git. Do the work; don't hand them comma
 
 4. Reconnect the harness (Claude Code: restart the session; `/mcp` to inspect), then prove
    it works with the tools themselves rather than trusting the config: list the tools
-   (~37) and resources (9), read `kanban://capabilities`, create a board, create a card,
+   (~47) and resources (9), read `kanban://capabilities`, create a board, create a card,
    move it, call `list_changes` and confirm the events carry their actor. Archive the card
    before deleting it — a delete on a live card is refused, and that refusal is the safety
    feature working. Report what you actually observed.
