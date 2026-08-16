@@ -496,6 +496,61 @@ async def _stamped_log_lines(tmp_path) -> None:  # type: ignore[no-untyped-def]
     assert entries[2]["ts"] is None and entries[2]["text"].startswith("[not a stamp]")
 
 
+def test_opencode_worker_log_is_structured_not_a_grey_wall(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    asyncio.run(_opencode_log_markers(tmp_path))
+
+
+async def _opencode_log_markers(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """The SECOND worker-log format — opencode's, tee'd by `run-worker`.
+
+    The parser was written for the retired kanban-dispatcher (`[HH:MM:SS] `, `[assistant] `,
+    `[tool] `). opencode stamps a BARE `HH:MM:SS  `, marks prose `[text] `, calls `→ `, indents
+    the result and prefixes step accounting with `· `. None of that matched, so every line of a
+    current worker log fell through to an untagged `line` — the log the human actually reads
+    today rendered as one undifferentiated wall.
+
+    The briefing that opens the file is indented markdown and must NOT read as tool output:
+    a result belongs to a call, and no call has happened yet.
+    """
+    backend = _stack()
+    board, card = await _seed(backend)
+    wlog = tmp_path / f"{card.id}-prepare.log"
+    wlog.write_text(
+        "- You are running on **claude2-pro-opus-4-8** (off-box).\n"
+        "  `architect.prefers` = ['claude2-pro-opus-4-8']\n"
+        "work kanban task abc\n"
+        "14:22:11  [text] I'll look at the card first.\n"
+        '14:22:11  → kanban-pro_get_card({"card_id": "abc"})\n'
+        '    { "id": "abc", "title": "a card" }\n'
+        "14:22:11  · step finished (tool-calls) · tokens in=4173 out=2\n"
+        "14:22:17  [text] Two things stand out:\n"
+        "1. The card already carries a work report.\n"
+    )
+    await backend.update_card(
+        card.id, CardPatch(ext={"session": {"log": str(wlog), "kind": "log"}})
+    )
+    async with _client(backend) as client:
+        entries = (await client.get(f"/api/cards/{card.id}/session-log")).json()["entries"]
+
+    assert [(e["role"], e["kind"]) for e in entries] == [
+        ("log", "line"),  # briefing prose
+        ("log", "line"),  # indented, but no call has happened — NOT a tool result
+        ("log", "line"),  # the dispatch prompt
+        ("assistant", "text"),
+        ("log", "tool_use"),
+        ("log", "tool_result"),  # indented, and it follows a call
+        ("log", "meta"),  # step/token accounting recedes furthest
+        ("assistant", "text"),
+        ("assistant", "text"),  # unmarked continuation of the message above
+    ]
+    # the bare clock is lifted out of the text, so the viewer can column it
+    assert entries[3]["ts"] == "14:22:11"
+    assert entries[3]["text"] == "I'll look at the card first."
+    # the arrow is framing, not content — the viewer labels the row from `kind`
+    assert entries[4]["text"].startswith("kanban-pro_get_card(")
+    assert entries[6]["text"].startswith("step finished")
+
+
 def test_worker_log_markers_separate_the_agent_from_the_machinery(tmp_path) -> None:  # type: ignore[no-untyped-def]
     asyncio.run(_worker_log_markers(tmp_path))
 

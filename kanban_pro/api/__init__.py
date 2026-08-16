@@ -214,7 +214,11 @@ def _summarize_transcript_obj(obj: object) -> list[dict[str, object]]:
 #: deliberately bare. Lifted out of the text so the viewer can column it instead of leaving a
 #: clock in the middle of the agent's sentence. A clock, not a date: it is what a human reads,
 #: and the card already says which day the session ran.
-_LOG_TS_RE = re.compile(r"^\[(\d{2}:\d{2}:\d{2})\]\s+")
+#: Two producers, two shapes. The retired kanban-dispatcher wrote `[HH:MM:SS] `; `run-worker`
+#: tees opencode's own stream, which stamps a BARE `HH:MM:SS` followed by two spaces. Only the
+#: bracketed form was matched, so every line of a current worker log kept its clock inside the
+#: text and matched none of the markers below — the whole log rendered as one grey wall.
+_LOG_TS_RE = re.compile(r"^(?:\[(\d{2}:\d{2}:\d{2})\]\s+|(\d{2}:\d{2}:\d{2})\s{2})")
 
 #: The dispatcher frames each record in a worker log with a marker: `[assistant] <prose>` for the
 #: agent's own words, `[tool] name(args) completed` for a call, `[step done: ...]` for a step
@@ -222,13 +226,20 @@ _LOG_TS_RE = re.compile(r"^\[(\d{2}:\d{2}:\d{2})\]\s+")
 #: the current format fell through to a plain `line` — the agent's reasoning was tagged, and
 #: rendered, exactly like the tool chatter surrounding it. That is the whole log reading as one
 #: undifferentiated grey wall.
-_LOG_ASSISTANT_RE = re.compile(r"^\[assistant\]\s?")
-_LOG_MARKER_RE = re.compile(r"^\s*(?:\[tool\]|\[step\b|\[called |Tool result|Tool error)")
+#: opencode marks the agent's own prose `[text] `; the dispatcher used `[assistant] `.
+_LOG_ASSISTANT_RE = re.compile(r"^(?:\[assistant\]|\[text\])\s?")
+_LOG_MARKER_RE = re.compile(
+    r"^\s*(?:\[tool\]|\[step\b|\[called |Tool result|Tool error|\d{2}:\d{2}:\d{2}\s{2})"
+)
+#: opencode's tool call: `→ name({json})`. Its RESULT is the following indented block, carrying
+#: no marker of its own, and its step/token accounting lines start `· `.
+_LOG_CALL_RE = re.compile(r"^\s*(?:→|->)\s")
+_LOG_META_RE = re.compile(r"^\s*(?:·|·)\s")
 #: `--- worker start <iso> ---`: a run boundary the dispatcher writes between attempts on one card
 _LOG_SEPARATOR_RE = re.compile(r"^-{3,}\s")
 
 
-def _log_line_entry(ln: str, *, continued: bool = False) -> dict[str, object]:
+def _log_line_entry(ln: str, *, continued: bool = False, after_call: bool = False) -> dict[str, object]:
     """A plain .log line (e.g. a dispatcher worker log): the content is often
     JSON-serialized agent I/O, so de-escape \\n/\\t/\\" to render real line breaks
     instead of a wall of literal escapes, and tag call/result lines so the viewer
@@ -238,14 +249,29 @@ def _log_line_entry(ln: str, *, continued: bool = False) -> dict[str, object]:
     `_parse_session_lines`, which owns that state.
     """
     text = ln.replace("\\n", "\n").replace("\\t", "\t").replace('\\"', '"')
+    # Indentation is the ONLY thing marking an opencode tool result, so read it before any
+    # lstrip. A stamped line is never a result — opencode indents results and stamps nothing.
+    indented = ln[:1].isspace()
     ts: str | None = None
     if stamped := _LOG_TS_RE.match(text):
-        ts, text = stamped.group(1), text[stamped.end() :]
+        ts = stamped.group(1) or stamped.group(2)
+        text = text[stamped.end() :]
     head = ln.lstrip()
-    if head.startswith(("[called ", "[tool] ")):
-        return {"ts": ts, "role": "log", "kind": "tool_use", "text": text}
-    if head.startswith(("Tool result", "Tool error")):
-        return {"ts": ts, "role": "log", "kind": "tool_result", "text": text}
+    if head.startswith(("[called ", "[tool] ")) or _LOG_CALL_RE.match(text):
+        return {"ts": ts, "role": "log", "kind": "tool_use", "text": _LOG_CALL_RE.sub("", text, 1)}
+    # `not continued` matters: the agent's own prose can be indented too (a nested markdown
+    # list), and mislabelling the middle of its reasoning as tool output is the exact greying-out
+    # this change exists to undo.
+    # `not _LOG_MARKER_RE` matters for the DISPATCHER format, whose `[step done: ...]` is itself
+    # indented and follows a call — without it, a step boundary reads as that call's output.
+    if head.startswith(("Tool result", "Tool error")) or (
+        indented and ts is None and not continued and after_call and not _LOG_MARKER_RE.match(ln)
+    ):
+        return {"ts": ts, "role": "log", "kind": "tool_result", "text": text.strip()}
+    # Step boundaries and token accounting: real information, but not the agent talking. Its own
+    # kind so the viewer can recede it rather than colouring it like prose.
+    if _LOG_META_RE.match(text):
+        return {"ts": ts, "role": "log", "kind": "meta", "text": _LOG_META_RE.sub("", text, 1)}
     if spoken := _LOG_ASSISTANT_RE.match(text):
         # drop the marker: the viewer labels the row from `role`, so keeping it prints the word
         # twice — and it is the agent's sentence that should start the line, not our framing
@@ -267,12 +293,17 @@ def _parse_session_lines(lines: list[str], kind: str) -> list[dict[str, object]]
         # tail. It degrades to the old behaviour — an untagged line — never to a wrong one.
         plain: list[dict[str, object]] = []
         continued = False
+        # An indented line is opencode's tool OUTPUT — but only after a call. The dispatch
+        # briefing that opens every worker log is indented markdown, and without this it was
+        # rendered as the result of a call that had not happened yet.
+        after_call = False
         for ln in lines:
             if not ln.strip():
                 continue
             boundary = bool(_LOG_MARKER_RE.match(ln) or _LOG_SEPARATOR_RE.match(ln))
-            entry = _log_line_entry(ln, continued=continued and not boundary)
+            entry = _log_line_entry(ln, continued=continued and not boundary, after_call=after_call)
             continued = entry["role"] == "assistant"
+            after_call = entry["kind"] in ("tool_use", "tool_result")
             plain.append(entry)
         return plain
     out: list[dict[str, object]] = []
