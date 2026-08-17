@@ -43,7 +43,11 @@ WORK_REPORT_VERSION = 1
 VERSION_KEY = "_v"
 
 LIST_SECTIONS = frozenset({"questions", "findings", "plan", "needs", "analysis_log", "checks"})
-SINGLETON_SECTIONS = frozenset({"about", "handoff", "verdict"})
+# `estimate` (2026-08-17): one object per card — size/working_set/effort/confidence/
+# calibration/ticket_estimate. Verde's prepare roles are gated on filing it
+# (ext.work.report_required), which is how its absence from this vocabulary surfaced:
+# the gate demanded a section record_work_report refused to accept.
+SINGLETON_SECTIONS = frozenset({"about", "handoff", "verdict", "estimate"})
 VALID_SECTIONS = LIST_SECTIONS | SINGLETON_SECTIONS
 VALID_OPS = frozenset({"upsert", "replace", "remove"})
 
