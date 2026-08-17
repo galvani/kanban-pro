@@ -1,5 +1,29 @@
 # kanban-pro — Journal
 
+## 2026-08-17 — The board grew into wide windows, and previews stopped showing syntax
+
+The UI was designed thin and Jan now runs it wide, which surfaced two defects on the card
+face. The latest-comment preview was hard-capped at `body[:120]` server-side — it ended
+mid-word with no ellipsis ("…matches the orderi"), which read as a rendering bug, not a
+preview. The cap is now 600, cut on a word with a real ellipsis, and it only bounds the
+payload: the tile's two-line CSS clamp does the visible cut, so a wider column simply shows
+more. Lanes themselves now grow into spare width (`flex: 1 0 306px`, capped at 480px so a
+near-empty board doesn't stretch cards into ribbons); collapsed lanes stay fixed.
+
+Second: that same preview showed raw markdown — `**only**`, backticks — next to a card
+dialog that renders it. The rule now is: content panes render markdown (report list items
+joined the club via `mdInline`, matching their sibling strings), and one/two-line plain
+slots — tile preview, feed rows, the status sentence — run through a new `stripMd()` that
+strips exactly the subset `md()` renders. Showing the words without the syntax, never the
+syntax raw.
+
+Also: "I see agent but no model." Run entries in `ext["kanban_pro.sessions"]` now carry
+`model`/`where` (stamped by the dispatcher), and everywhere a run is shown — the tile's
+live chip, the dialog's NOW line, the dashboard run tiles and running-session rail, the
+session picker — says "prepare · Qwen3.8-27B", with `where` as a tooltip. Entries without
+the keys (all history) show exactly what they did before; `where: "unknown"` is treated as
+absent rather than printed.
+
 ## 2026-08-06 — Auth had two holes, and both were the same mistake
 
 Jan, on reading it back: *"when enabled, the key is required, when no permission granted,

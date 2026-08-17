@@ -87,6 +87,20 @@ _SESSION_LIVE_S = 90.0
 _COOKIE_MAX_AGE = 30 * 24 * 3600
 
 
+def _comment_preview(body: str, limit: int = 600) -> str:
+    """Latest-comment preview for the card tile.
+
+    The tile clamps this with CSS (two lines, own ellipsis), so the cap here only bounds the
+    payload — it must comfortably exceed what two lines can hold at any column width. When the
+    cap does bite, cut on a word and mark it: the old hard ``body[:120]`` ended mid-word with
+    no ellipsis, which read as a rendering bug rather than a preview.
+    """
+    if len(body) <= limit:
+        return body
+    words = body[:limit].rsplit(maxsplit=1)
+    return (words[0] if len(words) > 1 else body[:limit]) + "…"
+
+
 def _session_sources(ext: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Every session bound to a card, worker first, in the order the viewer should offer them.
 
@@ -107,6 +121,10 @@ def _session_sources(ext: Mapping[str, Any]) -> list[dict[str, Any]]:
                 "kind": sess.get("kind"),
                 "actor": sess.get("actor"),
                 "runtime": sess.get("runtime"),
+                # newer dispatcher entries stamp what the run actually served on; absent on
+                # older cards, and the viewer degrades to not mentioning a model at all
+                "model": sess.get("model") or work.get("model"),
+                "where": sess.get("where") or work.get("where"),
             }
         )
     bound = ext.get("kanban_pro.sessions")
@@ -119,6 +137,8 @@ def _session_sources(ext: Mapping[str, Any]) -> list[dict[str, Any]]:
                     "kind": b.get("kind"),
                     "actor": b.get("actor"),
                     "runtime": b.get("runtime"),
+                    "model": b.get("model"),
+                    "where": b.get("where"),
                     "at": b.get("at"),
                 }
             )
@@ -239,7 +259,9 @@ _LOG_META_RE = re.compile(r"^\s*(?:·|·)\s")
 _LOG_SEPARATOR_RE = re.compile(r"^-{3,}\s")
 
 
-def _log_line_entry(ln: str, *, continued: bool = False, after_call: bool = False) -> dict[str, object]:
+def _log_line_entry(
+    ln: str, *, continued: bool = False, after_call: bool = False
+) -> dict[str, object]:
     """A plain .log line (e.g. a dispatcher worker log): the content is often
     JSON-serialized agent I/O, so de-escape \\n/\\t/\\" to render real line breaks
     instead of a wall of literal escapes, and tag call/result lines so the viewer
@@ -585,7 +607,7 @@ def create_app(
                 comments = await be.list_comments(card.id)
                 if comments:
                     last = max(comments, key=lambda c: c.created_at or "")
-                    card.ext["_last_comment"] = last.body[:120]
+                    card.ext["_last_comment"] = _comment_preview(last.body)
             except Exception:
                 pass
             claim = live.get(card.id)

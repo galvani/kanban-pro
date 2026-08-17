@@ -72,8 +72,12 @@
   #board { flex: 1; display: flex; gap: 12px; padding: 14px; overflow-x: auto; overflow-y: hidden;
            align-items: flex-start; height: 100%; }
   /* --lane-h: the column's hue, set per-column in JS from its category (see LANE_HUE) */
+  /* lanes GROW into spare width (the layout was designed thin; on a wide window fixed 306px
+     lanes left a third of the screen empty and every preview cramped) — capped so a near-empty
+     board doesn't stretch cards into unreadable ribbons; 306px stays the floor when lanes
+     outnumber the space, and the row still scrolls sideways exactly as before */
   .col { background: var(--panel); border: 1px solid oklch(0.29 0.01 260); border-radius: 11px;
-         flex: none; width: 306px; max-height: 100%; display: flex; flex-direction: column;
+         flex: 1 0 306px; max-width: 480px; max-height: 100%; display: flex; flex-direction: column;
          overflow: hidden; transition: width .2s; }
   .col h2 { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em;
             margin: 0; padding: 10px 13px; display: flex; align-items: center; gap: 8px;
@@ -87,7 +91,7 @@
                        color: oklch(0.85 0.10 var(--lane-h, 260)); }
   .col.empty h2 { color: oklch(0.62 0.03 var(--lane-h, 260)); }
   /* collapsed lane: a 44px vertical rail — the name stays readable, the cards fold away */
-  .col.collapsed { width: 44px; }
+  .col.collapsed { flex: none; width: 44px; }
   /* A folded lane stacks its name DOWNWARD with the letters still UPRIGHT (text-orientation:
      upright) — a 90°-rotated word makes you tilt your head, and the count especially: it is the
      one thing you fold the lane in order to keep seeing. Nothing here is rotated. */
@@ -196,6 +200,8 @@
              border: 1px solid oklch(0.45 0.08 var(--chip-h, 260) / 0.5); border-radius: 10px;
              max-width: 320px; transition: background .15s; }
   .runTile:hover { background: oklch(0.32 0.04 var(--chip-h, 260) / 0.7); }
+  /* the model a run is on — quiet, mono, next to the agent's name wherever a run is shown */
+  .runModel { font-family: var(--mono); font-size: 10.5px; color: var(--dim); font-weight: 500; }
   .runTile .agentAnim { margin: 0; width: 38px; height: 38px; }
   .runTile .agentAnim svg { width: 38px; height: 38px; }
   .runTile .rtBody { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -1306,6 +1312,7 @@ const verbPool = actor => AGENT_VERBS[animFor(actor)] || AGENT_VERBS.orchestrato
    it, so it fills in once you are watching a session and the whimsy pool covers everything else. */
 let lastThinking = { cardId: null, text: "" };
 let verbActor = null;                       // whose verb the header is currently showing
+let verbRun = null;                         // that agent's run entry (model/where), when stamped
 
 const lastLine = s => String(s || "").split("\n").map(l => l.trim()).filter(Boolean).pop() || "";
 
@@ -1317,7 +1324,7 @@ const isAgentVoice = e => e.kind === "thinking" || (e.role === "assistant" && e.
 
 function updateAgentVerb() {
   paintAgentVerb($("dlgAgentVerb"), verbActor,
-    lastThinking.cardId === openCardId ? lastThinking.text : "");
+    lastThinking.cardId === openCardId ? lastThinking.text : "", verbRun);
 }
 
 /** Drive a breathing, rotating status verb into `el`, or stop+hide it when `actor` is falsy.
@@ -1326,7 +1333,7 @@ function updateAgentVerb() {
     `thinking`, when present, WINS: the pool exists so a long run doesn't read as frozen, and an
     actual sentence from the agent does that job better. The pool stays as the fallback — before
     the first thinking block, and on a card whose log nobody is watching. */
-function paintAgentVerb(el, actor, thinking) {
+function paintAgentVerb(el, actor, thinking, run) {
   if (!el) return;
   if (el._verbTimer) { clearInterval(el._verbTimer); el._verbTimer = null; }
   el.classList.remove("swap", "think");   // a re-paint mid-fade must not leave a word stuck at opacity 0
@@ -1335,9 +1342,14 @@ function paintAgentVerb(el, actor, thinking) {
   el.style.setProperty("--chip-h", agentHue(actor));
   el.hidden = false;
   const who = String(actor).split(":").pop();  // short name: "builder-coder", "reviewer", …
+  // "prepare · Qwen3.8-27B": the MODEL is the answer to "what is actually working right now" —
+  // shown only when the run stamped one (older entries carry no model; say nothing, not "?")
+  const where = run ? runWhere(run) : "";
+  const whoTag = `<span class="verbWho"${where ? ` title="${esc(where)}"` : ""}>${esc(who)}${
+    run && run.model ? ` · ${esc(run.model)}` : ""}</span>`;
   if (thinking) {
     el.classList.add("think");
-    el.innerHTML = `<span class="verbWho">${esc(who)}</span><span class="verbText"></span>`;
+    el.innerHTML = `${whoTag}<span class="verbText"></span>`;
     el.lastChild.textContent = thinking;  // textContent, not innerHTML — this is raw model output
     el.title = thinking;                  // the slot is width-capped; the tooltip carries the rest
     return;
@@ -1345,7 +1357,7 @@ function paintAgentVerb(el, actor, thinking) {
   const pool = verbPool(actor);
   let i = Math.floor(Math.random() * pool.length);
   const longest = pool.reduce((a, b) => (b.length > a.length ? b : a));
-  el.innerHTML = `<span class="verbWho">${esc(who)}</span><span class="verbWrap"><span class="verbSizer"></span><span class="verbText"></span></span>`;
+  el.innerHTML = `${whoTag}<span class="verbWrap"><span class="verbSizer"></span><span class="verbText"></span></span>`;
   const wrap = el.children[1], sizer = wrap.firstChild, text = wrap.lastChild;
   sizer.textContent = longest;              // holds the slot open; the live word is layered over it
   const paint = () => { text.textContent = pool[i++ % pool.length]; };   // CSS ::after adds the ellipsis
@@ -1357,9 +1369,10 @@ function paintAgentVerb(el, actor, thinking) {
   }, 3200);
 }
 
-const showAgentAnim = actor => {
+const showAgentAnim = (actor, run) => {
   paintAgentAnim($("dlgAgent"), actor);
   verbActor = actor;
+  verbRun = run || null;
   updateAgentVerb();
 };
 
@@ -1367,6 +1380,23 @@ const agentChip = (actor, extra = "") => {
   const name = String(actor ?? "").split(":").pop();
   return `<span class="chip ${extra}" style="--chip-h:${agentHue(name)}"><span class="cdot"></span>${esc(name)}</span>`;
 };
+
+/* WHAT MODEL a role's run is on. The dispatcher stamps per-role entries into
+   ext["kanban_pro.sessions"] — newer ones carry `model` ("Qwen3.8-27B") and `where`
+   ("on-box"/"off-box"/"unknown"). Older entries have neither: return {} and the caller shows
+   what it always did — an agent name with no model is history, not an error. Prefer the entry
+   for the asked-for role; else whichever entry says it is running right now. */
+function sessionRun(ext, role) {
+  const sessions = (ext || {})["kanban_pro.sessions"];
+  if (!sessions || typeof sessions !== "object") return {};
+  const shortRole = r => String(r || "").split(":").pop();
+  const want = shortRole(role);
+  const entries = Object.entries(sessions).filter(([, e]) => e && typeof e === "object");
+  const hit = entries.find(([r]) => shortRole(r) === want) || entries.find(([, e]) => e.state === "running");
+  return hit ? hit[1] : {};
+}
+//: "unknown" is stamped when the writer could not tell — showing it would be placeholder noise
+const runWhere = run => (run.where && run.where !== "unknown" ? String(run.where) : "");
 
 const $ = id => document.getElementById(id);
 const api = async (path, opts) => {
@@ -1463,7 +1493,10 @@ function cardEl(card) {
   const owner = ext._claim ? String(ext._claim.owner).split(":").pop() : null;
   if (ext._claim) {
     const hasLog = !!((ext.session || {}).log || (ext.work || {}).log);
-    chips.push(`<span class="chip live" title="claimed by ${esc(ext._claim.owner)}${hasLog ? " · session log linked" : ""}"><span class="cdot"></span>▶ ${esc(owner)}${hasLog ? " 📜" : ""}</span>`);
+    // "prepare" alone answers WHO but not WHAT IS RUNNING — carry the model when the run stamped one
+    const run = sessionRun(ext, owner);
+    const where = runWhere(run);
+    chips.push(`<span class="chip live" title="claimed by ${esc(ext._claim.owner)}${run.model ? ` · ${esc(run.model)}${where ? ` (${esc(where)})` : ""}` : ""}${hasLog ? " · session log linked" : ""}"><span class="cdot"></span>▶ ${esc(owner)}${run.model ? ` · ${esc(run.model)}` : ""}${hasLog ? " 📜" : ""}</span>`);
   }
   for (const a of card.assignees || []) {
     if (a === owner) continue;                       // already shown, as the running chip
@@ -1488,7 +1521,7 @@ function cardEl(card) {
   const when = age(card.updated_at || card.created_at);
   el.innerHTML = `<div class="badges">${chips.join("")}</div>
                   <div class="t">${esc(card.title)}</div>
-                  ${ext._last_comment ? `<div class="preview">${esc(ext._last_comment)}</div>` : ""}
+                  ${ext._last_comment ? `<div class="preview">${esc(stripMd(ext._last_comment))}</div>` : ""}
                   <div class="sub">
                     <span class="hash">${esc(card.id.slice(0, 10))}</span>
                     <button type="button" class="copy" title="Copy card id">copy id</button>
@@ -1577,6 +1610,23 @@ function md(src) {
     }
   }
   return out.join("");
+}
+
+/* Plain-TEXT view of markdown, for the one/two-line clamped previews (card tile, feed rows,
+   the status sentence). Those slots show comment CONTENT but cannot hold block markup, so the
+   choice is strip or show the syntax raw — and raw `**only**` / backticks next to a rendered
+   description reads as a bug. Strips exactly the subset md() renders; anything else passes
+   through untouched. Output is TEXT: callers still esc() it before injecting. */
+function stripMd(src) {
+  let s = String(src ?? "").replace(/\r\n?/g, "\n");
+  s = s.replace(/^```.*$/gm, "");                          // fence markers; the code itself stays
+  s = s.replace(/^#{1,6}\s+/gm, "");                       // heading hashes
+  s = s.replace(/^\s*[-*+]\s+/gm, "");                     // list bullets (numbers may stay: "1." reads fine)
+  s = s.replace(/`([^`]+)`/g, "$1");
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, "$1");       // link -> its text
+  s = s.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/__([^_]+)__/g, "$1");
+  s = s.replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1$2").replace(/(^|[^_\w])_([^_\s][^_]*)_/g, "$1$2");
+  return s.replace(/\n{2,}/g, "\n").trim();
 }
 
 /* Drop-to-move, shared by real lanes and the ghost lanes surfaced during a drag. */
@@ -1841,7 +1891,7 @@ function renderReportList(title, rows, cardId, kind) {
       ? `<div class="objGrid" style="margin-top:4px">${extras.map(([k, v]) => {
           const label = esc(k.replace(/_/g, " "));
           const val = typeof v === "string" ? md(v) : Array.isArray(v)
-            ? v.map(i => typeof i === "string" ? esc(i) : renderInlineItem(i)).join("<br>")
+            ? v.map(renderInlineItem).join("<br>")
             : esc(JSON.stringify(v, null, 1).slice(0, 200));
           return `<span class="objKey">${label}</span><span class="objVal">${val}</span>`;
         }).join("")}</div>`
@@ -1886,9 +1936,11 @@ function renderChecks(checks) {
 }
 
 function renderInlineItem(v) {
-  if (typeof v === "string") return esc(v);
+  // mdInline, like every sibling string in the report: a `path` or **emphasis** in a plan step
+  // must not read raw next to a rendered finding one row up
+  if (typeof v === "string") return mdInline(esc(v));
   const txt = v.text || v.note || v.title || JSON.stringify(v).slice(0, 120);
-  return esc(txt);
+  return mdInline(esc(txt));
 }
 
 const REPORT_SECTION_LABELS = {
@@ -2001,7 +2053,8 @@ function statusLine(card, ext, claim, missing) {
      what it wants doing — the handoff's instruction, or the reason on the flag — and burying that
      two panes away is what makes a card feel like it suggests nothing. */
   const ho = wr.handoff && typeof wr.handoff === "object" ? wr.handoff : {};
-  const short = t => { t = String(t || ""); return t.length > 150 ? t.slice(0, 148) + "…" : t; };
+  // stripMd: this sentence is plain text (esc'd on render), so raw `**`/backticks would show
+  const short = t => { t = stripMd(t); return t.length > 150 ? t.slice(0, 148) + "…" : t; };
   const doNext = ho.explicit_instruction || ho.instruction || ho.next || ho.text || "";
   const nextActor = ho.next_actor ? String(ho.next_actor).split(":").pop() : "";
   /* The gate is `card.checks` — the declared contract, resolved with evidence. `wr.checks` is
@@ -2202,7 +2255,7 @@ function renderFindings(title, rows, kind) {
       ${extra.length ? `<div class="objGrid" style="margin-top:4px">${extra.map(([k, v]) =>
           `<span class="objKey">${esc(k.replace(/_/g, " "))}</span><span class="objVal">${
             typeof v === "string" ? md(v)
-            : Array.isArray(v) ? v.map(i => typeof i === "string" ? esc(i) : renderInlineItem(i)).join("<br>")
+            : Array.isArray(v) ? v.map(renderInlineItem).join("<br>")
             : esc(JSON.stringify(v))}</span>`).join("")}</div>` : ""}
     </div>`;
   }).join(""));
@@ -2785,7 +2838,8 @@ async function openCard(id, opts = {}) {
   $("dlgTitle").dataset.raw = card.title;   // the editor round-trips the STORED title, tag and all
   $("dlgTitle").hidden = false;
   $("dlgTitleEditor").hidden = true;
-  showAgentAnim(d.claim ? d.claim.owner : null);   // only while someone actually holds the lease
+  showAgentAnim(d.claim ? d.claim.owner : null,    // only while someone actually holds the lease
+                d.claim ? sessionRun(card.ext, d.claim.owner) : null);
   $("dlgNow").hidden = !d.claim;
 
   const scheme = trans ? (trans.resolved_scheme || "backend workflow") : "?";
@@ -3350,12 +3404,13 @@ function digest(e, audit = false) {
       // t_3302" is a fact with the content removed; the body is fetched and cached (see
       // commentCache) so the feed says WHAT was said.
       return { label: "commented", hue: 175, cardId,
-               text: short(commentCache.get(e.entity_id) ?? "…") };
+               // stripMd: a feed row is a single plain line — show the words, not the syntax
+               text: short(stripMd(commentCache.get(e.entity_id) ?? "…")) };
     case "attention.raised":
       return { label: (d.severity || "block").toUpperCase(), hue: d.severity === "warn" ? 70 : d.severity === "info" ? 250 : 15,
-               cardId, text: short(d.reason) + (d.for_actor ? ` → ${String(d.for_actor).split(":").pop()}` : "") };
+               cardId, text: short(stripMd(d.reason)) + (d.for_actor ? ` → ${String(d.for_actor).split(":").pop()}` : "") };
     case "attention.cleared":
-      return { label: "resolved", hue: 150, cardId, text: short(d.resolution) };
+      return { label: "resolved", hue: 150, cardId, text: short(stripMd(d.resolution)) };
     default:
       return { label: e.op, hue: OP_HUE[e.op] ?? 260, cardId, text: e.entity };
   }
@@ -3585,8 +3640,9 @@ async function renderRunningSession() {
   }
   host.innerHTML = running.map(c => {
     const claim = c.ext._claim;
+    const run = sessionRun(c.ext, claim.owner), where = runWhere(run);
     return `<div class="attnCard" style="--sev-h:150;cursor:pointer" onclick="$('dashDlg').close();openCard('${esc(c.id)}')">
-      <div class="row">${agentChip(claim.owner)}<span class="age">lease until ${new Date(claim.expires_at).toLocaleTimeString()}</span></div>
+      <div class="row">${agentChip(claim.owner)}${run.model ? `<span class="runModel"${where ? ` title="${esc(where)}"` : ""}>${esc(run.model)}</span>` : ""}<span class="age">lease until ${new Date(claim.expires_at).toLocaleTimeString()}</span></div>
       <div class="key">${esc(c.id)}</div>
       <div class="ttl">${esc(c.title)}</div>
       <div class="why">Open the card to tail its session log.</div>
@@ -3610,15 +3666,18 @@ async function renderActiveRuns() {
   const rows = running.map(c => {
     const owner = String(c.ext._claim.owner);
     const who = owner.split(":").pop();
+    // the MODEL this run is on, when the dispatcher stamped one — "prepare" names the role,
+    // and "which model is actually working" was unanswerable from the whole page
+    const run = sessionRun(c.ext, who), where = runWhere(run);
     // straight into the running agent's SESSION LOG — the tile exists to answer "what is it doing
     // right now", and the report tab (the default) cannot answer that. `worker` is the claim
     // holder's own transcript; a bound engineer session is a different role, reachable from the tab.
     return `<div class="runTile" style="--chip-h:${agentHue(who)}"
-                 title="${esc(who)} — lease until ${new Date(c.ext._claim.expires_at).toLocaleTimeString()}"
+                 title="${esc(who)}${run.model ? ` · ${esc(run.model)}${where ? ` (${esc(where)})` : ""}` : ""} — lease until ${new Date(c.ext._claim.expires_at).toLocaleTimeString()}"
                  onclick="$('dashDlg').close();openCard('${esc(c.id)}',{tab:'session',role:'worker'})">
       <span class="agentAnim" data-actor="${esc(owner)}" hidden></span>
       <div class="rtBody">
-        <div class="rtWho">${esc(who)} <span class="rtVerb" data-actor="${esc(owner)}"></span></div>
+        <div class="rtWho">${esc(who)}${run.model ? ` <span class="runModel">${esc(run.model)}</span>` : ""} <span class="rtVerb" data-actor="${esc(owner)}"></span></div>
         <div class="rtTitle">${esc(c.title)}</div>
       </div>
     </div>`;
@@ -3727,12 +3786,14 @@ function paintSessionPicker(cardId, sessions) {
   const meta = $("dlgSessionMeta");
   const pick = sessions.map(s => {
     const label = s.actor || s.role, on = sessionRole === s.role;
+    // model (and where, in the tooltip) when the run stamped them — older sessions have neither
+    const where = runWhere(s);
     const tip = !s.exists ? "log file missing or refused"
-              : `${s.runtime || s.kind || "session"} · last write ${new Date(s.last_write).toLocaleString()}`;
+              : `${s.runtime || s.kind || "session"}${s.model ? ` · ${s.model}${where ? ` (${where})` : ""}` : ""} · last write ${new Date(s.last_write).toLocaleString()}`;
     const when = s.live ? "live" : s.last_write ? age(s.last_write) : "no log";
     return `<button type="button" class="flowBtn${on ? "" : " illegal"}"
               style="--lane-h:${agentHue(label)}" data-srole="${esc(s.role)}" title="${esc(tip)}">
-              <span class="cdot${s.live ? " pulse" : ""}"></span>${esc(label)}${s.runtime ? ` · ${esc(s.runtime)}` : ""}
+              <span class="cdot${s.live ? " pulse" : ""}"></span>${esc(label)}${s.runtime ? ` · ${esc(s.runtime)}` : ""}${s.model ? ` · ${esc(s.model)}` : ""}
               <span class="sessWhen">${esc(when)}</span>
             </button>`;
   }).join("");
