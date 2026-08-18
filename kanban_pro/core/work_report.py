@@ -66,11 +66,13 @@ WORK_REPORT_SCHEMA: dict[str, object] = {
     "sections": {
         "about": "object|string — what this card is about; replace as current truth changes",
         "questions": (
-            "list[{id, text, status: open|answered|canceled, asked_by?, context?, answer?, "
-            "answered_by?, answered_at?}] — an entry with no answer and no closing status is "
-            "OPEN, and an open question BLOCKS the card in the dashboard by itself, flag or no "
-            "flag. File one only when you are actually waiting on an answer; a status note "
-            "belongs in `about` or `analysis_log`, or here with status 'none'."
+            "list[{id, text, status: open|answered|canceled, options?, asked_by?, context?, "
+            "answer?, answered_by?, answered_at?}] — an entry with no answer and no closing "
+            "status is OPEN, and an open question BLOCKS the card in the dashboard by itself, "
+            "flag or no flag. File one only when you are actually waiting on an answer; a "
+            "status note belongs in `about` or `analysis_log`, or here with status 'none'. "
+            "`options`: list[str] of short labels when the question is a choice — notifiers "
+            "render them numbered, so an answer may name one by number."
         ),
         "findings": "list[{id, summary, severity?, evidence?, status?}]",
         "plan": "list[{id, text, status: todo|doing|done|blocked, owner?, evidence?}]",

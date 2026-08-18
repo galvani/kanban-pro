@@ -1,5 +1,16 @@
 # kanban-pro — Journal
 
+## 2026-08-18 — A choice question names its options
+
+Jan called the Slack digests his agents produce unreadable: the entire ask arrived as a
+700-character attention reason, when the escalation doctrine already put the real question
+in the report's `questions[]`. verde's feed now renders those questions instead of the
+reason — and a pick-one question wants its choices to be data, not prose. The `questions`
+vocabulary gains `options?: list[str]`: short labels a notifier renders numbered, so an
+answer may name one by number. No code change — list items merge as free-form dicts
+already; this is the schema doc catching up so writers know the key exists and readers
+know what it means.
+
 ## 2026-08-17 — The board grew into wide windows, and previews stopped showing syntax
 
 The UI was designed thin and Jan now runs it wide, which surfaced two defects on the card
