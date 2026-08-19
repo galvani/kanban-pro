@@ -130,6 +130,10 @@
                   font-size: 11px; font-weight: 600; text-decoration: none;
                   background: #1f3d2f; color: #4ae8a0; border: 1px solid #2a6b3f; }
   .card .mrTile:hover { background: #27523d; border-color: #379054; }
+  /* Amber, not green: an MR that still has to be CREATED is work waiting on you, and it
+     must not read like a finished merge request you can just go and look at. */
+  .card .mrTile.isForm { background: #3d3520; color: #e8c34a; border-color: #6b5a2a; }
+  .card .mrTile.isForm:hover { background: #52472a; border-color: #907a37; }
   .card .sub { display: flex; align-items: center; gap: 7px; margin-top: 9px; font-size: 11px; }
   .card .sub .hash { font-family: var(--mono); font-size: 11px; color: oklch(0.58 0.01 260); }
   .card .sub .when { margin-left: auto; font-weight: 600; color: oklch(0.64 0.01 260); }
@@ -1530,8 +1534,11 @@ function cardEl(card) {
   el.innerHTML = `<div class="badges">${chips.join("")}</div>
                   <div class="t">${esc(card.title)}</div>
                   ${ext._last_comment ? `<div class="preview">${esc(stripMd(ext._last_comment))}</div>` : ""}
-                  ${mr ? `<a class="mrTile" href="${esc(mr)}" target="_blank" rel="noopener"
-                            title="Open the merge request for this card">Open MR ↗</a>` : ""}
+                  ${mr ? `<a class="mrTile${isCreateForm(mr) ? " isForm" : ""}" href="${esc(mr)}"
+                            target="_blank" rel="noopener"
+                            title="${isCreateForm(mr) ? "Open the pre-filled create-MR form"
+                                                      : "Open the merge request for this card"}"
+                            >${mrLabel(mr)}</a>` : ""}
                   <div class="sub">
                     <span class="hash">${esc(card.id.slice(0, 10))}</span>
                     <button type="button" class="copy" title="Copy card id">copy id</button>
@@ -2393,6 +2400,13 @@ const CARD_ID_RE = /^(?:[A-Z]{2,}-\d+|t_[0-9a-f]{6,}|[0-9a-f]{16,})$/;
 const MR_KEY_RE = /_(link|url)$|^(mr|pr|merge_request)$/i;
 const isMrValue = (key, v) =>
   typeof v === "string" && MR_KEY_RE.test(key) && /^https?:\/\//i.test(v);
+
+/* A pre-filled `.../merge_requests/new?...` is NOT a merge request, it is a form that
+   creates one — and the two must never wear the same label. A card whose MR is already
+   open (or merged) but whose stored link is still the creation form would otherwise offer
+   "Open MR" and quietly start a SECOND MR on the same branch. Read the URL, not the key. */
+const isCreateForm = url => /\/merge_requests\/new\b/.test(url);
+const mrLabel = url => (isCreateForm(url) ? "Start MR ↗" : "Open MR ↗");
 
 /* The card's merge-request URL, or null. `handoff` first because that is where the flow
    writes it; then any other object section, so a differently-shaped report still surfaces
