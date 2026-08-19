@@ -123,6 +123,13 @@
   .card .preview { margin-top: 7px; font-size: 11.5px; line-height: 1.42; color: oklch(0.66 0.01 260);
                    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
                    overflow: hidden; }
+  /* The one action on a card you take OUTSIDE this UI, so it is the one thing on the tile
+     that looks like a button. Same green as the dialog's .mrLink — one visual language for
+     "this goes to the merge request". */
+  .card .mrTile { display: inline-block; margin-top: 8px; padding: 3px 10px; border-radius: 6px;
+                  font-size: 11px; font-weight: 600; text-decoration: none;
+                  background: #1f3d2f; color: #4ae8a0; border: 1px solid #2a6b3f; }
+  .card .mrTile:hover { background: #27523d; border-color: #379054; }
   .card .sub { display: flex; align-items: center; gap: 7px; margin-top: 9px; font-size: 11px; }
   .card .sub .hash { font-family: var(--mono); font-size: 11px; color: oklch(0.58 0.01 260); }
   .card .sub .when { margin-left: auto; font-weight: 600; color: oklch(0.64 0.01 260); }
@@ -1519,14 +1526,20 @@ function cardEl(card) {
   el.style.opacity = ageOpacity(card.updated_at || card.created_at);
 
   const when = age(card.updated_at || card.created_at);
+  const mr = cardMrLink(card);
   el.innerHTML = `<div class="badges">${chips.join("")}</div>
                   <div class="t">${esc(card.title)}</div>
                   ${ext._last_comment ? `<div class="preview">${esc(stripMd(ext._last_comment))}</div>` : ""}
+                  ${mr ? `<a class="mrTile" href="${esc(mr)}" target="_blank" rel="noopener"
+                            title="Open the merge request for this card">Open MR ↗</a>` : ""}
                   <div class="sub">
                     <span class="hash">${esc(card.id.slice(0, 10))}</span>
                     <button type="button" class="copy" title="Copy card id">copy id</button>
                     ${when ? `<span class="when">${when}</span>` : ""}
                   </div>`;
+  // The tile itself opens the dialog; the MR pill must not, or the one click that should
+  // leave for GitLab lands you back inside the UI you were trying to skip.
+  el.querySelector(".mrTile")?.addEventListener("click", ev => ev.stopPropagation());
   el.querySelector(".copy").addEventListener("click", async ev => {
     ev.stopPropagation();                     // the card itself opens the dialog on click
     const btn = ev.currentTarget;
@@ -2372,10 +2385,33 @@ function renderReportValue(title, value, cardId, kind) {
    work went and then made you copy-paste it. Anything that is a url is a link; anything that
    names a CARD opens that card; a branch/worktree/commit is click-to-copy. */
 const CARD_ID_RE = /^(?:[A-Z]{2,}-\d+|t_[0-9a-f]{6,}|[0-9a-f]{16,})$/;
+
+/* ONE definition of "this report value is a merge request", used by the handoff rows below
+   AND by the card tile. A merge-ready card is a flow event, not a detail — Jan, 2026-08-19:
+   "this is major flow thing, this button, i need to dig into ui to find it" — so the tile
+   surfaces the same link the dialog does, from the same rule. */
+const MR_KEY_RE = /_(link|url)$|^(mr|pr|merge_request)$/i;
+const isMrValue = (key, v) =>
+  typeof v === "string" && MR_KEY_RE.test(key) && /^https?:\/\//i.test(v);
+
+/* The card's merge-request URL, or null. `handoff` first because that is where the flow
+   writes it; then any other object section, so a differently-shaped report still surfaces
+   its link rather than hiding it. */
+function cardMrLink(card) {
+  const wr = ((card.ext || {})["work_report"]) || {};
+  const handoff = wr.handoff;
+  const rest = Object.entries(wr).filter(([k]) => k !== "handoff").map(([, v]) => v);
+  for (const sec of [handoff, ...rest]) {
+    if (!sec || typeof sec !== "object") continue;
+    for (const [k, v] of Object.entries(sec)) if (isMrValue(k, v)) return v;
+  }
+  return null;
+}
+
 function handoffValue(key, v) {
   if (typeof v !== "string") return esc(JSON.stringify(v, null, 2));
   if (/^https?:\/\//i.test(v)) {
-    const label = /_(link|url)$|^(mr|pr|merge_request)$/i.test(key) ? "Open MR →" : v;
+    const label = MR_KEY_RE.test(key) ? "Open MR →" : v;
     return `<a href="${esc(v)}" target="_blank" rel="noopener" class="mrLink">${esc(label)}</a>`;
   }
   if (CARD_ID_RE.test(v.trim()))
