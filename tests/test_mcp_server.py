@@ -245,6 +245,38 @@ def test_answer_work_report_question_mirrors_comment() -> None:
     asyncio.run(_answer_work_report_question_mirrors_comment())
 
 
+async def _record_work_report_question_options_accept_both_shapes() -> None:
+    """`questions[].options` may be a bare str label (unchanged) or an object
+    {label, then} carrying one plain-words line of consequence (2026-08-23 decision: bare
+    labels hid what picking one actually set in motion). Nothing in `record_work_report`
+    normalises one shape into the other — the merge is a dict upsert by item id, so the
+    options list travels through byte-for-byte."""
+    _, card = await _make_board_with_card()
+    options = [
+        "Roll forward",
+        {"label": "Roll back", "then": "reverts the migration; the DB stays on v12"},
+        {"label": "Wait"},  # object form with no `then` — optional, must not be invented
+    ]
+    await kmcp.record_work_report(
+        card.id,
+        "questions",
+        {"id": "q1", "text": "Which way?", "status": "open", "options": options},
+    )
+    (question,) = (await kmcp.get_card(card.id)).ext["work_report"]["questions"]
+    assert question["options"] == options  # exact round trip — no coercion either direction
+
+    # a second write to a DIFFERENT field on the same item must not disturb the options list
+    await kmcp.record_work_report(
+        card.id, "questions", {"id": "q1", "status": "answered", "answer": "Roll back"}
+    )
+    (question,) = (await kmcp.get_card(card.id)).ext["work_report"]["questions"]
+    assert question["options"] == options
+
+
+def test_record_work_report_question_options_accept_both_shapes() -> None:
+    asyncio.run(_record_work_report_question_options_accept_both_shapes())
+
+
 async def _work_report_is_stamped_with_format_version() -> None:
     _, card = await _make_board_with_card()
     await kmcp.record_work_report(card.id, "plan", {"id": "p1", "text": "ship", "status": "todo"})

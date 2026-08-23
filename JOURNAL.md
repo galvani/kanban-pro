@@ -1,5 +1,78 @@
 # kanban-pro — Journal
 
+## 2026-08-24 — A facts strip under the title, so the card answers before you open a tab
+
+Jan: "there are things i might want to see all times, like we have card title, and one
+row under it could contain useful information in nice card, like the estimate, or mr
+link, and stuff, not removed from card detail just duplicate." A new row sits in
+`.dlgHead`, between the title and the NOW box, so — unlike the Report tab's Overview —
+it stays visible on the Session/Comments/Spec tabs too. It duplicates, never replaces:
+the ticket link, estimate, MR, branch and "really spent" all still render exactly where
+they did, in Overview and the rail. Chips appear only when their data exists; the row is
+`:empty` when none do, so a card with nothing to show costs no header space (same idiom
+as `.card .badges` on the tile).
+
+Two small extractions came out of building it, because the strip needed the same
+derivations the Report tab already has, in the same repo's single-source spirit: the
+MR-fields read (`ho.mr_iid`/`mr_state`/`mr_link` plus the `cardMrLink` fallback) moved out
+of `pushedLine` into `deriveMrInfo`, and `kanban_pro.origin`'s link-or-plain render moved
+out of a function nested inside `openCard` into a top-level `originHtml` (now taking an
+optional class so the strip gets a whole clickable pill, not a bare link floating inside
+one). Both call sites were updated, not just the new one. The estimate read needed a real
+fix, not just an extraction: `numbersStrip`'s total was reading only the nested
+`estimate.effort.total_min` shape kanban-pro itself writes; verde's writer instead stamps
+flat `estimate.effort_chain_min`/`effort_total_min` (confirmed against verde's own test,
+`test_the_ask_carries_the_tickets_words_and_the_parents_estimate`) — a card estimated by
+verde was rendering no total at all. `estimateEffortMinutes` now reads either shape, and
+`numbersStrip` was switched onto it too, so the existing Numbers block gets the fix along
+with the new chip.
+
+The MR chip reuses `isCreateForm`/`mrLabel` exactly as `pushedLine` does — a pre-filled
+`.../merge_requests/new` URL never wears an "open" label, even when an `mr_iid` is
+already known (the same guard `pushedLine` applies, now shared). Verified with the same
+node `vm` technique as the journey strip: the pure render functions extracted from
+`board.html` (not the whole page script, which wires live DOM listeners) run against
+seven representative cards — nested estimate, flat estimate, a real open MR, an MR whose
+`iid` is known but whose stored link is still a create form, an origin with no url, a
+still-open claim with no closed run, and a fully empty card — confirming each chip
+appears, is absent, or is labeled exactly as intended, including the empty card
+producing the empty string that collapses the row.
+
+## 2026-08-23 — Options carry consequences, and the card shows the road ahead
+
+Jan called the system "very untransparent": a question's options were bare labels with
+no word on what picking one actually sets in motion, and a card never showed the road
+ahead or which of its remaining gates were his to open. Two changes, both data-only —
+no new gate, nothing enforced, just what was already true made visible.
+
+`work_report.questions[].options` (schema in `kanban_pro/core/work_report.py`) may now
+be a plain str label (unchanged) OR an object `{label, then?}` — `then` is one
+plain-words line of consequence ("prepare re-runs and creates the build card; the
+estimate approval is your next ask"). Nothing server-side normalises one shape into the
+other: `record_work_report`'s merge is a dict upsert by item id, so both shapes travel
+through byte-for-byte (confirmed with a full HTTP round trip test, not just the core
+merge). The board UI renders both wherever a question's options appear — the attention
+banner, the dashboard rail, and the Report tab's questions list, which previously had no
+renderer for `options` at all and would have JSON-dumped an object into the generic
+extras grid.
+
+The card dialog's `dlgBar` already drew `laneFlow` — where a card has been and its legal
+next moves. It answers "what can I do now"; it never answered "how much is left, and
+which parts are mine". A new `journey` strip walks `board.flow.transitions` (already
+sent whole on `/api/boards/{id}` — no new route) with a plain BFS from the card's current
+lane to the nearest done/canceled column, and marks any lane a new board-level
+`ext.human_gates` map names as needing a person ("YOU"). `human_gates` is external data
+verde will stamp; the renderer tolerates it absent, partial, or keyed by column id or
+name, and — the case worth naming — when the current lane isn't in the flow's modeled
+set at all (an unmodeled/scratch lane), the strip shows what actually happened (passed
+lanes + "you are here") and simply doesn't invent a path forward. No flow configured and
+no history at all → the strip stays hidden rather than show an empty shell.
+
+Both renderers were verified with a node `vm` harness that extracts the exact functions
+from `board.html` (no execution of the whole page script, which wires live DOM listeners
+at load) and runs them against representative JSON — string/object/mixed options, present/
+absent/partial `human_gates`, and the blocked-lane journey case above.
+
 ## 2026-08-23 — The card dialog answers Jan's questions before he asks them
 
 The Work report tab now opens with an Overview: task label, the problem (`about`),

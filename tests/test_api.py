@@ -14,7 +14,7 @@ from kanban_pro.adapters.memory import MemoryBackend
 from kanban_pro.api import create_app
 from kanban_pro.core import AugmentingBackend, ChangeLog, RecordingBackend
 from kanban_pro.core.work_report import record_work_report
-from kanban_pro.domain import Board, Card, CardPatch, Column, Comment, Placement
+from kanban_pro.domain import Board, BoardFlow, Card, CardPatch, Column, Comment, Placement
 from kanban_pro.ports import KanbanBackend
 
 
@@ -231,6 +231,61 @@ async def _answer_work_report_question() -> None:
         assert question["status"] == "answered"
         assert question["answer"] == "Postgres"
         assert detail["comments"][-1]["body"] == "Answer to q1: Postgres"
+
+
+def test_work_report_question_options_object_shape_survives_http_round_trip() -> None:
+    asyncio.run(_work_report_question_options_object_shape())
+
+
+async def _work_report_question_options_object_shape() -> None:
+    """`options` may mix bare-str labels with {label, then} objects (2026-08-23 decision:
+    a bare label hid what picking it set in motion). This is a full HTTP round trip — JSON
+    serialize out, JSON parse back — proving the object form isn't flattened or stringified
+    anywhere between record_work_report and the /api/cards response the board UI reads."""
+    backend = _stack()
+    _, card = await _seed(backend)
+    options = [
+        "Keep waiting",
+        {"label": "Escalate", "then": "raises attention on the parent ticket, sev warn"},
+    ]
+    await record_work_report(
+        backend,
+        card.id,
+        "questions",
+        {"id": "q1", "text": "What now?", "status": "open", "options": options},
+    )
+    async with _client(backend) as client:
+        detail = (await client.get(f"/api/cards/{card.id}")).json()
+        (question,) = detail["card"]["ext"]["work_report"]["questions"]
+        assert question["options"] == options
+
+
+def test_board_snapshot_exposes_flow_and_human_gates() -> None:
+    asyncio.run(_board_snapshot_exposes_flow_and_human_gates())
+
+
+async def _board_snapshot_exposes_flow_and_human_gates() -> None:
+    """The journey strip (board.html dlgJourney) walks board.flow.transitions client-side and
+    marks the human's steps from board.ext.human_gates — both must reach the UI through the
+    plain /api/boards/{id} snapshot the dialog already fetches (lastBoard = snap.board), with
+    no dedicated route. This nails down that the thin route stays thin: nothing strips flow
+    or ext before it reaches the wire."""
+    backend = _stack()
+    board = await backend.create_board(
+        Board(
+            name="B",
+            columns=[Column(name="todo"), Column(name="doing"), Column(name="done")],
+            ext={"human_gates": {"doing": "your estimate approval"}},
+        )
+    )
+    cols = board.columns
+    await backend.set_flow(
+        board.id, BoardFlow(transitions={cols[0].id: [cols[1].id], cols[1].id: [cols[2].id]})
+    )
+    async with _client(backend) as client:
+        snap = (await client.get(f"/api/boards/{board.id}")).json()
+        assert snap["board"]["ext"]["human_gates"] == {"doing": "your estimate approval"}
+        assert snap["board"]["flow"]["transitions"][cols[0].id] == [cols[1].id]
 
 
 async def _session_log(tmp_path) -> None:  # type: ignore[no-untyped-def]

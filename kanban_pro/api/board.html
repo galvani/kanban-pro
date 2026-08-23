@@ -345,6 +345,27 @@
   .idHash:hover { color: oklch(0.78 0.01 260); }
   #cardDlg h3 { font-size: 19px; font-weight: 800; line-height: 1.28; margin: 11px 0 0;
                 color: oklch(0.97 0.005 260); text-wrap: pretty; }
+  /* the facts strip (renderFactsStrip): ticket/estimate/MR/branch/spent, one row, always
+     visible. Horizontally-scrolling rather than wrapping — same call as .laneFlow/.journey
+     below, so the header never grows taller for it. :empty collapses the row to nothing when
+     no chip has data, the same idiom as .card .badges above — an absent strip must not shift
+     the title down. */
+  .factsStrip { display: flex; align-items: center; gap: 7px; flex-wrap: nowrap;
+                overflow-x: auto; padding: 9px 0 0; }
+  .factsStrip:empty { display: none; }
+  .factChip { display: inline-flex; align-items: center; gap: 4px; flex: none; height: 24px;
+              box-sizing: border-box; padding: 0 10px; border-radius: 20px; white-space: nowrap;
+              font-size: 11.5px; font-weight: 600; text-decoration: none; cursor: default;
+              background: oklch(0.26 0.014 260); border: 1px solid oklch(0.36 0.012 260);
+              color: oklch(0.88 0.006 260); }
+  a.factChip { cursor: pointer; }
+  a.factChip:hover { border-color: var(--accent); color: var(--accent); }
+  /* the branch chip: click-to-copy, so it reads as code and behaves like the report's own
+     copyable refs (see `.objVal code.copyable` and `fixedTestedBody`'s branch/worktree row) */
+  code.factChip.factCode { font-family: var(--mono); font-size: 11px; cursor: pointer; }
+  code.factChip.factCode:hover { border-color: oklch(0.5 0.02 260); color: var(--text); }
+  .factLabel { font-size: 9px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase;
+               color: var(--dim); }
   /* --- the bar under the head: who owns it, and where it can go ---------------------------
      Assignees and the lane flow are ACTIONS on the card, not part of its identity, and they must
      stay put while a pane scrolls — the Move-to buttons used to live in the rail, three scroll
@@ -404,6 +425,33 @@
              font-size: 11.5px; font-weight: 600; font-family: inherit; cursor: pointer; }
   .lfForce:hover { border-color: oklch(0.5 0.02 260); color: oklch(0.9 0.005 260); }
   .lfNote { font-size: 10.5px; color: oklch(0.46 0.01 260); padding: 6px 0 0; }
+  /* the road ahead (renderJourney): laneFlow above shows history + legal next moves; this is the
+     whole shortest path to a done/canceled lane, so "how much is left, and which parts are mine"
+     stops being a guess. Its own horizontally-scrolling row — never widens the dialog. */
+  .journey { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; overflow-x: auto;
+             padding: 8px 0 0; }
+  .journey[hidden] { display: none; }
+  .journey .arw { flex: none; color: oklch(0.4 0.01 260); font-size: 11px; }
+  .jyChip { display: inline-flex; align-items: center; gap: 5px; flex: none; height: 26px;
+            box-sizing: border-box; padding: 0 10px; border-radius: 20px; white-space: nowrap;
+            font-size: 11px; position: relative; }
+  /* already behind the card — dim, checked off */
+  .jyChip.passed { background: oklch(0.24 0.014 var(--lane-h, 260) / 0.4);
+                   border: 1px solid oklch(0.34 0.02 var(--lane-h, 260) / 0.5);
+                   color: oklch(0.55 0.02 var(--lane-h, 260)); }
+  /* "you are here" — the one chip that reads as CURRENT, matching .lfChip.now's brightness */
+  .jyChip.here { background: oklch(0.44 0.12 var(--lane-h, 260) / 0.6);
+                 border: 1px solid oklch(0.76 0.15 var(--lane-h, 260));
+                 color: oklch(0.97 0.06 var(--lane-h, 260)); font-weight: 700; }
+  /* still ahead — visible but quieter than "here", since nothing has happened there yet */
+  .jyChip.ahead { background: oklch(0.28 0.03 var(--lane-h, 260) / 0.35);
+                  border: 1px solid oklch(0.42 0.05 var(--lane-h, 260) / 0.45);
+                  color: oklch(0.78 0.05 var(--lane-h, 260)); }
+  /* the human's own gate, wherever it falls on the strip — never guessed, only ever from
+     board.ext.human_gates, so its absence means "not on the map", not "no gate exists" */
+  .jyYou { flex: none; font-size: 8.5px; font-weight: 800; letter-spacing: .04em;
+           padding: 1px 5px; border-radius: 20px; background: oklch(0.7 0.16 70);
+           color: oklch(0.16 0.02 70); }
   /* what the working agent is thinking, given a line of its own instead of a corner of the id row */
   .nowBox { display: flex; gap: 9px; align-items: flex-start; margin-top: 10px; padding: 8px 11px;
             border-radius: 8px; background: oklch(0.215 0.014 260);
@@ -635,6 +683,11 @@
   /* an enumerated question broken out of its wall (questionHtml) — breathing room per item */
   .attnQ .attnQList { margin: 6px 0 0; padding-left: 22px; }
   .attnQ .attnQList li { margin: 4px 0; }
+  /* the options list under a question (optionsHtml): label bold, its consequence dim underneath
+     — the whole point is that the consequence is no longer invisible until AFTER you pick */
+  .optList { margin: 8px 0 0; padding-left: 20px; }
+  .optList li { margin: 6px 0; }
+  .optThen { color: var(--dim); font-size: 11.5px; margin-top: 1px; }
   /* buttons hug the BOTTOM of the reply box: it is a multi-line textarea (an answer to an agent's
      question is prose, not a search term), and centring three buttons against a growing box
      floats them into the middle of nowhere. */
@@ -1135,6 +1188,11 @@
         <span class="edHint">Enter to save · Esc to cancel</span>
       </div>
     </div>
+    <!-- the facts strip: a handful of report facts (ticket/estimate/MR/branch/spent),
+         duplicated here so they stay visible on every tab — see renderFactsStrip. Empty
+         chips are never emitted, and .factsStrip:empty collapses the row so an absent
+         strip costs no space. -->
+    <div class="factsStrip" id="dlgFacts"></div>
     <!-- what the agent holding the lease is thinking, on a line of its own -->
     <div class="nowBox" id="dlgNow" hidden>
       <span class="nowLabel">NOW</span>
@@ -1155,6 +1213,7 @@
     </div>
     <div class="laneFlow" id="dlgFlow"></div>
     <div class="lfNote" id="dlgFlowNote"></div>
+    <div class="journey" id="dlgJourney"></div>
   </div>
 
   <div class="tabs" id="dlgTabs"></div>
@@ -1948,13 +2007,16 @@ function renderReportList(title, rows, cardId, kind) {
     const open = kind === "questions" && (r.title || r.text) && r.status !== "answered" && r.status !== "canceled";
     const evidence = r.evidence ? `<div class="rpBody dim">${md(r.evidence)}</div>` : "";
     const answer = r.answer ? `<div style="margin-top:5px"><b>Answer:</b> ${md(r.answer)}</div>` : "";
+    // a question's options carry their own renderer (label + consequence) — the generic
+    // extras grid below would otherwise JSON.stringify an object option into an unreadable blob
+    const options = kind === "questions" ? optionsHtml(r.options) : "";
     const answerBox = open ? `<div class="answerBox">
       <textarea id="ans-${esc(r.id)}" rows="3"
                 placeholder="answer ${esc(r.id)}…  (⌘/Ctrl+Enter to send)"></textarea>
       <button type="button" onclick="answerQuestion('${esc(cardId)}','${esc(r.id)}')">Answer</button>
     </div>` : "";
-    // Render extra fields (beyond id/status/severity/evidence/answer) as mini key-value grid
-    const known = new Set(["id", "status", "severity", "evidence", "answer", "text", "summary", "result", "verdict"]);
+    // Render extra fields (beyond id/status/severity/evidence/answer/options) as mini key-value grid
+    const known = new Set(["id", "status", "severity", "evidence", "answer", "text", "summary", "result", "verdict", "options"]);
     const extras = Object.entries(r).filter(([k, v]) => !known.has(k) && v != null && v !== "" && !(Array.isArray(v) && v.length === 0));
     const extraHtml = extras.length
       ? `<div class="objGrid" style="margin-top:4px">${extras.map(([k, v]) => {
@@ -1967,7 +2029,7 @@ function renderReportList(title, rows, cardId, kind) {
       : "";
     return `<div class="reportItem${open ? " open" : ""}">
       <div class="rpItemHead">${status}${sev}<span class="rpId">${esc(r.id || "")}</span>${itemWhen(kind, r.id)}</div>
-      <div class="rpBody">${md(reportText(r))}</div>${evidence}${answer}${answerBox}${extraHtml}
+      <div class="rpBody">${md(reportText(r))}</div>${options}${evidence}${answer}${answerBox}${extraHtml}
     </div>`;
   }).join(""));
 }
@@ -2109,6 +2171,22 @@ const QUESTION_CLOSED = new Set(["none", "answered", "canceled", "cancelled", "r
 const isOpenQuestion = q => !!q && !q.answer
   && !QUESTION_CLOSED.has(String(q.status || "").toLowerCase())
   && !!(q.question || q.text);
+
+/* A question's `options` used to be bare strings only — a decision with no word on what
+   happens after you pick one. Each entry is NOW either a str (unchanged) or an object
+   {label, then?}: `then` is one plain-words line of what that pick sets in motion. Neither
+   shape is normalised into the other anywhere server-side, so the renderer must accept both
+   forever, not just today (2026-08-23 decision). Numbered so an answer can name one by number,
+   same convention the notifiers already use. */
+function optionsHtml(options) {
+  if (!Array.isArray(options) || !options.length) return "";
+  const items = options.map(o => {
+    const label = typeof o === "string" ? o : String((o && o.label) ?? "");
+    const then = (o && typeof o === "object" && o.then) ? String(o.then) : "";
+    return `<li><b>${esc(label)}</b>${then ? `<div class="optThen">→ ${esc(then)}</div>` : ""}</li>`;
+  }).join("");
+  return `<ol class="optList">${items}</ol>`;
+}
 
 /* ONE SENTENCE: where does this task stand, and must I act?
    The report shows a verdict, a plan and some checks and leaves you to work out what they add
@@ -2478,6 +2556,38 @@ function cardMrLink(card) {
   return null;
 }
 
+/* MR fields as both the report's "Pushed" line and the header's facts strip need them:
+   iid/state from handoff, the link from handoff's own fields or wherever cardMrLink found
+   it (a differently-shaped report still surfaces its link). One function so the two only
+   ever agree on "is this really an open MR" — see isMrValue/isCreateForm above. */
+function deriveMrInfo(ho, card) {
+  const mrIid = ho.mr_iid || ho.mr_number || "";
+  const mrState = ho.mr_state || ho.mr_status || "";
+  const mrLink = (typeof ho.mr_link === "string" && ho.mr_link)
+    || (typeof ho.mr_url === "string" && ho.mr_url) || cardMrLink(card);
+  return { mrIid, mrState, mrLink };
+}
+
+/* `kanban_pro.origin` = {id, url} — PROVENANCE, not state: where this card came from, in
+   whatever system that was (Jira, GitHub, Linear, a doc). Deliberately system-agnostic and
+   self-contained: the card carries its own url, so kanban-pro needs no per-tracker config
+   and knows nothing about any tracker.
+
+   We LINK and never fetch. Showing the origin's live status would make kanban-pro a client
+   of a system it doesn't own (transport, auth, cache, staleness), and a cached status badge
+   is a stale lie that reads as authoritative. The origin's own UI is one click away and is
+   always right. Used by the meta rail (`metaRow("origin", …)`) and the header's facts strip
+   — one render rule, so a plain id and a linked one never look different between the two. */
+function originHtml(o, cls) {
+  const id = String(o.id ?? "");
+  const url = typeof o.url === "string" ? o.url : "";
+  const clsAttr = cls ? ` class="${esc(cls)}"` : "";
+  // only ever link http(s) — no javascript: — cls is how the facts strip gets a whole
+  // clickable pill out of this instead of a bare link floating inside its own span
+  if (!/^https?:\/\//i.test(url)) return cls ? `<span${clsAttr}>${esc(id)}</span>` : esc(id);
+  return `<a${clsAttr} href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(id || url)} ↗</a>`;
+}
+
 function handoffValue(key, v) {
   if (typeof v !== "string") return esc(JSON.stringify(v, null, 2));
   if (/^https?:\/\//i.test(v)) {
@@ -2620,10 +2730,7 @@ function fixedTestedBody(ho, verdict, checks) {
    link if `handoff` itself didn't carry it under one of the expected keys. */
 function pushedLine(ho, card) {
   const branch = ho.branch || ho.worktree_branch || "";
-  const mrIid = ho.mr_iid || ho.mr_number || "";
-  const mrState = ho.mr_state || ho.mr_status || "";
-  const mrLink = (typeof ho.mr_link === "string" && ho.mr_link)
-    || (typeof ho.mr_url === "string" && ho.mr_url) || cardMrLink(card);
+  const { mrIid, mrState, mrLink } = deriveMrInfo(ho, card);
   if (!branch && !mrLink && !mrIid) return "";
   const bits = [];
   if (branch) bits.push(`<code class="copyable" title="click to copy" onclick="copyText(this)">${esc(branch)}</code>`);
@@ -2744,6 +2851,24 @@ function effortPhrase(eff) {
   return bits.join(" · ");
 }
 
+/* Two producers write two different estimate shapes: kanban-pro's own renderer nests
+   effort under `estimate.effort.{chain_min,total_min}`, verde's writer stamps it flat as
+   `estimate.effort_chain_min`/`effort_total_min` (see verde's
+   test_the_ask_carries_the_tickets_words_and_the_parents_estimate). One function so the
+   Numbers block and the header's facts strip read the same two numbers off either shape
+   instead of each growing its own branch. `remainingMin` is the chain estimate — what's
+   left to build+review — `totalMin` the whole-card figure. */
+function estimateEffortMinutes(estimate) {
+  if (!estimate || typeof estimate !== "object") return { remainingMin: null, totalMin: null };
+  const eff = estimate.effort && typeof estimate.effort === "object" ? estimate.effort : null;
+  const remainingMin = eff && eff.chain_min != null ? eff.chain_min
+    : (estimate.effort_chain_min != null ? estimate.effort_chain_min : null);
+  const totalMin = eff && eff.total_min != null ? eff.total_min
+    : (estimate.effort_total_min != null ? estimate.effort_total_min
+       : (estimate.total_min != null ? estimate.total_min : null));
+  return { remainingMin, totalMin };
+}
+
 function numbersStrip(estimate, activity, sessions, claim) {
   const tiles = [];
   let estimateRows = "";
@@ -2756,8 +2881,8 @@ function numbersStrip(estimate, activity, sessions, claim) {
          confidence go on the sub-line; every PROSE field (working_set, the *_note pair,
          calibration, ticket_estimate, anything unknown) gets its own labelled row below
          the strip instead of being joined into one run-on paragraph. */
-      const total = estimate.effort && typeof estimate.effort === "object" && estimate.effort.total_min != null
-        ? `~${fmtMinutes(estimate.effort.total_min)}` : "";
+      const { totalMin } = estimateEffortMinutes(estimate);
+      const total = totalMin != null ? `~${fmtMinutes(totalMin)}` : "";
       const head = [estimate.size, total].filter(Boolean).join(" · ");
       const sub = [effortPhrase(estimate.effort),
                    estimate.confidence ? `confidence ${esc(String(estimate.confidence))}` : ""]
@@ -2820,6 +2945,71 @@ function renderOverview(card, ext, activity, sessions, claim, ticketKey) {
     </h4>
     <div class="secBody">${body}</div>
   </section>`;
+}
+
+/* --- the facts strip: a handful of report facts, duplicated under the title -------------
+   Jan (2026-08-23): "there are things i might want to see all times... could contain useful
+   information in nice card, like the estimate, or mr link, and stuff, not removed from card
+   detail just duplicate." Lives in .dlgHead (see openCard), so it's visible on every tab —
+   unlike Overview above, which only renders inside the Report pane. Every chip here is
+   DERIVED from data Overview/the rail already render (origin/estimate/handoff/deriveWorkSpan
+   above) — nothing new is stored, and nothing is removed from where it already renders; this
+   is a second, always-visible view of the same facts, same relationship Overview has to the
+   sections below it. Each chip appears only when its data exists — no empty chips. */
+function renderFactsStrip(card, ext, activity, sessions, claim) {
+  const chips = [];
+
+  /* Ticket chip: `ext.jira` first — the shape verde's boards actually stamp (every vlm
+     card carries {key, url} there and NO kanban_pro.origin, checked live 2026-08-24) —
+     then `kanban_pro.origin` as the provenance fallback for boards that use it. */
+  const jira = ext.jira;
+  if (jira && jira.key) {
+    chips.push(jira.url
+      ? `<a class="factChip" href="${esc(jira.url)}" target="_blank" rel="noopener"><span class="factLabel">Ticket</span>${esc(jira.key)}</a>`
+      : `<span class="factChip"><span class="factLabel">Ticket</span>${esc(jira.key)}</span>`);
+  } else {
+    const origin = ext["kanban_pro.origin"];
+    if (origin && origin.id != null) chips.push(originHtml(origin, "factChip"));
+  }
+
+  const wr = ext.work_report || {};
+  const handoff = wr.handoff;
+  const ho = handoff && typeof handoff === "object" ? handoff : {};
+
+  const { remainingMin, totalMin } = estimateEffortMinutes(wr.estimate);
+  if (remainingMin != null || totalMin != null) {
+    const bits = [];
+    if (remainingMin != null) bits.push(`chain ${fmtMinutes(remainingMin)}`);
+    if (totalMin != null) bits.push(`total ${fmtMinutes(totalMin)}`);
+    chips.push(`<span class="factChip"><span class="factLabel">Est</span>${esc(bits.join(" · "))}</span>`);
+  }
+
+  const { mrIid, mrState, mrLink } = deriveMrInfo(ho, card);
+  if (mrIid || mrState || mrLink) {
+    if (mrIid || mrState) {
+      // a real MR is known (iid and/or state) — link it only when the link isn't a create
+      // form (same guard pushedLine uses: knowing an iid never excuses linking a form as open)
+      const label = `MR${mrIid ? ` !${esc(String(mrIid))}` : ""}${mrState ? ` (${esc(String(mrState))})` : ""}`;
+      chips.push(mrLink && !isCreateForm(mrLink)
+        ? `<a class="factChip" href="${esc(mrLink)}" target="_blank" rel="noopener">${label}</a>`
+        : `<span class="factChip">${label}</span>`);
+    } else {
+      // only a raw link — mrLabel()/isCreateForm() (above) are what keep a pre-filled create
+      // form from wearing the same label as an already-open MR
+      chips.push(`<a class="factChip" href="${esc(mrLink)}" target="_blank" rel="noopener">${esc(mrLabel(mrLink))}</a>`);
+    }
+  }
+
+  const branch = ho.branch || ho.worktree_branch;
+  if (branch)
+    chips.push(`<code class="factChip factCode" title="click to copy" onclick="copyText(this)">${esc(branch)}</code>`);
+
+  // "really spent" only once a run has actually CLOSED (claim→release) — deriveWorkSpan
+  // never folds a still-open claim into the sum, see its own comment above
+  const span = deriveWorkSpan(activity, sessions, claim);
+  if (span && span.runCount) chips.push(`<span class="factChip">spent ${esc(fmtDuration(span.wallMs))}</span>`);
+
+  return chips.join("");
 }
 
 function reportRequiredFor(card) {
@@ -3022,6 +3212,107 @@ function renderLaneFlow(cardId, card, trans, activity) {
 
   $("dlgFlowNote").textContent = (trans && trans.note ? trans.note + " · " : "")
     + "path from the card's last 200 events";
+}
+
+const TERMINAL_CATS = new Set(["done", "canceled"]);
+
+/* The shortest path from `nowId` to the nearest done/canceled lane, walking board.flow.transitions
+   (BFS = shortest hop count, not "the lane order" — the flow is a graph, not a line). Returns
+   null whenever the path cannot be known rather than guessed: no board flow configured, `nowId`
+   itself off the modeled set (a scratch/free lane the flow doesn't govern), or no terminal lane
+   reachable from here at all. An empty array means "already at a terminal lane" — a real answer,
+   distinct from null ("unknown"). */
+function computeAheadPath(board, nowId) {
+  const transitions = board && board.flow && board.flow.transitions;
+  if (!transitions || !Object.keys(transitions).length) return null;
+  const byId = new Map((board.columns || []).map(c => [c.id, c]));
+  const nowCol = byId.get(nowId);
+  if (!nowCol) return null;
+  if (TERMINAL_CATS.has(nowCol.category)) return [];
+  const prev = new Map([[nowId, null]]);
+  const queue = [nowId];
+  let target = null;
+  while (queue.length && !target) {
+    const cur = queue.shift();
+    for (const next of transitions[cur] || []) {
+      if (prev.has(next)) continue;
+      prev.set(next, cur);
+      if (byId.has(next) && TERMINAL_CATS.has(byId.get(next).category)) { target = next; break; }
+      queue.push(next);
+    }
+  }
+  if (!target) return null;                 // no terminal lane reachable from here — unknown, not free
+  const path = [];
+  for (let c = target; c !== nowId; c = prev.get(c)) path.unshift(c);
+  return path;
+}
+
+/* `ext.human_gates` names lanes by column id OR column name — it is written by an external
+   orchestrator (verde), so match tolerantly and never guess a gate that isn't there. */
+function humanGateFor(col, gates) {
+  if (!gates || !col) return null;
+  if (Object.hasOwn(gates, col.id)) return gates[col.id];
+  const key = Object.keys(gates).find(k => k.toLowerCase() === (col.name || "").toLowerCase());
+  return key ? gates[key] : null;
+}
+
+/* --- the journey strip: the WHOLE road, not just the next hop -----------------------------
+   renderLaneFlow already answers "where has this been, what can I do right now"; this answers
+   "how far is there left to go, and which of those steps are mine". Passed lanes reuse the same
+   visit history renderLaneFlow computes from /activity (so the two rows never disagree about what
+   actually happened); the road ahead is the flow's own shortest path to a done/canceled lane —
+   never invented when the flow can't say (see computeAheadPath). A YOU badge marks any step —
+   passed, current, or ahead — that board.ext.human_gates names; absent/partial data just means
+   no badge there, not an error. */
+function renderJourney(cardId, card, trans, activity) {
+  const host = $("dlgJourney");
+  host.innerHTML = "";
+  const board = lastBoard;
+  if (!board) { host.hidden = true; return; }
+  const byId = new Map(board.columns.map(c => [c.id, c]));
+  const here = (card.placements || []).find(p => p.board_id === boardId);
+  const nowId = (trans && trans.current_column_id) || (here || {}).column_id || "";
+  if (!nowId || !byId.has(nowId)) { host.hidden = true; return; }
+
+  const seen = new Set();
+  const passed = [];
+  for (const e of activity) {
+    if (e.entity !== "card" || e.op !== "moved") continue;
+    const col = (e.data || {}).column_id;
+    if (!col || col === nowId || !byId.has(col) || seen.has(col)) continue;
+    seen.add(col);
+    passed.push(col);
+  }
+  const ahead = computeAheadPath(board, nowId) || [];
+  if (!passed.length && !ahead.length) { host.hidden = true; return; }   // nothing beyond "here"
+
+  const gates = (board.ext || {}).human_gates;
+  const chip = (colId, cls) => {
+    const col = byId.get(colId);
+    if (!col) return null;                    // a step off the map — skip it, never invent a name
+    const gate = humanGateFor(col, gates);
+    const n = document.createElement("div");
+    n.className = "jyChip " + cls;
+    n.style.setProperty("--lane-h", laneHue(col));
+    n.innerHTML = `${cls === "passed" ? "✓ " : ""}${esc(col.name)}${
+      cls === "here" ? " · you are here" : ""}${gate ? `<span class="jyYou" title="${esc(gate)}">YOU</span>` : ""}`;
+    n.title = gate ? `${col.name} — needs: ${gate}` : col.name;
+    return n;
+  };
+  const arrow = () => { const a = document.createElement("span"); a.className = "arw"; a.textContent = "›"; return a; };
+
+  host.hidden = false;
+  let first = true;
+  const add = (colId, cls) => {
+    const c = chip(colId, cls);
+    if (!c) return;
+    if (!first) host.appendChild(arrow());
+    host.appendChild(c);
+    first = false;
+  };
+  passed.forEach(id => add(id, "passed"));
+  add(nowId, "here");
+  ahead.forEach(id => add(id, "ahead"));
 }
 
 async function answerQuestion(cardId, questionId) {
@@ -3273,6 +3564,9 @@ async function openCard(id, opts = {}) {
   const scheme = trans ? (trans.resolved_scheme || "backend workflow") : "?";
 
   const ext = card.ext || {};
+  // the facts strip (Jan, 2026-08-23) — same request data Overview/the rail render below,
+  // but pinned under the title so it survives a tab switch; see renderFactsStrip's own comment
+  $("dlgFacts").innerHTML = renderFactsStrip(card, ext, activity, sessions, d.claim);
   const att = (card.ext || {})["kanban_pro.attention"];
   /* The banner used to STATE a problem and offer no way out of it: the only action (Retry) was a
      small button hidden among the meta columns, and an unanswered question sat invisible inside
@@ -3311,7 +3605,7 @@ async function openCard(id, opts = {}) {
           <span class="attnBy">raised by ${agentChip(effAtt.raised_by || "?")}</span>
         </div>
         <div class="attnWhy" id="attnWhy" title="click to expand / collapse">${md(effAtt.reason || "")}</div>
-        ${pendingQ ? `<div class="attnQ"><b>Question</b> ${questionHtml(pendingQ.question || pendingQ.text || "")}</div>` : ""}
+        ${pendingQ ? `<div class="attnQ"><b>Question</b> ${questionHtml(pendingQ.question || pendingQ.text || "")}${optionsHtml(pendingQ.options)}</div>` : ""}
         <div class="attnActs">
           <textarea id="attnReply" rows="3"
                  placeholder="${pendingQ ? "Answer the question…  (⌘/Ctrl+Enter to send)" : "Reply, then resolve…  (⌘/Ctrl+Enter to send)"}"></textarea>
@@ -3373,23 +3667,9 @@ async function openCard(id, opts = {}) {
 
   const fmt = ts => ts ? new Date(ts).toLocaleString() : "—";
   const provenance = (card.ext || {})["kanban_pro.migrated_from"];
-
-  /* `kanban_pro.origin` = {id, url} — PROVENANCE, not state: where this card came from, in
-     whatever system that was (Jira, GitHub, Linear, a doc). Deliberately system-agnostic and
-     self-contained: the card carries its own url, so kanban-pro needs no per-tracker config
-     and knows nothing about any tracker.
-
-     We LINK and never fetch. Showing the origin's live status would make kanban-pro a client
-     of a system it doesn't own (transport, auth, cache, staleness), and a cached status badge
-     is a stale lie that reads as authoritative. The origin's own UI is one click away and is
-     always right. */
-  const origin = (card.ext || {})["kanban_pro.origin"];
-  function originHtml(o) {
-    const id = String(o.id ?? "");
-    const url = typeof o.url === "string" ? o.url : "";
-    if (!/^https?:\/\//i.test(url)) return esc(id);  // only ever link http(s) — no javascript:
-    return `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(id || url)} ↗</a>`;
-  }
+  // `kanban_pro.origin` = {id, url} — see originHtml() above (global: the facts strip renders
+  // the same field with the same link-or-plain rule) for the render rule and why we never fetch.
+  const origin = ext["kanban_pro.origin"];
 
   /* Assignee: a FREE-TEXT combobox, not a closed dropdown.
      `knownAssignees` comes from the dispatcher's routing.yaml — it is the set of assignees the
@@ -3557,6 +3837,7 @@ async function openCard(id, opts = {}) {
   };
 
   renderLaneFlow(id, card, trans, activity);
+  renderJourney(id, card, trans, activity);
 
   /* `md()` is only a VIEW of the description; the textarea keeps the raw markdown, because that
      is what a save must round-trip. A description that is a ```json payload (some agents stash
@@ -3729,7 +4010,7 @@ function renderAttnRail() {
       <div class="key">${esc(card.id)}</div>
       <div class="ttl">${esc(card.title)}</div>
       <div class="why">${esc(a.reason || "")}</div>
-      ${q ? `<div class="q">${md(q.question || q.text || "")}</div>` : ""}
+      ${q ? `<div class="q">${md(q.question || q.text || "")}${optionsHtml(q.options)}</div>` : ""}
       <div class="reply">
         <textarea rows="1" placeholder="${q ? "Answer the agent…" : "Reply to the agent…"}"></textarea>
         <button type="button" class="flowBtn send" style="--lane-h:250"><span class="cdot"></span>${q ? "Answer" : "Send"}</button>

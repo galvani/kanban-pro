@@ -77,8 +77,13 @@ WORK_REPORT_SCHEMA: dict[str, object] = {
             "status is OPEN, and an open question BLOCKS the card in the dashboard by itself, "
             "flag or no flag. File one only when you are actually waiting on an answer; a "
             "status note belongs in `about` or `analysis_log`, or here with status 'none'. "
-            "`options`: list[str] of short labels when the question is a choice — notifiers "
-            "render them numbered, so an answer may name one by number."
+            "`options`: list of choices when the question is a choice — notifiers render them "
+            "numbered, so an answer may name one by number. Each entry is EITHER a plain str "
+            "label, OR an object {label: str, then?: str} — `then` is one plain-words line of "
+            'what picking that option sets in motion (e.g. "prepare re-runs and creates the '
+            'build card; the estimate approval is your next ask"). Use the object form whenever '
+            "an option has a consequence worth naming; a bare label otherwise. Mixed lists (some "
+            "str, some object) are fine — nothing here normalises one shape into the other."
         ),
         "findings": "list[{id, summary, severity?, evidence?, status?}]",
         "plan": "list[{id, text, status: todo|doing|done|blocked, owner?, evidence?}]",
