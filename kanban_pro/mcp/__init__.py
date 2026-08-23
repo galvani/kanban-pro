@@ -11,6 +11,14 @@ event notifications (decision 9) land at v1/v2.
 
 Runs on stdio: `kanban-pro-mcp [--profile NAME]` or `python -m kanban_pro.mcp`.
 Logs go to stderr (stdout is the JSON-RPC channel — never print to it).
+
+Two tool surfaces exist. The default (`kanban-pro-mcp`) exposes the full 47-tool set. The
+worker surface (`kanban-pro-mcp-lite`, or `kanban-pro-mcp --surface worker`) trims it to the
+read/comment/move + claim/check/report/finish loop a card worker needs — no board/column/flow
+management, no card create/delete — and ships a matching short instructions block, so the
+on-connect context is a sixth of the full one. The trimming happens in `main()` at startup;
+the import-time instance (what the UI, tool-ref generator and tool-count test read) always
+stays the full surface, so a lite server never drifts the generated docs or the suite.
 """
 
 from __future__ import annotations
@@ -21,10 +29,12 @@ import logging
 import os
 import shutil
 from collections.abc import Awaitable
+from dataclasses import dataclass
 from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.fastmcp.tools.base import Tool
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
@@ -194,6 +204,87 @@ and `wait_changes(since)` are the event feed — `since=-1` probes the current c
 replaying history.
 """
 
+#: The worker-facing instructions. Same rules as INSTRUCTIONS, minus everything a card worker
+#: cannot do here (board/column/flow management, card create/delete) and re-cast as "you work
+#: cards". Sent in the initialize result when the surface is trimmed to the worker set, so the
+#: on-connect context is a sixth of the full one.
+WORKER_INSTRUCTIONS = """\
+kanban-pro (worker): a shared kanban board. You work CARDS — read them, comment, move them
+along their legal lanes, and report the outcome. Every write is stamped with this connection's
+actor and is permanently visible in the append-only change-log.
+
+Loop:
+1. `list_work` — your queue, each card carrying its legal moves. Take the top item.
+2. `claim_card` BEFORE touching it; if it fails, another agent owns it — pick another.
+   `heartbeat_claim` on long work; `release_claim` when you stop.
+3. Work, then `move_card` along a legal lane (`list_transitions` says which; an illegal move
+   is refused). `force=true` overrides but is stamped `forced: true` forever — unblocking,
+   never routine. NEVER type a lane id: `list_columns` gives the board's lanes, and you match
+   on `name` or `category` to find the one you mean. Ids differ per board and are not
+   guessable — a hardcoded one is right on the board it was written for and wrong on the next.
+4. End your turn with `finish_card` (report + check results + next lane) in one call. Need a
+   decision mid-flight? Put the question in a comment and `raise_attention` it to the actor
+   who can answer.
+
+Verification — CHECKS gate the card, nothing else does:
+- A card's `checks` are its verification contract. You may only `record_check_result` against a
+  key someone DECLARED; you cannot add, rename or drop one. `passed` is the only status that lets
+  it advance; `failed`/`skipped`/`blocked` leave it gated, and `evidence` is always mandatory.
+- Keep the card's current state in its work report via `record_work_report` (plan / findings /
+  verdict) — current truth, not a log. The next agent reads that, not your transcript.
+
+You have no board-management tools here: no create/update/delete of boards, columns, cards,
+flows or relations. That is the orchestrator's job, not yours. `list_changes` / `wait_changes`
+are the event feed — `since=-1` probes the current cursor without replaying history.
+"""
+
+
+@dataclass(frozen=True)
+class _Surface:
+    """One MCP tool surface: which tools it exposes and the instructions it ships.
+
+    `tools=None` means the full surface (everything registered at import). Applied in `main()`
+    at startup, so the import-time instance — what the UI, the tool-ref generator and the
+    tool-count test read — always stays the full 47-tool set regardless of this."""
+
+    tools: frozenset[str] | None
+    instructions: str
+
+
+#: The read/comment/move + claim/check/report/finish loop a card worker actually needs. The
+#: complement (board/column/flow management, card create/delete, relations, check declaration)
+#: is the orchestrator's surface, deliberately excluded here.
+WORKER_TOOLS: frozenset[str] = frozenset(
+    {
+        "list_work",
+        "get_card",
+        "list_cards",
+        "list_columns",
+        "list_comments",
+        "list_relations",
+        "list_transitions",
+        "add_comment",
+        "move_card",
+        "update_card",
+        "claim_card",
+        "heartbeat_claim",
+        "release_claim",
+        "record_check_result",
+        "record_work_report",
+        "answer_work_report_question",
+        "finish_card",
+        "raise_attention",
+        "clear_attention",
+        "list_changes",
+        "wait_changes",
+    }
+)
+
+SURFACES: dict[str, _Surface] = {
+    "full": _Surface(tools=None, instructions=INSTRUCTIONS),
+    "worker": _Surface(tools=WORKER_TOOLS, instructions=WORKER_INSTRUCTIONS),
+}
+
 mcp = FastMCP("kanban_pro", instructions=INSTRUCTIONS)
 
 # Annotation presets (harness UX hints).
@@ -232,6 +323,42 @@ def configure(
     # place would serve the previous process wiring to any key already seen — and in tests,
     # the previous test's store.
     _principals = PrincipalBackends(profile) if keyed else None
+
+
+#: The import-time tools, captured once on the first `_apply_surface` call (when the instance is
+#: still at the full surface). Rebuilding a surface from these ORIGINAL `Tool` objects — rather
+#: than re-registering the functions — preserves each object and its schema, so `full` restores
+#: the exact tools that were imported and nothing downstream (RPC dispatch, the tool-ref block)
+#: ever sees a re-derived schema.
+_ALL_TOOLS: dict[str, Tool] | None = None
+
+
+def _apply_surface(name: str) -> None:
+    """Select which tools (and which instructions) this process's MCP instance exposes.
+
+    Called from `main()` at startup, before the server runs. It mutates the module-level
+    `mcp` instance only for THIS process, so a server launched with `--surface worker` exposes
+    the worker tool set and a short worker instructions, while the import-time instance that the
+    UI, the tool-ref generator and the tool-count test read stays the full 47-tool set. That is
+    what keeps a lite server from drifting the generated docs or the suite.
+
+    It rebuilds the live tool map from the import-time snapshot (original objects, original
+    order), so switching surfaces is idempotent and fully reversible: `full` after `worker`
+    restores every tool exactly as imported.
+    """
+    global _ALL_TOOLS
+    if _ALL_TOOLS is None:
+        _ALL_TOOLS = {t.name: t for t in mcp._tool_manager.list_tools()}
+    spec = SURFACES[name]
+    if spec.tools is None:
+        tools = dict(_ALL_TOOLS)
+    else:
+        tools = {n: t for n, t in _ALL_TOOLS.items() if n in spec.tools}
+    mcp._tool_manager._tools = tools
+    # `instructions` is a plain attribute on the lowlevel server, read when the initialize
+    # result is built; setting it here is the only per-surface difference from the full one.
+    mcp._mcp_server.instructions = spec.instructions
+    logger.info("surface %s: %d tools", name, len(tools))
 
 
 async def _get_backend() -> core.CoreBackend:
@@ -1361,16 +1488,17 @@ async def work_report_schema_resource() -> str:
     return json.dumps(WORK_REPORT_SCHEMA, indent=2)
 
 
-def _launch_command() -> list[str]:
+def _launch_command(script: str = "kanban-pro-mcp") -> list[str]:
     """The spawn command a harness should use for this installation.
 
-    Source checkout -> `uv run --directory <repo> kanban-pro-mcp`; installed package
-    (uv tool / pipx) -> the console script is on PATH.
+    Source checkout -> `uv run --directory <repo> <script>`; installed package
+    (uv tool / pipx) -> the console script is on PATH. `script` is `kanban-pro-mcp-lite`
+    for the worker surface, `kanban-pro-mcp` for the full one.
     """
     root = Path(__file__).resolve().parents[2]
     if (root / "pyproject.toml").exists():
-        return ["uv", "run", "--directory", str(root), "kanban-pro-mcp"]
-    return ["kanban-pro-mcp"]
+        return ["uv", "run", "--directory", str(root), script]
+    return [script]
 
 
 #: `--install-skills` ships EVERY skill in examples/skills — enumerated, never hand-listed.
@@ -1416,32 +1544,37 @@ def _install_skills(target: Path) -> None:
     print(f"\n{installed} installed, {skipped} left in place. Reload skills to pick them up.")
 
 
-def _print_config(harness: str) -> None:
-    """Print the registration command/snippet for a harness. Touches no config files."""
-    cmd = _launch_command()
+def _print_config(harness: str, script: str = "kanban-pro-mcp", label: str = "kanban-pro") -> None:
+    """Print the registration command/snippet for a harness. Touches no config files.
+
+    `script`/`label` select the spawn command and the local server name, so the worker
+    surface prints the `kanban-pro-mcp-lite` registration, not the full one."""
+    cmd = _launch_command(script)
     if harness == "claude":
         print("# Claude Code (-s user = all projects):")
-        print("claude mcp add kanban-pro -s user -- " + " ".join(cmd))
+        print(f"claude mcp add {label} -s user -- " + " ".join(cmd))
         print("#")
         print("# then install the orchestrator + worker agent skills:")
         print(f"kanban-pro-mcp --install-skills   # -> {_DEFAULT_SKILLS_DIR}")
     elif harness == "codex":
         print("# add to ~/.codex/config.toml:")
-        print("[mcp_servers.kanban-pro]")
+        print(f"[mcp_servers.{label}]")
         print(f'command = "{cmd[0]}"')
         print("args = [" + ", ".join(f'"{a}"' for a in cmd[1:]) + "]")
     elif harness == "opencode":
         print('# merge into opencode.json under "mcp":')
-        print(
-            json.dumps({"kanban-pro": {"type": "local", "command": cmd, "enabled": True}}, indent=2)
-        )
+        print(json.dumps({label: {"type": "local", "command": cmd, "enabled": True}}, indent=2))
     else:  # hermes / any stdio-MCP harness: it just needs the spawn command
         print("# stdio MCP server spawn command:")
         print(json.dumps(cmd))
 
 
-def main() -> None:
-    """Entry point: parse args, then serve MCP over stdio or streamable-HTTP."""
+def main(default_surface: str = "full") -> None:
+    """Entry point: parse args, then serve MCP over stdio or streamable-HTTP.
+
+    `default_surface` is the tool surface a caller gets unless `--surface` overrides it; the
+    `kanban-pro-mcp-lite` entrypoint calls this with `"worker"`.
+    """
     parser = argparse.ArgumentParser(
         prog="kanban-pro-mcp",
         description="kanban-pro MCP server (stdio by default, --http for a caged client)",
@@ -1450,6 +1583,18 @@ def main() -> None:
         "--profile",
         default=None,
         help=f"backend profile (default: ${PROFILE_ENV} or 'default' = native SQLite store)",
+    )
+    parser.add_argument(
+        "--surface",
+        default=default_surface,
+        choices=sorted(SURFACES),
+        help=(
+            "which tools this connection exposes. 'full' (default) is the whole 47-tool "
+            "surface. 'worker' trims it to the read/comment/move + claim/check/report/finish "
+            "loop a card worker needs — no board/column/flow management, no card create/delete "
+            "— cutting the on-connect context roughly in half. The UI and the generated tool-ref "
+            "always use the full surface; only this MCP process is trimmed."
+        ),
     )
     parser.add_argument(
         "--actor",
@@ -1574,7 +1719,12 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.print_config:
-        _print_config(args.print_config)
+        lite = args.surface == "worker"
+        _print_config(
+            args.print_config,
+            script="kanban-pro-mcp-lite" if lite else "kanban-pro-mcp",
+            label="kanban-pro-lite" if lite else "kanban-pro",
+        )
         return
 
     if args.install_skills is not None:
@@ -1609,6 +1759,7 @@ def main() -> None:
         except KeyRingError as exc:
             parser.error(str(exc))
 
+    _apply_surface(args.surface)
     configure(None, args.profile, args.actor, write_boards, read_boards, keyed=keyring is not None)
     if args.http:
         # Refuse anonymous writes at STARTUP rather than at the first write. Over
@@ -1672,4 +1823,14 @@ def main() -> None:
     mcp.run()
 
 
-__all__ = ["configure", "current_backend", "main", "mcp"]
+def main_lite() -> None:
+    """The `kanban-pro-mcp-lite` entrypoint: the worker surface by default.
+
+    Same server, trimmed to the read/comment/move + claim/check/report/finish loop — the
+    lightweight surface for an agent that works cards and should not be managing the board.
+    `--surface full` still overrides it back to the whole tool set.
+    """
+    main("worker")
+
+
+__all__ = ["configure", "current_backend", "main", "main_lite", "mcp"]

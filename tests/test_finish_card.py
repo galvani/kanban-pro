@@ -255,6 +255,45 @@ def test_a_card_with_no_contract_is_unaffected() -> None:
     asyncio.run(go())
 
 
+def test_a_contract_demanding_an_unknown_section_is_named_as_the_bug() -> None:
+    """Twice a role was gated on a section record_work_report refuses — `estimate`, then
+    `reproduction` (six airstop cards blocked on "missing: reproduction", which no worker
+    could ever have filed). The refusal must point at the contract, not read as the
+    worker's failure to report."""
+
+    async def go() -> None:
+        be, _ = _stack()
+        _, card = await _seed(be, required=["findings", "teleportation"])
+        with pytest.raises(Conflict) as e:
+            await finish_card(
+                be,
+                card.id,
+                "handoff",
+                next_role="rebaser",
+                report={"findings": [{"id": "f1", "text": "ok"}]},
+            )
+        assert "teleportation" in str(e.value)
+        assert "nobody can satisfy it" in str(e.value)
+
+    asyncio.run(go())
+
+
+def test_reproduction_is_a_section_a_bugfix_run_can_actually_file() -> None:
+    async def go() -> None:
+        be, _ = _stack()
+        board, card = await _seed(be, required=["reproduction"])
+        out = await finish_card(
+            be,
+            card.id,
+            "handoff",
+            next_role="builder-coder",
+            report={"reproduction": {"steps": "open /hotel/x with no dates", "actual": "404"}},
+        )
+        assert _lane(board, out) == "ready"
+
+    asyncio.run(go())
+
+
 def test_a_contract_owing_checks_refuses_a_card_nobody_specified() -> None:
     """bcf69f40's reviewer rendered a PASS on a card with no checks — 17 minutes of frontier
     model for a verdict the board could never accept."""

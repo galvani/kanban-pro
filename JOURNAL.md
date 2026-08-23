@@ -1,5 +1,42 @@
 # kanban-pro — Journal
 
+## 2026-08-23 — The card dialog answers Jan's questions before he asks them
+
+The Work report tab now opens with an Overview: task label, the problem (`about`),
+how it was reproduced, how it was fixed and verified (handoff + verdict + the real
+`Card.checks` gate as chips), the pushed/MR state, the proposed outward message
+(`handoff.proposed_comment`, stamped by verde — on its own background, with what it
+reacts to, where it will appear, and a draft/ordered/posted badge), and the numbers:
+estimate against really-spent. "Really spent" is derived, and labeled as what it is —
+wall-clock over claim→release lease pairs, a still-held claim shown as "still running"
+and never guessed into the sum; the from→to dates are first→last recorded activity.
+
+Three readability fixes from Jan's first real use, same day: the estimate's `effort`
+object rendered as raw JSON in running text ("not readable") — nested objects now
+render as words (`prepare 1h · chain 30m × 2 runs · reserve 32m (35%)`), with prose
+fields as labelled rows instead of one run-on paragraph; an attention question that
+enumerates inline ("(1) … (2) … (3)") breaks into a numbered list instead of a
+500-char wall; and the NOW box's thinking line dropped the 70ch cap and 2-line clamp
+it inherited from the header corner it grew out of. The Answer tooltip also stopped
+claiming "the agent reads it" — for the hours in between, nothing routed a UI answer
+anywhere (verde-wake's gap, fixed its side the same evening); it now describes the
+wake that actually happens.
+
+## 2026-08-21 — The MCP server now ships a lighter face for workers
+
+A card worker was paying the orchestrator's price: the full MCP sent 47 tool schemas plus the
+long instructions on every connect — ~15k tokens of context for an agent whose whole job is the
+claim/read/comment/move/finish loop. The server now takes `--surface {full,worker}`, and there
+is a `kanban-pro-mcp-lite` entrypoint that defaults to `worker`: 20 tools (the loop) plus a
+short worker instructions, ~5.8k tokens — about 61% of the on-connect context gone.
+
+The trim is a runtime filter applied in `main()` only, so the import-time instance the UI, the
+tool-ref generator and the tool-count test read stays the full 47 — a lite server cannot drift
+the generated docs or the suite. And `_apply_surface` rebuilds the live tool map from a one-time
+snapshot of the ORIGINAL `Tool` objects, not re-registered functions: switching surfaces is
+idempotent and fully reversible, so `full` after `worker` restores the exact imported tools and no
+consumer (RPC dispatch, the tool-ref block) ever sees a re-derived schema.
+
 ## 2026-08-18 — A choice question names its options
 
 Jan called the Slack digests his agents produce unreadable: the entire ask arrived as a

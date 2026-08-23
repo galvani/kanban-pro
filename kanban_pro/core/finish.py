@@ -86,9 +86,28 @@ REPORT_REQUIRED_KEY = "report_required"
 
 
 def _required_sections(card: Card) -> list[str]:
+    """The card's report contract, refusing one that cannot be satisfied.
+
+    A required section that `record_work_report` does not accept is an UNSATISFIABLE
+    contract, and left unchecked it reads as the worker's failure: the gate says "missing:
+    reproduction", the worker files it, the write is refused as an unknown section, and the
+    card blocks forever on something nobody could have supplied. That happened twice —
+    `estimate` (2026-08-17) and `reproduction` (2026-08-19, six airstop cards) — so the
+    mismatch is named here, pointing at whoever stamped the contract rather than at whoever
+    is trying to finish. `blocked`/`question` do not consult the contract, so a card with a
+    bad one can still be flagged rather than becoming unfinishable.
+    """
     work = card.ext.get(WORK_EXT_KEY)
     raw = work.get(REPORT_REQUIRED_KEY) if isinstance(work, Mapping) else None
-    return [s for s in raw if isinstance(s, str)] if isinstance(raw, list) else []
+    required = [s for s in raw if isinstance(s, str)] if isinstance(raw, list) else []
+    if impossible := [s for s in required if s not in VALID_SECTIONS]:
+        raise Conflict(
+            f"this card's report contract demands {', '.join(sorted(impossible))}, which "
+            f"record_work_report does not accept — nobody can satisfy it. Known sections: "
+            f"{sorted(VALID_SECTIONS)}. Fix ext.{WORK_EXT_KEY}.{REPORT_REQUIRED_KEY} where it "
+            "is stamped (the dispatcher's role config), or add the section to kanban-pro."
+        )
+    return required
 
 
 def _outcome_lane(board_ext: Mapping[str, Any] | None, outcome: str) -> str:

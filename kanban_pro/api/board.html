@@ -444,6 +444,11 @@
                      display: -webkit-box; -webkit-box-orient: vertical;
                      -webkit-line-clamp: 2; line-clamp: 2;
                      text-overflow: ellipsis; }
+  /* In the NOW box the line owns its whole row — the 70ch cap and the 2-line clamp above
+     were sized for the id-row corner this grew out of, and there they only wrap the text
+     early and hide its tail. Full width, more height; still clamped so unbounded prose
+     cannot take over the header (the full text rides the title attribute). */
+  .nowBox .agentVerb.think { max-width: none; -webkit-line-clamp: 4; line-clamp: 4; }
   .agentVerb.think .verbText { position: static; display: inline; font-weight: 500;
                                font-style: italic; color: var(--think); }
   .agentVerb.think .verbText::after { content: none; }   /* no breathing dots on a real sentence */
@@ -624,9 +629,12 @@
   .attnBy { display: inline-flex; align-items: center; gap: 6px; margin-left: auto;
             font-size: 11.5px; color: var(--dim); }
   .attnWhy { font-size: 12.5px; line-height: 1.45; margin-top: 6px; color: oklch(0.9 0.03 70); }
-  .attnQ { margin-top: 9px; padding: 9px 11px; border-radius: 7px; font-size: 12.5px; line-height: 1.45;
+  .attnQ { margin-top: 9px; padding: 9px 11px; border-radius: 7px; font-size: 12.5px; line-height: 1.5;
            background: oklch(0.27 0.014 260); border: 1px solid oklch(0.33 0.02 250);
            color: oklch(0.88 0.03 250); }
+  /* an enumerated question broken out of its wall (questionHtml) — breathing room per item */
+  .attnQ .attnQList { margin: 6px 0 0; padding-left: 22px; }
+  .attnQ .attnQList li { margin: 4px 0; }
   /* buttons hug the BOTTOM of the reply box: it is a multi-line textarea (an answer to an agent's
      question is prose, not a search term), and centring three buttons against a growing box
      floats them into the middle of nowhere. */
@@ -811,6 +819,47 @@
   .mrLink { display: inline-block; font-size: 12px; font-weight: 600; padding: 3px 12px;
             border-radius: 6px; background: #1f3d2f; color: #4ae8a0; text-decoration: none;
             border: 1px solid #2a6b3f; }
+  /* --- overview: one composed digest at the top of the report tab -----------------------
+     Everything in it is DERIVED from sections that also render on their own further down
+     (about/reproduction/handoff/verdict/checks/estimate) — this is a synthesised summary,
+     not a replacement, same spirit as the rail's own MR link pulled out of `handoff`. */
+  .hdr-overview    { background: #24303d; color: #a8c4dc; }
+  .ovBlock { margin: 10px 0 0; }
+  .ovBlock:first-child { margin-top: 0; }
+  /* small-caps label, mirrors .rpSide .metaGrid .mk so the vocabulary reads the same whether
+     you're looking at the rail or the main column */
+  .ovBlockLabel { font-size: 10px; font-weight: 700; letter-spacing: .07em;
+                  text-transform: uppercase; color: oklch(0.54 0.01 260); margin-bottom: 4px; }
+  .ovLabel { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .ovKey { font-family: var(--mono); font-size: 11px; font-weight: 700;
+           color: oklch(0.62 0.01 260); flex: none; }
+  .ovLabelText { font-size: 13.5px; color: oklch(0.9 0.006 260); }
+  .ovPushed { font-size: 13px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  /* the compact verification chips — a preview of card.checks, distinct from the full
+     Verification section (renderChecks) that still renders below in full detail */
+  .ovChecks { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ovChip { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 5px;
+            font-size: 10.5px; font-weight: 700; letter-spacing: .02em; cursor: help;
+            background: oklch(0.32 0.05 var(--p-h, 260) / 0.5);
+            color: oklch(0.82 0.08 var(--p-h, 260));
+            border: 1px solid oklch(0.5 0.06 var(--p-h, 260) / 0.4); }
+  /* the proposed-message block: a QUIET, distinct background — never a loud colour — so a
+     message someone else will read outward stands apart from the card's own working notes */
+  .ovMsg { padding: 10px 12px; border-radius: 8px; background: oklch(0.24 0.03 250 / 0.4);
+           border: 1px solid oklch(0.45 0.04 250 / 0.5); border-left: 3px solid oklch(0.6 0.09 250); }
+  .ovMsgHead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+  .ovMsgReacts { font-size: 11.5px; color: var(--dim); }
+  .ovMsgWhen { margin-left: auto; font-size: 10.5px; color: oklch(0.5 0.01 260); white-space: nowrap; }
+  .ovMsgText { font-size: 13px; line-height: 1.55; white-space: pre-wrap; word-break: break-word;
+               color: oklch(0.9 0.006 260); }
+  .ovMsgText.dim { color: var(--dim); font-style: italic; white-space: normal; }
+  .ovNumbers { display: flex; flex-wrap: wrap; gap: 16px 30px; }
+  .ovNum { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .ovNumLabel { font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+                color: oklch(0.54 0.01 260); }
+  .ovNumVal { font-size: 14px; font-weight: 600; color: oklch(0.92 0.006 260); }
+  .ovNumVal.loose { font-size: 12.5px; font-weight: 400; }
+  .ovNumSub { font-size: 10.5px; color: var(--dim); }
   .answerBox { display: flex; gap: 6px; margin-top: 6px; align-items: flex-end; }
   .answerBox textarea { flex: 1; min-width: 0; background: var(--card); color: var(--text);
                         border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px;
@@ -2145,9 +2194,12 @@ function statusLine(card, ext, claim, missing) {
   return { h: 260, act: false, text: `Waiting — no agent has claimed it and nothing has been reported yet.` };
 }
 
-function renderVerdict(title, v, kind) {
-  const status = typeof v === "string" ? v : (v.status || v.verdict || "");
-  const summary = typeof v === "string" ? "" : (v.summary || v.text || "");
+/* ONE classifier for a verdict's status → outcome hue, shared by the typed "Verdict" section
+   and the overview's compact "how we fixed & tested" chip — a verdict pill must mean the same
+   colour everywhere it appears, and duplicating the regex is how the two would drift apart. */
+function verdictParts(v) {
+  const status = typeof v === "string" ? v : (v && (v.status || v.verdict)) || "";
+  const summary = typeof v === "string" ? "" : (v && (v.summary || v.text)) || "";
   // Case-INsensitively: workers write "APPROVE", "pass", "verify-incomplete-e2e". Matching
   // case-sensitively made "APPROVE" match nothing, so the pill fell back to echoing the status
   // and the status then printed again — "APPROVE APPROVE".
@@ -2156,7 +2208,11 @@ function renderVerdict(title, v, kind) {
   const key = /^verify-incomplete|incomplete|blocked/.test(st) ? "skipped"
             : /fail|needs-fix|reject/.test(st) ? "failed"
             : /pass|ok|approve/.test(st) ? "passed" : "";
-  const meta = OUTCOME[key];
+  return { status, summary, meta: OUTCOME[key], st };
+}
+
+function renderVerdict(title, v, kind) {
+  const { status, summary, meta, st } = verdictParts(v);
   // don't say the same word twice: the pill already carries the verdict when they agree
   const echoes = meta && meta.label.toLowerCase() === st;
   return reportSection(kind, title,
@@ -2445,6 +2501,325 @@ function renderReportObject(title, obj, kind) {
     return `<div class="objRow"><span class="objKey">${label}</span><span class="objVal">${handoffValue(k, v)}</span></div>`;
   }).join("");
   return reportSection(kind, title, `<div class="objGrid">${rows}</div>`);
+}
+
+/* --- the overview: one composed digest above the per-section report -----------------------
+   Jan (2026-08-23): a card's story — what's the problem, how it was reproduced, how it was
+   fixed and verified, whether it's pushed, what message will go out about it, and the real
+   numbers — used to be scattered across About/Reproduction/Handoff/Verdict/Checks and a
+   sticky rail, each readable only by opening its own accordion. This reads the SAME
+   `work_report` + `card.checks` data those sections already render (no new storage, no new
+   route beyond what's noted below) and lays it out as one scannable card at the top of the
+   pane. The individual sections still render below/in the rail exactly as before — this is a
+   synthesis, not a replacement, the same relationship `cardMrLink` already has to `handoff`. */
+
+function ovBlock(label, body) {
+  if (!body) return "";
+  return `<div class="ovBlock"><div class="ovBlockLabel">${esc(label)}</div>${body}</div>`;
+}
+
+/* `about`/`reproduction`-shaped values: a string renders as prose; an object leads with
+   whichever of text/summary/description it carries, then the rest of its fields as the same
+   key/value grid the generic report renderer uses (renderReportList) — known shape gets a
+   lede, unknown fields are never dropped on the floor. */
+function overviewValueBody(value) {
+  if (isReportSectionEmpty(value)) return "";
+  if (typeof value !== "object") return `<div class="rpBody">${md(reportText(value))}</div>`;
+  const lead = value.text || value.summary || value.description || "";
+  const known = new Set(["text", "summary", "description"]);
+  const rest = Object.entries(value).filter(([k, v]) =>
+    !known.has(k) && v != null && v !== "" && !(Array.isArray(v) && !v.length));
+  const grid = rest.length
+    ? `<div class="objGrid" style="margin-top:6px">${rest.map(([k, v]) => {
+        const val = typeof v === "string" ? md(v)
+          : Array.isArray(v) ? v.map(renderInlineItem).join("<br>")
+          : esc((effortPhrase(v) || JSON.stringify(v)).slice(0, 300));
+        return `<span class="objKey">${esc(k.replace(/_/g, " "))}</span><span class="objVal">${val}</span>`;
+      }).join("")}</div>`
+    : "";
+  return (lead ? `<div class="rpBody">${md(String(lead))}</div>` : "") + grid;
+}
+
+/* `reproduction` has a documented shape (steps/expected/actual/artifacts, see
+   core/work_report.py) worth drawing properly: steps as an ordered list — same `.rpSteps`
+   markup a nested plan step already uses — then expected/actual/artifacts as labelled rows.
+   Anything else the writer added rides along in the same grid rather than being swallowed. */
+function reproductionBody(value) {
+  if (isReportSectionEmpty(value)) return "";
+  if (typeof value !== "object") return `<div class="rpBody">${md(reportText(value))}</div>`;
+  const steps = Array.isArray(value.steps) ? value.steps : null;
+  const stepsHtml = steps && steps.length
+    ? `<ol class="rpSteps">${steps.map(s => `<li>${renderInlineItem(s)}</li>`).join("")}</ol>` : "";
+  const known = new Set(["steps", "expected", "actual", "artifacts"]);
+  const rows = [];
+  for (const k of ["expected", "actual", "artifacts"]) if (value[k]) rows.push([k, value[k]]);
+  for (const [k, v] of Object.entries(value)) {
+    if (known.has(k) || v == null || v === "" || (Array.isArray(v) && !v.length)) continue;
+    rows.push([k, v]);
+  }
+  const grid = rows.length
+    ? `<div class="objGrid" style="margin-top:6px">${rows.map(([k, v]) => {
+        const val = typeof v === "string" ? md(v)
+          : Array.isArray(v) ? v.map(renderInlineItem).join("<br>")
+          : esc((effortPhrase(v) || JSON.stringify(v)).slice(0, 300));
+        return `<span class="objKey">${esc(String(k).replace(/_/g, " "))}</span><span class="objVal">${val}</span>`;
+      }).join("")}</div>`
+    : "";
+  // neither steps nor a known field — this is a freeform object; fall back to its text/summary
+  const lead = !steps && !rows.length ? reportText(value) : "";
+  return stepsHtml + grid + (lead ? `<div class="rpBody">${md(lead)}</div>` : "");
+}
+
+/* The compact preview of `card.checks` — the REAL gate, never the narrative `work_report.checks`
+   (see the note on renderChecks). Evidence rides the title tooltip; the full receipt with its
+   own evidence block is the Verification section still rendered in full below. */
+function overviewCheckChips(checks) {
+  if (!Array.isArray(checks) || !checks.length) return "";
+  return `<div class="ovChecks">${checks.map(c => {
+    const status = String(c.status || "pending").toLowerCase();
+    const meta = OUTCOME[status] || { h: 70, label: status.toUpperCase() };
+    const tip = c.evidence ? stripMd(String(c.evidence)).slice(0, 300) : "no evidence recorded";
+    return `<span class="ovChip" style="--p-h:${meta.h}" title="${esc(tip)}">${esc(meta.label)} · ${esc(c.key || c.name || c.id || "")}</span>`;
+  }).join("")}</div>`;
+}
+
+/* "How we fixed & tested": handoff's branch/worktree/artifacts/outcome, then the verdict pill,
+   then the checks preview. MR state lives in pushedLine() instead — that's the "is it pushed"
+   question, this is "what happened and was it proven". */
+function fixedTestedBody(ho, verdict, checks) {
+  const parts = [];
+  const branch = ho.branch || ho.worktree_branch, worktree = ho.worktree;
+  if (branch || worktree) {
+    const refs = [branch, worktree].filter(Boolean)
+      .map(v => `<code class="copyable" title="click to copy" onclick="copyText(this)">${esc(v)}</code>`);
+    parts.push(`<div class="rpBody dim">${refs.join(" · ")}</div>`);
+  }
+  const outcome = ho.outcome || ho.result || "";
+  if (outcome) parts.push(`<div class="rpBody">${md(String(outcome))}</div>`);
+  if (ho.artifacts) {
+    const v = ho.artifacts;
+    const val = typeof v === "string" ? md(v)
+      : Array.isArray(v) ? v.map(renderInlineItem).join("<br>")
+      : esc(JSON.stringify(v));
+    parts.push(`<div class="objGrid" style="margin-top:6px"><span class="objKey">artifacts</span><span class="objVal">${val}</span></div>`);
+  }
+  if (!isReportSectionEmpty(verdict)) {
+    const { status, summary, meta, st } = verdictParts(verdict);
+    const echoes = meta && meta.label.toLowerCase() === st;
+    parts.push(`<div class="rpVerdict" style="margin-top:${parts.length ? 8 : 0}px">${pill(meta, status)}
+      ${echoes ? "" : `<span class="rpStatus">${esc(status)}</span>`}</div>
+      ${summary ? `<div class="rpBody dim">${md(String(summary))}</div>` : ""}`);
+  }
+  const chips = overviewCheckChips(checks);
+  if (chips) parts.push(chips);
+  return parts.join("");
+}
+
+/* "Pushed": from handoff's branch/MR fields only — a pre-filled create-form URL is not an open
+   MR (see isCreateForm), and `cardMrLink` already knows where a report might have stashed the
+   link if `handoff` itself didn't carry it under one of the expected keys. */
+function pushedLine(ho, card) {
+  const branch = ho.branch || ho.worktree_branch || "";
+  const mrIid = ho.mr_iid || ho.mr_number || "";
+  const mrState = ho.mr_state || ho.mr_status || "";
+  const mrLink = (typeof ho.mr_link === "string" && ho.mr_link)
+    || (typeof ho.mr_url === "string" && ho.mr_url) || cardMrLink(card);
+  if (!branch && !mrLink && !mrIid) return "";
+  const bits = [];
+  if (branch) bits.push(`<code class="copyable" title="click to copy" onclick="copyText(this)">${esc(branch)}</code>`);
+  if (mrLink || mrIid) {
+    const label = mrIid ? `MR !${esc(String(mrIid))}` : "MR";
+    const stateTxt = mrState ? ` ${esc(String(mrState))}` : "";
+    bits.push(mrLink && !isCreateForm(mrLink)
+      ? `<a href="${esc(mrLink)}" target="_blank" rel="noopener" class="mrLink">${label}${stateTxt} ↗</a>`
+      : `<span class="rpTag">${label}${stateTxt || " not opened yet"}</span>`);
+  } else {
+    bits.push(`<span class="rpTag">not opened as an MR yet</span>`);
+  }
+  return `<div class="ovPushed">${bits.join(" ")}</div>`;
+}
+
+/* The proposed outward message — `handoff.proposed_comment`, stamped by an external writer
+   (verde), not by anything in this repo. Treated as pure data: every field is optional, and
+   the text is rendered verbatim (escaped, pre-wrap) rather than through md() — it is a quote of
+   what would be POSTED, not something to reformat. */
+function proposedMessageBlock(pc) {
+  if (!pc || typeof pc !== "object") return "";
+  const text = typeof pc.text === "string" ? pc.text : "";
+  if (!text && !pc.target && !pc.reacts_to) return "";
+  const state = String(pc.state || "draft").toLowerCase();
+  const STATE_META = {
+    draft: { h: 260, label: "DRAFT", flat: true },
+    ordered: { h: 70, label: "ORDERED" },
+    posted: { h: 150, label: "POSTED" },
+  };
+  const meta = STATE_META[state] || { h: 260, label: state.toUpperCase() || "DRAFT", flat: true };
+  const target = pc.target ? String(pc.target) : "";
+  const reacts = pc.reacts_to ? String(pc.reacts_to) : "";
+  const where = target ? `will appear as a Jira comment on ${target}` : "target not stamped";
+  const reactLine = reacts ? `reacts to ${reacts} → ${where}` : where;
+  const posted = pc.posted_at ? `<span class="ovMsgWhen">posted ${esc(new Date(pc.posted_at).toLocaleString())}</span>` : "";
+  return `<div class="ovMsg">
+    <div class="ovMsgHead">${pill(meta, state)}<span class="ovMsgReacts">${esc(reactLine)}</span>${posted}</div>
+    ${text ? `<div class="ovMsgText">${esc(text)}</div>` : `<div class="ovMsgText dim"><i>no message text stamped</i></div>`}
+  </div>`;
+}
+
+//: plain elapsed-time formatting (unlike age(), which is relative-to-now "3h ago")
+function fmtDuration(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return "";
+  const mins = Math.round(ms / 60000);
+  if (mins < 1) return "<1m";
+  if (mins < 60) return `${mins}m`;
+  const hrs = Math.floor(mins / 60), remM = mins % 60;
+  if (hrs < 24) return remM ? `${hrs}h${remM}m` : `${hrs}h`;
+  const days = Math.floor(hrs / 24), remH = hrs % 24;
+  return remH ? `${days}d${remH}h` : `${days}d`;
+}
+
+/* "Really spent" and "worked from → to" — DERIVED, not tracked, and labelled as such.
+   No route serves either directly, so this composes what already exists:
+     - "spent": wall-clock sum of claim→release pairs from /activity ("card" claimed/released
+       events) — a lease held is time an agent was actually working the card. A claim with no
+       matching release yet (still held) is reported separately as "still running", never
+       folded into the sum as an unknown duration.
+     - "from → to": the earliest/latest timestamp across those same runs, `report_times` (which
+       — unlike /activity — is NOT windowed to the newest 200 events, see core/changelog.py
+       ChangeLog.report_times) and each session's last-write time. report_times is what keeps
+       the range honest on an old card whose early claim/release events have scrolled out of
+       the activity window.
+   Returns null when there is nothing to derive from (no runs, no report activity, no sessions):
+   absence, not a fabricated zero. */
+function deriveWorkSpan(activity, sessions, claim) {
+  const claimEvents = (activity || [])
+    .filter(e => e.entity === "card" && (e.op === "claimed" || e.op === "released"))
+    .slice()
+    .sort((a, b) => new Date(a.ts) - new Date(b.ts));
+  const runs = [];
+  let openStart = null;
+  for (const e of claimEvents) {
+    if (e.op === "claimed") openStart = e.ts;
+    else if (e.op === "released" && openStart) { runs.push({ start: openStart, end: e.ts }); openStart = null; }
+  }
+  const ongoing = !!claim && !!openStart;
+  const wallMs = runs.reduce((sum, r) => sum + (new Date(r.end) - new Date(r.start)), 0);
+
+  const stamps = [];
+  for (const r of runs) stamps.push(r.start, r.end);
+  if (openStart) stamps.push(openStart);
+  for (const t of reportTimes.values()) { if (t.first) stamps.push(t.first); if (t.last) stamps.push(t.last); }
+  for (const s of (sessions || [])) if (s.last_write) stamps.push(s.last_write);
+  const valid = stamps.filter(Boolean).map(t => new Date(t)).filter(d => !isNaN(d));
+  if (!valid.length && !runs.length) return null;
+
+  const from = valid.length ? new Date(Math.min(...valid.map(d => d.getTime()))) : null;
+  const to = ongoing ? new Date() : (valid.length ? new Date(Math.max(...valid.map(d => d.getTime()))) : null);
+  // /activity serves the newest 200 events (see renderLaneFlow) — a card with that many events
+  // may have earlier claim/release pairs that scrolled out, undercounting the wall-clock sum
+  const maybeTruncated = (activity || []).length >= 200;
+  return { wallMs, runCount: runs.length, ongoing, from, to, maybeTruncated };
+}
+
+/* Minutes → "2h2m"; anything non-numeric passes through untouched. */
+function fmtMinutes(v) { return Number.isFinite(+v) ? fmtDuration(+v * 60000) : String(v); }
+
+/* A nested object as words, never JSON — the estimate's `effort` was rendered as
+   `{"prepare_min":60,…}` in running text and Jan called it unreadable. The documented
+   keys (work_report.py) get real phrasing; unknown scalar keys ride along as `key value`
+   pairs so nothing is swallowed; a deeper object degrades to its own pairs, not braces. */
+function effortPhrase(eff) {
+  if (eff == null) return "";
+  if (typeof eff !== "object") return String(eff);
+  const bits = [];
+  if (eff.prepare_min != null) bits.push(`prepare ${fmtMinutes(eff.prepare_min)}`);
+  if (eff.chain_min != null)
+    bits.push(`chain ${fmtMinutes(eff.chain_min)}${eff.chain_runs ? ` × ${eff.chain_runs} runs` : ""}`);
+  if (eff.reserve_min != null)
+    bits.push(`reserve ${fmtMinutes(eff.reserve_min)}${eff.reserve_pct ? ` (${eff.reserve_pct}%)` : ""}`);
+  const known = new Set(["prepare_min", "chain_min", "chain_runs", "reserve_min", "reserve_pct", "total_min"]);
+  for (const [k, v] of Object.entries(eff)) {
+    if (known.has(k) || v == null || v === "") continue;
+    bits.push(`${k.replace(/_/g, " ")} ${typeof v === "object" ? effortPhrase(v) : v}`);
+  }
+  return bits.join(" · ");
+}
+
+function numbersStrip(estimate, activity, sessions, claim) {
+  const tiles = [];
+  let estimateRows = "";
+  if (!isReportSectionEmpty(estimate)) {
+    if (typeof estimate !== "object") {
+      tiles.push(`<div class="ovNum"><span class="ovNumLabel">Estimate</span>
+        <span class="ovNumVal loose">${esc(String(estimate))}</span></div>`);
+    } else {
+      /* Headline: the two things a reader scans for — size and the total. Breakdown and
+         confidence go on the sub-line; every PROSE field (working_set, the *_note pair,
+         calibration, ticket_estimate, anything unknown) gets its own labelled row below
+         the strip instead of being joined into one run-on paragraph. */
+      const total = estimate.effort && typeof estimate.effort === "object" && estimate.effort.total_min != null
+        ? `~${fmtMinutes(estimate.effort.total_min)}` : "";
+      const head = [estimate.size, total].filter(Boolean).join(" · ");
+      const sub = [effortPhrase(estimate.effort),
+                   estimate.confidence ? `confidence ${esc(String(estimate.confidence))}` : ""]
+        .filter(Boolean).join(" · ");
+      tiles.push(`<div class="ovNum"><span class="ovNumLabel">Estimate</span>
+        <span class="ovNumVal${head ? "" : " loose"}">${esc(head) || "—"}</span>
+        ${sub ? `<span class="ovNumSub">${esc(sub)}</span>` : ""}</div>`);
+      const known = new Set(["size", "effort", "confidence"]);
+      const rows = Object.entries(estimate)
+        .filter(([k, v]) => !known.has(k) && v != null && v !== "")
+        .map(([k, v]) => [k, typeof v === "object" ? effortPhrase(v) : String(v)]);
+      if (rows.length)
+        estimateRows = `<div class="objGrid" style="margin-top:6px">${rows.map(([k, v]) =>
+          `<span class="objKey">${esc(k.replace(/_/g, " "))}</span><span class="objVal">${esc(v)}</span>`
+        ).join("")}</div>`;
+    }
+  }
+  const span = deriveWorkSpan(activity, sessions, claim);
+  if (span && span.runCount) {
+    const caveat = span.maybeTruncated ? " · earlier runs may be missing (200-event window)" : "";
+    tiles.push(`<div class="ovNum"><span class="ovNumLabel">Really spent</span>
+      <span class="ovNumVal">${esc(fmtDuration(span.wallMs))}${span.ongoing ? "+" : ""}</span>
+      <span class="ovNumSub">runs wall-clock, claim→release · ${span.runCount} run${span.runCount > 1 ? "s" : ""}${span.ongoing ? " · still running" : ""}${caveat}</span></div>`);
+  }
+  if (span && span.from) {
+    tiles.push(`<div class="ovNum"><span class="ovNumLabel">Worked</span>
+      <span class="ovNumVal loose">${esc(span.from.toLocaleDateString())} → ${span.ongoing || !span.to ? "now" : esc(span.to.toLocaleDateString())}</span>
+      <span class="ovNumSub">first → last recorded work activity</span></div>`);
+  }
+  return (tiles.length ? `<div class="ovNumbers">${tiles.join("")}</div>` : "") + estimateRows;
+}
+
+function renderOverview(card, ext, activity, sessions, claim, ticketKey) {
+  const wr = ext.work_report || {};
+  const handoff = wr.handoff;
+  const ho = handoff && typeof handoff === "object" ? handoff : {};
+  const checks = Array.isArray(card.checks) ? card.checks : [];
+
+  const blocks = [];
+
+  const aboutLine = isReportSectionEmpty(wr.about) ? "" : stripMd(reportText(wr.about)).replace(/\s+/g, " ").trim();
+  if (ticketKey || aboutLine) {
+    const short = aboutLine.length > 200 ? aboutLine.slice(0, 198) + "…" : aboutLine;
+    blocks.push(`<div class="ovLabel">${ticketKey ? `<span class="ovKey">${esc(ticketKey)}</span>` : ""}${
+      short ? `<span class="ovLabelText">${esc(short)}</span>` : ""}</div>`);
+  }
+
+  blocks.push(ovBlock("The problem", overviewValueBody(wr.about)));
+  blocks.push(ovBlock("How we reproduced", reproductionBody(wr.reproduction)));
+  blocks.push(ovBlock("How we fixed & tested", fixedTestedBody(ho, wr.verdict, checks)));
+  blocks.push(ovBlock("Pushed", pushedLine(ho, card)));
+  blocks.push(ovBlock("Proposed message", proposedMessageBlock(ho.proposed_comment)));
+  blocks.push(ovBlock("Numbers", numbersStrip(wr.estimate, activity, sessions, claim)));
+
+  const body = blocks.filter(Boolean).join("");
+  if (!body) return "";
+  return `<section class="reportSec ovSec" data-sec="overview">
+    <h4 class="hdr-overview" onclick="toggleReportSection('overview')" title="click to collapse">
+      <span class="secCaret">▾</span>Overview
+    </h4>
+    <div class="secBody">${body}</div>
+  </section>`;
 }
 
 function reportRequiredFor(card) {
@@ -2858,13 +3233,16 @@ async function openCard(id, opts = {}) {
   openCardId = id;
   if (opts.tab) activeTab = opts.tab;
   if (opts.role) sessionRole = opts.role;
-  const [d, trans, activity, times] = await Promise.all([
+  const [d, trans, activity, times, sessions] = await Promise.all([
     api(`/api/cards/${id}`),
     // board_id is required for a card shared onto several boards: its legal moves depend on
     // which board you're moving it ON, and this view is one board.
     api(`/api/cards/${id}/transitions?board_id=${encodeURIComponent(boardId)}`).catch(() => null),
     api(`/api/cards/${id}/activity`).catch(() => []),
     api(`/api/cards/${id}/report-times`).catch(() => ({})),
+    // overview's "worked from → to" wants a last-write signal even on a card with no
+    // claim/release pairs in the activity window — see deriveWorkSpan
+    api(`/api/cards/${id}/sessions`).catch(() => []),
   ]);
   // must precede any render of the work report. An empty map (old server / no changelog) means no
   // stamps anywhere — the honest degrade, and the same shape as "this card has no events yet".
@@ -2901,6 +3279,18 @@ async function openCard(id, opts = {}) {
      the work report. A flag that says "I am blocked on you" must show what is being asked, who is
      waiting, and the buttons that end it — right here. */
   const pendingQ = ((ext.work_report || {}).questions || []).find(isOpenQuestion);
+  /* Agents write enumerations INLINE — "… (1) the API fix … (2) three questions … (3) the
+     Delete button …" — and one 500-char paragraph is exactly the wall Jan called unreadable
+     (2026-08-23). When a question carries 2+ such markers, break it apart: the lead sentence
+     stays a paragraph, each (N) clause becomes a list item. Anything else renders as before. */
+  function questionHtml(text) {
+    const s = String(text || "");
+    const parts = s.split(/\s(?=\(\d+\)\s)/);
+    if (parts.length < 3) return md(s);
+    const lead = /^\(\d+\)\s/.test(parts[0]) ? "" : parts.shift();
+    const items = parts.map(p => `<li>${md(p.replace(/^\(\d+\)\s/, ""))}</li>`).join("");
+    return (lead ? md(lead) : "") + `<ol class="attnQList">${items}</ol>`;
+  }
   /* An open question IS a block. An automated report-repair can clear the attention flag while
      leaving the question unanswered (AIR-2732: the callback that filled missing report sections
      dropped the flag) — and then this box, gated on the flag alone, vanished together with the only
@@ -2921,13 +3311,13 @@ async function openCard(id, opts = {}) {
           <span class="attnBy">raised by ${agentChip(effAtt.raised_by || "?")}</span>
         </div>
         <div class="attnWhy" id="attnWhy" title="click to expand / collapse">${md(effAtt.reason || "")}</div>
-        ${pendingQ ? `<div class="attnQ"><b>Question</b> ${md(pendingQ.question || pendingQ.text || "")}</div>` : ""}
+        ${pendingQ ? `<div class="attnQ"><b>Question</b> ${questionHtml(pendingQ.question || pendingQ.text || "")}</div>` : ""}
         <div class="attnActs">
           <textarea id="attnReply" rows="3"
                  placeholder="${pendingQ ? "Answer the question…  (⌘/Ctrl+Enter to send)" : "Reply, then resolve…  (⌘/Ctrl+Enter to send)"}"></textarea>
           <button type="button" class="flowBtn" id="attnSend" style="--lane-h:250"
                   title="${pendingQ
-                    ? "Answer the agent's question — your text goes into the work report, where the agent reads it. The card stays blocked; use Resolve or Retry to unblock it."
+                    ? "Record your text as the answer on the work report. A watching orchestrator (verde) is woken to act on it — route the card, clear the flag, or start what the answer asks for; with no orchestrator running, the answer just sits recorded until something reads the card."
                     : "Add a comment. Talking only — the card stays blocked and nothing is re-run."}"><span class="cdot"></span>${pendingQ ? "Answer" : "Comment"}</button>
           <button type="button" class="flowBtn" id="attnResolve" style="--lane-h:150"
                   title="${pendingQ
@@ -3183,12 +3573,17 @@ async function openCard(id, opts = {}) {
     reportSectionOrderFor(card), Array.isArray(card.checks) && card.checks.length > 0);
   const main = $("dlgReportMain");
   main.innerHTML = "";
+  // the composed digest leads — what's the problem, how it was fixed, is it pushed, the
+  // proposed outward message, the real numbers — synthesised from the same data the sections
+  // below still render in full; see renderOverview
+  const overviewHtml = renderOverview(card, ext, activity, sessions, d.claim, ticketKey);
+  if (overviewHtml) main.insertAdjacentHTML("beforeend", overviewHtml);
   // the contract first, the narrative second — a reader must see what was PROVEN before what
   // was claimed about it
   const checksHtml = renderChecks(card.checks);
   if (checksHtml) main.insertAdjacentHTML("beforeend", checksHtml);
   if (reportHtml) main.appendChild(splitReport(reportHtml, $("dlgReportSide")));
-  if (!checksHtml && !reportHtml) {
+  if (!overviewHtml && !checksHtml && !reportHtml) {
     // an empty report is an ANSWER — "nobody has reported anything" — and it is what you came to
     // find out. Say it, rather than opening on a blank column.
     main.innerHTML = `<div class="emptyPane"><div class="glyph">□</div>

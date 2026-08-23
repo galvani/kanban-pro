@@ -47,7 +47,13 @@ LIST_SECTIONS = frozenset({"questions", "findings", "plan", "needs", "analysis_l
 # calibration/ticket_estimate. Verde's prepare roles are gated on filing it
 # (ext.work.report_required), which is how its absence from this vocabulary surfaced:
 # the gate demanded a section record_work_report refused to accept.
-SINGLETON_SECTIONS = frozenset({"about", "handoff", "verdict", "estimate"})
+#
+# `reproduction` (2026-08-19): THE SAME FAULT, SECOND TIME. Verde's prepare-bugfix role
+# requires it (library/agents/prepare/agent.yaml) and six airstop cards sat blocked on
+# "missing: reproduction" — a section no agent could ever have filed. Twice is a class,
+# not an accident, so finish.py now refuses an impossible contract outright instead of
+# reporting it as the worker's failure; see _required_sections there.
+SINGLETON_SECTIONS = frozenset({"about", "handoff", "verdict", "estimate", "reproduction"})
 VALID_SECTIONS = LIST_SECTIONS | SINGLETON_SECTIONS
 VALID_OPS = frozenset({"upsert", "replace", "remove"})
 
@@ -90,6 +96,12 @@ WORK_REPORT_SCHEMA: dict[str, object] = {
         ),
         "verdict": "object|string — current review/result verdict",
         "handoff": "object|string — artifacts, next actor, branch/worktree, final outcome",
+        "reproduction": (
+            "object|string — how the bug was made to happen: the steps, what was expected, what "
+            "actually occurred, and where the artifacts live (the board stores no files, so "
+            "reference screenshots and logs by path). 'Could not reproduce' belongs here too, "
+            "with what was tried — an empty section reads as nobody having looked."
+        ),
     },
     "write_rules": [
         "Use record_work_report; never rewrite the whole ext.work_report blob by hand.",

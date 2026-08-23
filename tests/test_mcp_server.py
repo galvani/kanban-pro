@@ -61,6 +61,28 @@ def test_tools_registered_match_methods_doc() -> None:
     assert tools == expected
 
 
+def test_surfaces_trim_and_restore() -> None:
+    """`--surface worker` trims the live instance to the worker tool set + worker instructions;
+    `full` restores the exact original Tool objects (identity preserved at the manager level, so
+    a re-listed tool keeps its imported schema — nothing re-derived). Self-restoring."""
+    original = dict(kmcp.mcp._tool_manager._tools)  # name -> underlying Tool, import-time
+    try:
+        kmcp._apply_surface("worker")
+        assert set(kmcp.mcp._tool_manager._tools) == kmcp.WORKER_TOOLS
+        assert kmcp.WORKER_TOOLS < set(original)  # a real trim, not a re-label
+        assert {t.name for t in asyncio.run(kmcp.mcp.list_tools())} == kmcp.WORKER_TOOLS
+        assert kmcp.mcp.instructions == kmcp.WORKER_INSTRUCTIONS
+
+        kmcp._apply_surface("full")
+        restored = dict(kmcp.mcp._tool_manager._tools)
+        assert set(restored) == set(original)
+        assert all(restored[n] is original[n] for n in original)  # same objects, not re-derived
+        assert {t.name for t in asyncio.run(kmcp.mcp.list_tools())} == set(original)
+        assert kmcp.mcp.instructions == kmcp.INSTRUCTIONS
+    finally:
+        kmcp._apply_surface("full")
+
+
 async def _create_and_list_roundtrip() -> None:
     board, card = await _make_board_with_card()
     assert [b.id for b in await kmcp.list_boards()] == [board.id]
