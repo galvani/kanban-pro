@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import re
 import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
@@ -527,10 +528,30 @@ def create_app(
     @app.get("/api/meta")
     async def meta() -> dict[str, object]:
         be = await _backend()
-        # known assignees from the dispatcher routing table
-        routing_path = Path.home() / "workspace" / "kanban-dispatcher" / "routing.yaml"
+        # WHO CAN BE ASSIGNED, AND WHAT REPORT EACH ROLE OWES — from the LIVE dispatcher's
+        # manifest, which it re-emits on every build, so this cannot drift from the roles that
+        # actually run.
+        #
+        # It used to be read from the retired kanban-dispatcher's routing.yaml. That file stopped
+        # being maintained the day verde replaced it and went on answering: it still claimed every
+        # builder owed `plan` and `analysis_log`, sections no builder is asked for and none had
+        # ever filed. So a card whose builder had filed a complete report wore a "report
+        # incomplete — the route requires Plan, Analysis" banner for a contract nobody held, and
+        # the board looked broken while both halves were behaving (2026-08-24). A second copy of a
+        # contract is a contract that will disagree; there is now one source.
+        #
+        # An absent manifest means no dispatcher, which is a normal way to run kanban-pro — the
+        # board simply enforces no contract, exactly as it did before one existed.
+        manifest_path = Path(
+            os.environ.get(
+                "KANBAN_PRO_AGENT_MANIFEST", str(Path.home() / "verde" / "out" / "manifest.json")
+            )
+        )
         known_assignees: list[str] = []
         report_required_by_assignee: dict[str, list[str]] = {}
+        # kanban-pro's own DISPLAY order for the report sections — how a card reads, not what a
+        # role owes. It is deliberately not taken from the manifest: the dispatcher decides the
+        # contract, the board decides how to render it.
         report_section_order: list[str] = [
             "about",
             "needs",
@@ -542,33 +563,21 @@ def create_app(
             "analysis_log",
             "handoff",
         ]
-        report_section_order_by_assignee: dict[str, list[str]] = {}
         max_retries = 5
-        if routing_path.exists():
-            try:
-                import yaml as _yaml
-
-                raw = _yaml.safe_load(routing_path.read_text()) or {}
-                default_order = (raw.get("defaults") or {}).get("report_section_order") or []
-                if isinstance(default_order, list) and default_order:
-                    report_section_order = [str(section) for section in default_order if section]
-                for route in raw.get("routes") or []:
-                    ma = (route.get("match") or {}).get("assignee")
-                    if ma:
-                        known_assignees.append(ma)
-                        required = route.get("report_required") or []
-                        if isinstance(required, list):
-                            report_required_by_assignee[ma] = [
-                                str(section) for section in required if section
-                            ]
-                        order = route.get("report_section_order") or []
-                        if isinstance(order, list) and order:
-                            report_section_order_by_assignee[ma] = [
-                                str(section) for section in order if section
-                            ]
-                max_retries = raw.get("defaults", {}).get("max_retries", 5)
-            except Exception:
-                pass
+        try:
+            agents = (json.loads(manifest_path.read_text()) or {}).get("agents") or {}
+        except (OSError, ValueError):
+            agents = {}
+        if isinstance(agents, dict):
+            for role, spec in sorted(agents.items()):
+                known_assignees.append(str(role))
+                required = (spec or {}).get("report_required") or []
+                # Written even when EMPTY, and that is the point: an explicit [] is how the board
+                # learns a role owes no report. Skipping the key would leave the UI's `|| []`
+                # fallback indistinguishable from "this role is unknown to the dispatcher".
+                report_required_by_assignee[str(role)] = [
+                    str(section) for section in required if section
+                ]
         # With keys, "who am I" is the KEY's answer, not the process's — a page told the
         # server's --actor while writing as someone else is a page that lies about attribution.
         principal = current_principal()
@@ -582,7 +591,6 @@ def create_app(
             "known_assignees": known_assignees,
             "report_required_by_assignee": report_required_by_assignee,
             "report_section_order": report_section_order,
-            "report_section_order_by_assignee": report_section_order_by_assignee,
             "max_retries": max_retries,
             "capabilities": {
                 cap.name.lower(): f.name.lower() for cap, f in core.fulfilments(be).items()

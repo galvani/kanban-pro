@@ -78,7 +78,7 @@ DEFAULT_OUTCOME_LANES: dict[str, str] = {
 }
 
 #: Where the dispatcher stamps this card's report contract at dispatch time. `report_required`
-#: lives in the dispatcher's routing.yaml, which this process cannot read — so the party that
+#: lives in the dispatcher's agent manifest, which this process does not read — so the party that
 #: specifies the contract writes it onto the card, where the gate can see it. Absent ⇒ no contract
 #: is enforced, which keeps every non-dispatcher caller working exactly as before.
 WORK_EXT_KEY = "work"

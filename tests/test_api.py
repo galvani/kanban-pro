@@ -706,3 +706,59 @@ async def _retry_closes_the_open_question() -> None:
     assert retried["placements"][0]["column_id"] == board.columns[1].id  # back to ready...
     assert "kanban_pro.attention" not in retried["ext"]  # ...with nothing left blocking it
     assert retried["ext"]["work_report"]["questions"][0]["status"] == "canceled"
+
+
+def test_meta_report_contract_comes_from_the_dispatcher_manifest(tmp_path, monkeypatch) -> None:
+    asyncio.run(_meta_report_contract(tmp_path, monkeypatch))
+
+
+async def _meta_report_contract(tmp_path, monkeypatch) -> None:
+    """`/api/meta` must read the report contract from the LIVE dispatcher's manifest.
+
+    A role that owes nothing has to come back as an explicit empty list, not be absent:
+    the board's "report incomplete" banner is driven by this map, and a stale second copy
+    of it once told the board that every builder owed `plan` and `analysis_log` — sections
+    no builder is asked for, so a finished card wore the banner for a contract nobody held.
+    """
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "agents": {
+                    "reviewer": {"report_required": ["findings", "checks"]},
+                    "builder-coder": {"report_required": []},
+                    "rebaser": {},
+                }
+            }
+        )
+    )
+    monkeypatch.setenv("KANBAN_PRO_AGENT_MANIFEST", str(manifest))
+
+    backend = _stack()
+    async with _client(backend) as client:
+        meta = (await client.get("/api/meta")).json()
+
+    assert meta["report_required_by_assignee"] == {
+        "reviewer": ["findings", "checks"],
+        "builder-coder": [],
+        "rebaser": [],
+    }
+    assert meta["known_assignees"] == ["builder-coder", "rebaser", "reviewer"]
+
+
+def test_meta_survives_a_missing_manifest(tmp_path, monkeypatch) -> None:
+    asyncio.run(_meta_missing_manifest(tmp_path, monkeypatch))
+
+
+async def _meta_missing_manifest(tmp_path, monkeypatch) -> None:
+    """No manifest ⇒ no contract enforced, and the page still loads. kanban-pro serves boards
+    that have no dispatcher at all; an absent manifest is a normal deployment, not an error."""
+    monkeypatch.setenv("KANBAN_PRO_AGENT_MANIFEST", str(tmp_path / "nope.json"))
+
+    backend = _stack()
+    async with _client(backend) as client:
+        meta = (await client.get("/api/meta")).json()
+
+    assert meta["known_assignees"] == []
+    assert meta["report_required_by_assignee"] == {}
+    assert meta["report_section_order"]  # the display order is kanban-pro's own, not the manifest's
