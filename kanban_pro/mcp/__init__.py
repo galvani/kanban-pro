@@ -60,6 +60,8 @@ from kanban_pro.core.checks import (
     retract_check as _retract_check,
 )
 from kanban_pro.core.copy import copy_card as _copy_card
+from kanban_pro.core.outline import card_outline as _card_outline
+from kanban_pro.core.outline import card_part as _card_part
 from kanban_pro.core.finish import (
     finish_card as _finish_card,
 )
@@ -258,6 +260,11 @@ WORKER_TOOLS: frozenset[str] = frozenset(
     {
         "list_work",
         "get_card",
+        # The reviewer and the scribe are the two roles that must read a card WHOLE, and they
+        # are the two that meet the biggest cards. Without these, a card over the bridge's
+        # preview limit is unreadable to the agent whose job is reading it.
+        "card_outline",
+        "card_part",
         "list_cards",
         "list_columns",
         "list_comments",
@@ -494,8 +501,38 @@ async def list_cards(board_id: str, include_archived: bool = False) -> list[Card
 
 @mcp.tool(annotations=_RO)
 async def get_card(card_id: str) -> Card:
-    """Get one card (works for archived cards too)."""
+    """Get one card (works for archived cards too).
+
+    A card carrying a lot of check EVIDENCE can exceed what an agent's bridge will show it —
+    use `card_outline` when you need to be sure you have seen the whole verification contract."""
     return await _call((await _get_backend()).get_card(card_id))
+
+
+@mcp.tool(annotations=_RO)
+async def card_outline(card_id: str) -> dict:
+    """The card with its bulk removed and NAMED — use this when you must be certain you have
+    seen everything, above all the full check contract.
+
+    A card's size is dominated by check evidence and work-report bodies. Both are replaced here
+    by a manifest giving each one's size and the exact `card_part` call that returns it; every
+    field you need to ENUMERATE — every check's key, text, status and required flag — survives
+    whole, whatever the evidence weighs.
+
+    Why it exists: a reviewer on a 52KB card could not read that card, said so, and approved it
+    anyway. A truncation an agent cannot SEE is the danger — it reasons over a partial card
+    believing it is complete. Nothing here is silently missing."""
+    card = await _call((await _get_backend()).get_card(card_id))
+    return _card_outline(card)
+
+
+@mcp.tool(annotations=_RO)
+async def card_part(card_id: str, part: str) -> dict:
+    """One piece `card_outline` withheld: `check:<key>` or `work_report:<section>`.
+
+    An unknown part is an ERROR naming what is available, never an empty answer — "there is
+    nothing there" and "I could not see it" must not look alike."""
+    card = await _call((await _get_backend()).get_card(card_id))
+    return _card_part(card, part)
 
 
 @mcp.tool(annotations=_WRITE)

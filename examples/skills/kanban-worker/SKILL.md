@@ -149,6 +149,8 @@ update_card(card_id, {"ext": {"session": {
 - `add_relation(relation, idempotency_key?)` — Link two cards with a typed relation. Subtask = kind 'child' from parent card.
 - `answer_work_report_question(card_id, question_id, answer)` — Answer one work_report question and mirror the answer as a normal comment.
 - `archive_card(card_id)` — Archive a card (soft, recoverable — the default way to remove one).
+- `card_outline(card_id)` — The card with its bulk removed and NAMED — use this when you must be certain you have
+- `card_part(card_id, part)` — One piece `card_outline` withheld: `check:<key>` or `work_report:<section>`.
 - `claim_card(card_id, ttl_seconds?, owner?)` — Atomically lease a card so no other agent picks it up (visible in list_work).
 - `clear_attention(card_id, resolution?)` — Clear a card's attention flag (question answered / decision made). Put the
 - `clear_flow(board_id)` — Drop a board's workflow entirely — it becomes free-roam (any move allowed).

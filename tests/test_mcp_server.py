@@ -47,6 +47,9 @@ def test_tools_registered_match_methods_doc() -> None:
         "list_boards", "get_board", "create_board", "update_board", "delete_board",
         "list_columns", "create_column", "update_column", "delete_column",
         "list_cards", "get_card", "create_card", "update_card", "move_card",
+        # Added 2026-08-24 after a reviewer could not read a 52KB card, said so, and approved
+        # it anyway. See kanban_pro/core/outline.py.
+        "card_outline", "card_part",
         "declare_checks", "record_check_result", "retract_check",
         "record_work_report", "answer_work_report_question", "finish_card",
         "add_placement", "copy_card", "remove_placement",
