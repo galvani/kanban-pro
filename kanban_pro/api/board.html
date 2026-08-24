@@ -2063,10 +2063,19 @@ function scheduleOpenCardRefresh() {    /* keep an already-open detail dialog li
 
    Same trade as `editing` (see below): while focus sits in a text control the render owns, the
    view is deliberately STALE, and the render it skipped runs the moment focus leaves. */
+/* A DRAFT, not merely a cursor. Every caller uses this to DEFER a re-render, and what deserves
+   protecting is text somebody has typed — not an empty box they clicked into.
+   The difference is not academic: 2026-08-24, Jan clicked a reply box, the flags on those two
+   cards were cleared on the board seconds later, and the rail sat there showing both of them for
+   twenty minutes while the header counter beside it read "NEEDS YOU 0". The deferral only ever
+   flushes on focusout or pointerup, so a focused empty input freezes the panel indefinitely — and
+   a stale alarm rail is worse than a briefly-flickering one, because it shows work that is done. */
 const typingIn = root => {
   const el = document.activeElement;
   if (!el || !root || !root.contains(el)) return false;
-  return el.matches("input, textarea, [contenteditable=''], [contenteditable=true]");
+  if (!el.matches("input, textarea, [contenteditable=''], [contenteditable=true]")) return false;
+  const draft = el.isContentEditable ? el.textContent : el.value;
+  return !!(draft || "").trim();
 };
 let pendingDetailRender = false, pendingAttnRender = false;
 
