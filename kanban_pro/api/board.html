@@ -209,12 +209,16 @@
   .runTile { flex: none; display: flex; align-items: center; gap: 10px; cursor: pointer;
              background: oklch(0.26 0.02 var(--chip-h, 260) / 0.5); padding: 8px 12px 8px 8px;
              border: 1px solid oklch(0.45 0.08 var(--chip-h, 260) / 0.5); border-radius: 10px;
-             max-width: 320px; transition: background .15s; }
+             /* 320 -> 460: at 320 the card title truncated to about four words, which is not
+                enough to tell two cards on the same ticket apart. The strip scrolls and never
+                wraps, so width costs nothing until the fleet outgrows the viewport. */
+             max-width: 460px; transition: background .15s; }
   .runTile:hover { background: oklch(0.32 0.04 var(--chip-h, 260) / 0.7); }
   /* the model a run is on — quiet, mono, next to the agent's name wherever a run is shown */
   .runModel { font-family: var(--mono); font-size: 10.5px; color: var(--dim); font-weight: 500; }
   .runTile .agentAnim { margin: 0; width: 38px; height: 38px; }
   .runTile .agentAnim svg { width: 38px; height: 38px; }
+  .runTile .agentAnim img.agentArt { width: 38px; height: 38px; border-radius: 8px; }
   .runTile .rtBody { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .runTile .rtWho { font-size: 12px; font-weight: 600; letter-spacing: .02em;
                     color: oklch(0.85 0.12 var(--chip-h, 260)); }
@@ -624,6 +628,13 @@
                      vertical-align: bottom; animation: kpDots 1.6s steps(4, jump-none) infinite; }
   @keyframes kpDots { from { width: 0; } to { width: 1.1em; } }
   .agentAnim svg { width: 44px; height: 44px; overflow: visible; }
+  /* Raster themes: the art is 128px on its own near-black ground, with no alpha to key out (the
+     soft glows would tear if we tried). Rounding it and giving it the agent's hue as a hairline
+     turns that ground into a deliberate avatar tile instead of a dark square sitting on the panel.
+     Rendered at 44 from 128, so it stays sharp on a HiDPI screen. */
+  .agentAnim img.agentArt { width: 44px; height: 44px; border-radius: 9px; display: block;
+                            object-fit: cover; background: oklch(0.16 0.02 var(--chip-h, 260));
+                            border: 1px solid oklch(0.55 0.09 var(--chip-h, 260) / 0.45); }
   /* the icons ship #000 strokes on #fff "paper" — recolour to the agent's hue on our panel */
   .agentAnim svg .line { stroke: oklch(0.82 0.13 var(--chip-h, 260)); }
   /* `.fill` (icon set v1) and `.solid` (v2) are the same thing under different names — both are a
@@ -1238,6 +1249,9 @@
           <option value="hide">hide</option>
         </select>
       </label>
+      <label title="which art the working-agent animations use">icons
+        <select id="fIcons"></select>
+      </label>
     </div>
     <div class="dot" id="liveDot" title="live event stream"></div>
   </div>
@@ -1525,37 +1539,97 @@ function feedCard(id) {
   const off = offCards.get(id);
   return off ? { ...off, onBoard: false } : null;
 }
-/* Which animation plays for which role. The icon set is generic (coder, reviewer, preparer, …)
-   and our roster is specific, so this is the join. An unknown role gets the orchestrator — a
-   neutral "something is running" — rather than nothing, because the point of the animation is
-   to say WORK IS HAPPENING, and a missing icon says the opposite. */
-const AGENT_ANIM = {
-  "builder-coder": "coder", "builder-sonnet": "coder", "builder": "coder", "claude-code": "coder",
-  "builder-architect": "planner", "architect": "planner", "scribe": "planner",
+/* Which animation plays for which agent, resolved in TWO hops.
+
+   Hop 1 (AGENT_ROLE): our specific roster — "builder-coder", "reviewer-opus", "hermes-engineer" —
+   collapses onto a small set of canonical ROLES. Hop 2 (ICON_THEMES[…].slugs): a canonical role
+   picks the file the chosen theme ships for it.
+
+   Two hops rather than the one this used to be, because the themes are drawn by different hands
+   and do not share a vocabulary: the line set calls a job `deployer`, the animal set calls the same
+   job `rebaser`. Collapsing straight from actor to filename would tie AGENT_VERBS to whichever
+   theme is active, so switching theme would quietly change the WORDS beside the icon too.
+
+   An unknown actor gets the orchestrator — a neutral "something is running" — rather than nothing,
+   because the point of the animation is to say WORK IS HAPPENING, and a missing icon says the
+   opposite. */
+const AGENT_ROLE = {
+  "builder-coder": "coder", "builder": "coder",
+  // the frontier builders are their own role: only they earn the big-context art, and the two
+  // read differently at a glance, which is the whole point of having an icon.
+  "builder-sonnet": "coder-large", "claude-code": "coder-large",
+  "builder-architect": "planner", "architect": "planner",
   "reviewer": "reviewer", "reviewer-architect": "reviewer", "reviewer-opus": "reviewer",
-  "prepare": "preparer", "discovery": "researcher", "analytics": "researcher",
+  "prepare": "preparer", "discovery": "classifier", "analytics": "researcher",
   "status-audit": "tester", "upgrade": "tester", "rebaser": "deployer",
+  "scribe": "scribe",
   "dispatcher": "orchestrator", "hermes-engineer": "orchestrator", "engineer": "orchestrator",
 };
-const animFor = actor => AGENT_ANIM[String(actor ?? "").split(":").pop()] || "orchestrator";
+const roleFor = actor => AGENT_ROLE[String(actor ?? "").split(":").pop()] || "orchestrator";
 
-/* Inlined, not <img>-embedded: the icons ship black-on-white (invisible on a dark board), and only
-   inline SVG can be restyled — strokes take the agent's own hue, the "paper" takes the panel
-   colour. The animation lives in the file's own <style>, so it keeps running. */
+/* The icon sets on offer, and how each must be painted — they are different media and cannot
+   share a pipeline:
+     line    — black-on-white looping SVG, INLINED so CSS can recolour the strokes to the agent's
+               hue and the "paper" to the panel colour. As shipped it is invisible on a dark board.
+     animals — 128px 23-frame WebP, 5s, already coloured per role, last frame identical to the
+               first so the loop is seamless. Embedded as an <img> and never recoloured.
+   `slugs` is total over the canonical roles: a theme with no art of its own for a role points at
+   the nearest thing it does have, so no role can ever fall through to a missing file. */
+const ICON_THEMES = {
+  animals: {
+    label: "animals", ext: "webp", inline: false, stills: true,
+    slugs: {
+      coder: "local-builder", "coder-large": "large-context-builder", planner: "planner",
+      preparer: "planner", reviewer: "reviewer", tester: "reviewer", researcher: "analytics",
+      classifier: "classifier", deployer: "rebaser", scribe: "scribe",
+      orchestrator: "orchestrator",
+    },
+  },
+  line: {
+    label: "line art", ext: "svg", inline: true,
+    slugs: {
+      coder: "coder", "coder-large": "coder", planner: "planner", preparer: "preparer",
+      reviewer: "reviewer", tester: "tester", researcher: "researcher",
+      classifier: "researcher", deployer: "deployer", scribe: "planner",
+      orchestrator: "orchestrator",
+    },
+  },
+};
+const ICON_THEME_KEY = "kanban-pro-icon-theme", DEFAULT_ICON_THEME = "animals";
+/** The chosen icon theme, always a key of ICON_THEMES — a stale or hand-edited value falls back. */
+function iconTheme() {
+  const t = localStorage.getItem(ICON_THEME_KEY);
+  return ICON_THEMES[t] ? t : DEFAULT_ICON_THEME;
+}
+
+//: An inline theme honours prefers-reduced-motion inside its own <style>. A decoding <img> has no
+//: such switch — nothing can pause an animated WebP once it is in the document — so a raster theme
+//: must instead be POINTED at a different file. Hence the `-still` siblings (frame 0, ~2.5 KB each)
+//: and the `stills` flag: only a theme that actually ships them may be sent looking for one.
+const stillMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Where a given actor's art lives under the active theme: `{ src, inline }`. */
+function iconSrc(actor) {
+  const theme = iconTheme(), t = ICON_THEMES[theme];
+  const slug = t.slugs[roleFor(actor)] || t.slugs.orchestrator;
+  const still = !t.inline && t.stills && stillMotion() ? "-still" : "";
+  return { src: `/agents/${theme}/${slug}${still}.${t.ext}`, inline: t.inline };
+}
+
+//: inlined SVG markup, keyed by full path — so the two themes cannot collide in the cache
 const animCache = new Map();
 
-/** The agent's animated SVG, or null. Cached per icon; a fetch failure is null, never garbage. */
-async function agentAnimSVG(actor) {
-  const name = animFor(actor);
-  if (animCache.has(name)) return animCache.get(name);
+/** The markup for an inline-theme icon, or null. A fetch failure is null, never garbage. */
+async function inlineIcon(src) {
+  if (animCache.has(src)) return animCache.get(src);
   try {
-    const res = await fetch(`/agents/${name}.svg`);
+    const res = await fetch(src);
     const text = await res.text();
     // check res.ok AND that it really is an SVG: an un-restarted server has no /agents route, so
     // the fetch 404s and the body is `{"detail":"Not Found"}` — which, injected unchecked, rendered
     // a JSON error into the card header. A missing icon must degrade to NOTHING, never to garbage.
     if (!res.ok || !text.trimStart().startsWith("<svg")) throw new Error("no icon");
-    animCache.set(name, text);
+    animCache.set(src, text);
     return text;
   } catch { return null; }
 }
@@ -1563,30 +1637,67 @@ async function agentAnimSVG(actor) {
 /** Paint an agent's animation into `host` (an element with .agentAnim), or hide it. */
 async function paintAgentAnim(host, actor, title) {
   if (!host) return;
-  if (!actor) { host.hidden = true; host.innerHTML = ""; return; }
-  const svg = await agentAnimSVG(actor);
-  if (!svg) { host.hidden = true; host.innerHTML = ""; return; }
+  // clearing data-actor matters as much as hiding: a theme switch repaints every host that still
+  // carries one, so a stale actor left on a hidden host would bring the icon back from the dead.
+  const blank = () => { host.hidden = true; host.innerHTML = ""; delete host.dataset.actor; };
+  if (!actor) { blank(); return; }
+  const { src, inline } = iconSrc(actor);
+  let markup;
+  if (inline) {
+    markup = await inlineIcon(src);
+    if (!markup) { blank(); return; }
+  } else {
+    /* Raster art arrives pre-coloured and must not be recoloured, so it is embedded rather than
+       inlined. Its 404 cannot be caught before paint the way the inline path's can, so the <img>
+       hides its own host on error — same contract either way: a missing icon degrades to nothing,
+       never to a broken-image tile claiming an agent is at work. */
+    markup = `<img class="agentArt" src="${src}" alt="" draggable="false"`
+           + ` onerror="const h=this.closest('.agentAnim'); h.hidden=true; delete h.dataset.actor;">`;
+  }
   host.style.setProperty("--chip-h", agentHue(actor));
   host.title = title || `${String(actor).split(":").pop()} is working this card`;
+  host.dataset.actor = actor;          // so a theme switch can repaint this host without its caller
   host.hidden = false;
-  host.innerHTML = svg;
+  host.innerHTML = markup;
+}
+
+/** Build the icon-theme picker and repaint every live animation when it changes. */
+function initIconTheme() {
+  const sel = $("fIcons");
+  sel.innerHTML = Object.entries(ICON_THEMES)
+    .map(([k, t]) => `<option value="${k}">${esc(t.label)}</option>`).join("");
+  sel.value = iconTheme();
+  sel.onchange = () => {
+    localStorage.setItem(ICON_THEME_KEY, sel.value);
+    /* Repaint in place rather than refresh(): the icon also sits in the OPEN card dialog, which a
+       board refresh does not rebuild — switching theme with a card open used to leave the old art
+       on screen until the dialog was closed and reopened. Every host stamps its own actor, so this
+       needs nothing from the callers that painted them. */
+    for (const host of document.querySelectorAll(".agentAnim[data-actor]")) {
+      paintAgentAnim(host, host.dataset.actor, host.title);
+    }
+  };
 }
 
 /* The words next to the animation. Each role gets its own honest verb (a reviewer reviews), salted
    with a rotating pool of Claude-Code-style whimsy so a long run doesn't feel stuck. Keyed by the
-   SAME role the icon uses (animFor), so verb and icon can never disagree. First entry is the plain,
-   truthful one; the rest are flavour. */
+   SAME canonical role the icon resolves through (roleFor), so verb and icon can never disagree —
+   and, because that role sits ABOVE the theme, switching icon theme leaves the words alone. First
+   entry is the plain, truthful one; the rest are flavour. */
 const AGENT_VERBS = {
   coder:        ["coding", "juggling", "refactoring", "wrangling braces", "untangling", "yak-shaving", "compiling thoughts"],
+  "coder-large":["coding", "holding it all in mind", "reading the whole thing", "deep in context", "thinking big"],
   reviewer:     ["reviewing", "nitpicking", "squinting", "cross-examining", "hunting bugs", "reading between the lines"],
   planner:      ["planning", "plotting", "scheming", "sketching", "architecting", "connecting dots"],
   preparer:     ["preparing", "prepping", "gathering", "warming up", "mise en place"],
   researcher:   ["researching", "digging", "spelunking", "reading the docs", "chasing leads"],
+  classifier:   ["sorting", "triaging", "filing", "sifting", "putting things in piles"],
+  scribe:       ["writing", "documenting", "drafting", "wording it", "minding the docs"],
   tester:       ["testing", "poking", "prodding", "breaking things", "running checks"],
   deployer:     ["deploying", "shipping", "rebasing", "pushing buttons"],
   orchestrator: ["orchestrating", "herding agents", "conducting", "delegating", "juggling"],
 };
-const verbPool = actor => AGENT_VERBS[animFor(actor)] || AGENT_VERBS.orchestrator;
+const verbPool = actor => AGENT_VERBS[roleFor(actor)] || AGENT_VERBS.orchestrator;
 
 /* The last thing the agent was THINKING, for the slot beside its animation. `kind === "thinking"`
    entries in the session log are the model's own reasoning, and the final non-empty line of the
@@ -5344,6 +5455,7 @@ window.addEventListener("online", refresh);
 (async () => {
   try {
     initFilters();
+    initIconTheme();
     // a board named in the URL must win over the first board in the list — otherwise a refresh on
     // a second board silently snaps you back to the first one
     const routed = new URLSearchParams(location.hash.slice(1)).get("board");
