@@ -226,17 +226,17 @@
   .runTile .rtTitle { font-size: 12px; color: var(--dim); white-space: nowrap;
                       overflow: hidden; text-overflow: ellipsis; }
   .runsBar .emptyRuns { font-size: 12.5px; color: var(--dim); padding: 6px 2px; }
-  .dashBody { display: flex; flex: 1; min-height: 0; }
-  .dashCol { display: flex; flex-direction: column; min-width: 0;
-             border-right: 1px solid oklch(0.28 0.01 260); }
-  /* attention is the column you ACT in — it carries a reply box, two actor chips and a button,
-     so it gets the room. Activity is SCANNED, not worked, and takes what is left. */
-  #dashAttnCol { width: 500px; flex: none; }
-  .dashMain { flex: 1; min-width: 300px; }
-  .dashSess { width: 440px; flex: none; border-right: 0; }
-  /* a card title can be long; keep one event on one line so the feed stays scannable */
-  .feedRow .ref { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .dashColHead { display: flex; align-items: center; gap: 9px; padding: 12px 18px; flex: none;
+  /* Stacked full-width sections with ONE scrollbar, not three columns with three.
+     Side by side, a 400–500px rail had to hold an 1800-character block reason, a markdown table
+     and a reply box — and none of the three panes was wide enough for what it carries at any
+     window width Jan actually uses. Each section now spans the dialog; the body scrolls once and
+     the section headers stick, so you always know which one you are in. */
+  .dashBody { display: block; flex: 1; min-height: 0; overflow-y: auto; }
+  .dashCol { display: block; min-width: 0; border-bottom: 1px solid oklch(0.3 0.01 260); }
+  .dashCol.dashLast { border-bottom: 0; }
+  .dashCol[hidden] { display: none; }
+  .dashColHead { display: flex; align-items: center; gap: 9px; padding: 12px 22px; flex: none;
+                 position: sticky; top: 0; z-index: 2; background: var(--panel);
                  border-bottom: 1px solid oklch(0.26 0.01 260); }
   .dashColTitle { font-size: 11.5px; font-weight: 800; letter-spacing: .07em;
                   color: oklch(0.72 0.01 260); }
@@ -244,7 +244,7 @@
   .liveTag { margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
              font-size: 11px; font-weight: 600; color: var(--ok); }
   .liveTag .cdot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
-  .dashScroll { flex: 1; overflow-y: auto; padding: 14px 16px 34px; }
+  .dashScroll { padding: 16px 22px 26px; }
   .attnCard { border: 1px solid oklch(0.5 0.1 var(--sev-h, 70) / 0.45);
               border-left: 3px solid oklch(0.75 0.15 var(--sev-h, 70));
               border-radius: 10px; background: oklch(0.24 0.02 var(--sev-h, 70) / 0.35);
@@ -255,7 +255,23 @@
                    color: oklch(0.78 0.08 250); cursor: pointer; }
   .attnCard .ttl { font-size: 13px; font-weight: 600; line-height: 1.35; margin-top: 3px;
                    cursor: pointer; text-wrap: pretty; }
-  .attnCard .why { font-size: 12px; line-height: 1.45; margin-top: 6px; color: oklch(0.72 0.01 260); }
+  /* The reason is MARKDOWN — agents write headings, tables and fenced code into it — and it used
+     to be escaped straight into a <div>, so a checks table arrived as a wall of pipes. It renders
+     through md() like every other authored text on the page. */
+  .attnCard .why { font-size: 12.5px; line-height: 1.55; margin-top: 8px; color: oklch(0.78 0.01 260); }
+  .attnCard .why > :first-child { margin-top: 0; }
+  .attnCard .why > :last-child { margin-bottom: 0; }
+  /* A flag raised WITH a question restates it in the reason, usually at three times the length.
+     The question below is the ask, so the reason is demoted to context and clamped — expandable,
+     because it is sometimes where the evidence for the answer actually is. */
+  .attnCard.asked .why { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical;
+                         overflow: hidden; cursor: zoom-in; }
+  .attnCard.asked .why.all { display: block; cursor: zoom-out; }
+  /* The number being approved, inside the ask rather than only on the card — see
+     askCostLine(). Set apart from the question prose so it reads as a fact, not as more
+     argument, and sits above the options so it is seen BEFORE the buttons. */
+  .attnCard .qCost { margin: 8px 0 2px; padding: 6px 9px; border-radius: 6px; font-size: 12px;
+    background: rgba(255,255,255,.05); border-left: 3px solid hsl(45 70% 55% / .8); }
   .attnCard .q { margin-top: 9px; padding: 9px 11px; border-radius: 7px; font-size: 12px;
                  line-height: 1.42; background: oklch(0.27 0.014 260);
                  border: 1px solid oklch(0.33 0.02 250); color: oklch(0.87 0.03 250); }
@@ -272,21 +288,117 @@
   .sevPill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 5px;
              font-size: 10px; font-weight: 800; letter-spacing: .04em;
              background: oklch(0.72 0.16 var(--sev-h, 70)); color: oklch(0.22 0.05 var(--sev-h, 70)); }
-  .feedRow { display: flex; gap: 10px; padding: 7px 2px; line-height: 1.35;
-             border-bottom: 1px solid oklch(0.225 0.008 260); }
-  .feedRow .t { flex: none; width: 54px; text-align: right; font-family: var(--mono);
-                font-size: 10.5px; color: oklch(0.52 0.01 260); padding-top: 2px; }
-  .feedRow .bits { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; }
   .opPill { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 5px;
             font-size: 10px; font-weight: 800; letter-spacing: .03em;
             background: oklch(0.32 0.05 var(--op-h, 260) / 0.55);
             color: oklch(0.85 0.11 var(--op-h, 260)); }
-  .feedRow .ref { font-family: var(--mono); font-size: 11px; color: oklch(0.78 0.1 250);
-                  cursor: pointer; border-bottom: 1px dotted oklch(0.6 0.08 250 / 0.6); }
-  .feedRow .ref:hover { color: oklch(0.88 0.12 250); border-bottom-style: solid; }
-  .feedRow .txt { font-size: 12px; color: oklch(0.8 0.008 260); }
-  .feedRow .txt.dim { color: oklch(0.5 0.01 260); font-style: italic; }
-  .feedRow .ref.gone { color: oklch(0.55 0.01 260); border-bottom: 0; cursor: default; }
+  /* --- NEEDS YOU: a group heading, so "2 waiting on an answer" is not something you count ---
+     A question and a block are different demands — one wants a sentence from you, the other wants
+     a decision or a fix — and sorting them together made every card look the same. */
+  .railGroup { display: flex; align-items: center; gap: 8px; margin: 2px 0 9px;
+               font-size: 10px; font-weight: 800; letter-spacing: .08em;
+               color: oklch(0.68 0.09 var(--g-h, 260)); }
+  .railGroup::after { content: ""; flex: 1; height: 1px; background: oklch(0.4 0.05 var(--g-h, 260) / 0.5); }
+  .railGroup + .attnCard { border-left-width: 3px; }
+  .attnCard + .railGroup { margin-top: 18px; }
+  /* Every card spans the section. A two-up grid was tried first and rejected (Jan, 2026-08-24):
+     "needs you is not full width" — a question you have to read and answer is not a tile to be
+     packed next to another one, and the grid also left ragged whitespace under the shorter card
+     of each pair. The CARD is full width; the PROSE inside it is capped at a readable measure,
+     which is a different thing (see .attnCard .why / .updCard .uSay). */
+  .attnCard .why, .attnCard .q, .updCard .uSay, .updCard .uNext, .updCard .uQuote { max-width: 108ch; }
+  /* --- UPDATES: one tile per CARD, not one row per write --------------------------------
+     The change-feed answered "which writes happened", which nobody reads a card by. A tile says
+     who worked it, what that produced, and the one sentence for where it now stands — the SAME
+     statusLine the card dialog leads with, so the dashboard and the card cannot disagree. */
+  .updCard { border: 1px solid oklch(0.31 0.012 260);
+             border-left: 3px solid oklch(0.62 0.11 var(--u-h, 260));
+             border-radius: 10px; background: oklch(0.225 0.012 260);
+             padding: 11px 13px; margin-bottom: 10px; }
+  .updCard .uHead { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .updCard .uLane { font-size: 10px; font-weight: 800; letter-spacing: .04em; padding: 2px 7px;
+                    border-radius: 5px; background: oklch(0.3 0.05 var(--lane-h, 260) / 0.6);
+                    color: oklch(0.85 0.1 var(--lane-h, 260)); }
+  .updCard .age { margin-left: auto; font-size: 11px; font-weight: 600; color: var(--dim); }
+  .updCard .uTtl { font-size: 13px; font-weight: 650; line-height: 1.35; margin-top: 7px;
+                   cursor: pointer; text-wrap: pretty; }
+  .updCard .uTtl:hover { color: var(--accent); }
+  /* the status sentence, in the same shape as the card dialog's — dot in the status hue, text
+     beside it, and a "needs you" tag only when the answer is genuinely Jan's to give */
+  .updCard .uSay { display: flex; align-items: baseline; gap: 8px; margin-top: 8px;
+                   font-size: 12px; line-height: 1.45; color: oklch(0.85 0.008 260); }
+  .updCard .uSay .sdot { flex: none; width: 7px; height: 7px; border-radius: 50%;
+                         transform: translateY(-1px); background: oklch(0.75 0.15 var(--s-h, 260)); }
+  .updCard .uAct { flex: none; font-size: 9.5px; font-weight: 800; letter-spacing: .05em;
+                   padding: 1px 6px; border-radius: 4px; text-transform: uppercase;
+                   background: oklch(0.7 0.16 15 / 0.25); color: oklch(0.85 0.14 15); }
+  .updCard .uNext { display: flex; align-items: baseline; gap: 6px; margin-top: 6px;
+                    font-size: 11.5px; line-height: 1.45; color: oklch(0.72 0.01 260); }
+  .updCard .uNext .nlabel { flex: none; font-size: 9px; font-weight: 800; letter-spacing: .07em;
+                            text-transform: uppercase; color: oklch(0.5 0.01 260); }
+  /* what the worker actually SAID — the newest comment on the card, two lines of it */
+  .updCard .uQuote { margin-top: 8px; padding: 7px 10px; border-radius: 7px; font-size: 11.5px;
+                     line-height: 1.45; color: oklch(0.78 0.01 260);
+                     background: oklch(0.2 0.01 260); border-left: 2px solid oklch(0.42 0.05 175);
+                     display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+                     overflow: hidden; }
+  .updCard .uBits { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; margin-top: 9px; }
+  .updCard .uBits:empty { display: none; }
+  /* --- STORY: milestones as sentences ---------------------------------------------------
+     "took 42m against an estimate of 30m" is the line Jan asked for, and it is the only place on
+     the board where spent and estimate are put side by side. The duration is DERIVED from
+     claim→release pairs on the card's own (un-windowed) activity, so a card whose runs are older
+     than the dashboard's change slice still gets a real number — and a card with no recorded run
+     says nothing about time rather than inventing one. */
+  /* Full width buys the story a real changelog shape: when, which card, what happened — three
+     columns that line up down the page instead of one narrow stack per beat. Below 900px it
+     folds back to the stacked form, because a 34% title column is unusable at phone width. */
+  .storyRow { display: grid; grid-template-columns: 62px minmax(200px, 26%) minmax(0, 1fr);
+              gap: 4px 18px; padding: 10px 2px; align-items: start; line-height: 1.5;
+              border-bottom: 1px solid oklch(0.225 0.008 260); }
+  .storyRow .t { text-align: right; font-family: var(--mono);
+                 font-size: 10.5px; color: oklch(0.52 0.01 260); padding-top: 2px; }
+  /* 90ch: full width is not a licence to run a sentence across a 1900px monitor */
+  .storyRow .sBody { min-width: 0; max-width: 90ch; font-size: 12.5px; color: oklch(0.8 0.008 260); }
+  /* WHICH work first, then what happened to it — a 400px column cannot carry a full card title
+     inside a sentence, and the sentence is what stops being readable when it tries. */
+  .storyRow .sCard { font-size: 12.5px; font-weight: 650; line-height: 1.4;
+                     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+                     overflow: hidden; }
+  .storyRow .sCount { color: oklch(0.72 0.01 260); }
+  .storyRow .sSay { line-height: 1.45; }
+  .storyRow .sSay + .sSay { margin-top: 4px; padding-top: 4px;
+                            border-top: 1px solid oklch(0.24 0.008 260); }
+  /* Narrow window: fold back to the stacked form. A 34% title column is unusable once the whole
+     dialog is phone-width, and this rule must sit AFTER the placements above to beat them. */
+  @media (max-width: 900px) {
+    .storyRow { grid-template-columns: 62px minmax(0, 1fr); }
+    .storyRow .sCard, .storyRow .sBody { grid-column: 2; }
+  }
+  .storyRow .sList { margin-top: 4px; display: flex; flex-direction: column; gap: 3px; }
+  .storyRow .sList .sRef { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .storyRow .sVerb { font-weight: 750; color: oklch(0.86 0.13 var(--s-h, 260)); }
+  .storyRow .sWho { font-weight: 700; color: oklch(0.82 0.1 var(--w-h, 260)); }
+  .storyRow .sRef { color: oklch(0.88 0.03 260); cursor: pointer;
+                    border-bottom: 1px dotted oklch(0.5 0.03 260); }
+  .storyRow .sRef:hover { color: var(--accent); border-bottom-style: solid; }
+  .storyRow .sRef.gone { color: oklch(0.58 0.01 260); border-bottom: 0; cursor: default; }
+  .storyRow .sTail { color: oklch(0.6 0.01 260); }
+  .storyRow .sTime { display: block; margin-top: 4px; font-size: 11.5px; line-height: 1.45;
+                     color: oklch(0.72 0.01 260); }
+  /* over / under / on the estimate — the only three answers, and the colour carries which */
+  .deltaPill { display: inline-flex; align-items: center; margin-left: 6px; padding: 0 7px;
+               border-radius: 20px; font-size: 10px; font-weight: 800; letter-spacing: .02em;
+               background: oklch(0.34 0.07 var(--d-h, 150) / 0.6);
+               color: oklch(0.86 0.13 var(--d-h, 150)); }
+  .storyDay { margin: 14px 0 8px; font-size: 10px; font-weight: 800; letter-spacing: .08em;
+              color: oklch(0.58 0.01 260); display: flex; align-items: center; gap: 8px; }
+  .storyDay:first-child { margin-top: 0; }
+  .storyDay::after { content: ""; flex: 1; height: 1px; background: oklch(0.28 0.01 260); }
+  /* how long the lease has left, on the ACTIVE RUNS tile — it used to live on a whole rail of
+     its own that otherwise repeated this row card-for-card */
+  .runTile .rtLease { font-family: var(--mono); font-size: 10px; font-weight: 600;
+                      color: oklch(0.66 0.01 260); }
   dialog { background: var(--panel); color: var(--text); border: 1px solid var(--border);
            border-radius: 12px; width: min(1400px, 96vw); max-height: 90vh; overflow-y: auto; }
   /* The card dialog is a FIXED frame: same size on every card and on every tab. It used to be
@@ -752,8 +864,17 @@
                        background: oklch(0.74 0.13 var(--tab-h, 260)); }
   .tabs button.on { font-weight: 700; color: oklch(0.95 0.005 260); border-bottom-color: var(--accent); }
   .tabs button.on .cdot { opacity: 1; }
-  .tabs button .cdot.pulse { animation: kpPulse 1.4s ease-in-out infinite; }
+  /* `.cdot.pulse` is stamped by FOUR surfaces — the tab strip, the session picker chips, the
+     dashboard's live tag and the running counter — and was styled by exactly one of them. The
+     other three carried a class with no rule behind it and sat perfectly still, so "live" looked
+     identical to "over". One rule, everywhere a dot claims to be moving. */
+  .cdot.pulse { animation: kpPulse 1.4s ease-in-out infinite; }
   @keyframes kpPulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+  /* A session that is WRITING is not the same news as a tab that gained a comment, so it must not
+     wear the same dot: green and ringed, against .unseen's tab-hue ring. */
+  .tabs button .cdot.live { background: var(--ok); opacity: 1;
+                            box-shadow: 0 0 0 3px oklch(0.72 0.15 150 / 0.25);
+                            animation: kpPulse 1.4s ease-in-out infinite; }
   .tabPane { padding-top: 16px; }
   .tabPane[hidden] { display: none; }
   .emptyPane { display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -925,20 +1046,30 @@
      change-log (hundreds of rows on a long-lived card) sat beside a half-width reply box and
      neither got the width it needed. In its own pane each one takes the whole column. */
   #cardDlg #dlgActivity { max-height: none; border: 0; padding: 0; background: none; }
-  #cardDlg #paneComments { display: flex; flex-direction: column; }
+  /* The pane does NOT scroll; the thread inside it does. `position: sticky` on the composer
+     was a near-miss at the same goal: it pins to a SCROLLPORT, so it rode the pane's scroll and
+     could be pushed under the fold by the pane's own padding — and a sticky footer still leaves
+     the thread free to open at the top, showing the OLDEST comment on a card with thirty.
+     Two boxes, one of which scrolls, is what a conversation actually is (the Session pane is
+     built the same way, and for the same reason). */
+  #cardDlg #paneComments { display: flex; flex-direction: column; overflow: hidden;
+                           padding-bottom: 16px; }
   #cardDlg #paneComments[hidden] { display: none; }
-  #cardDlg #dlgComments { flex: 1; min-height: 0; }
+  #cardDlg #dlgComments { flex: 1; min-height: 0; overflow-y: auto; padding: 0 6px 2px 0; }
   /* a comment is a card here, so a wall of them reads as separate voices rather than one column
      of grey text with rules through it */
   #cardDlg .comment { border: 1px solid oklch(0.28 0.01 260); border-radius: 10px;
                       background: oklch(0.21 0.012 260); padding: 12px 14px; margin-bottom: 13px; }
   #cardDlg .comment .who { margin-bottom: 8px; }
-  /* the composer rides the bottom edge of the pane, so a 30-comment card does not make you scroll
-     to the end to reply. `bottom: 0` pins it to the SCROLL CONTAINER's bottom — the pane's own
-     bottom padding is dropped, or the sticky element parks below the fold. */
-  #cardDlg #paneComments { padding-bottom: 0; }
-  #cardDlg #commentForm { flex: none; margin: 0; position: sticky; bottom: 0; padding: 12px 0;
-                          background: var(--panel); border-top: 1px solid var(--border); }
+  /* the composer: a fixed footer under the thread, never a participant in its scrolling */
+  #cardDlg #commentForm { flex: none; margin: 0; padding: 12px 0 0; align-items: flex-end;
+                          border-top: 1px solid var(--border); }
+  #cardDlg #commentBody { flex: 1; min-width: 0; resize: none; overflow-y: auto;
+                          max-height: 30vh; background: var(--card); color: var(--text);
+                          border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px;
+                          font: inherit; font-size: 13px; line-height: 1.5; }
+  #cardDlg #commentBody:focus { outline: none; border-color: var(--accent); }
+  #cardDlg #commentForm button { flex: none; align-self: stretch; }
   /* Time and actor are FIXED columns and frequently blank (see actRow) — that is what lets the
      op pills form a column you can run your eye down instead of a ragged left edge. */
   .activity .ev { display: flex; gap: 8px; padding: 4px 0; align-items: baseline;
@@ -1113,9 +1244,15 @@
 </header>
 <div id="board"></div>
 
-<!-- Dashboard: the control plane. Three rails — what needs a human, what the fleet is doing,
-     and what is running right now. It answers "is anything waiting on me?" without opening a
-     single card, which the board alone could never do. -->
+<!-- Dashboard: the control plane, stacked full-width in the order a human works it.
+       NEEDS YOU  — a question or a block with your name on it. You type here. Hidden when empty.
+       STORY      — milestones only, as sentences ("finished — 42m against an estimate of 30m").
+       UPDATES    — one tile per card touched: where it stands, and what its worker reported.
+     ACTIVE RUNS sits above all three and answers "what is moving right now".
+     What is deliberately NOT here any more: the raw append-only change-feed. It rendered one row
+     per WRITE, so a single worker filing a plan produced fourteen identical `report filed plan · pN`
+     lines and buried the two rows that mattered. Every write is still kept, and still readable in
+     full on the card's own Activity tab — where an audit trail belongs. -->
 <dialog id="dashDlg" tabindex="-1" autofocus>
   <div class="dashHead">
     <div>
@@ -1135,28 +1272,31 @@
     <div class="runStrip" id="dashRuns"></div>
   </div>
   <div class="dashBody">
-    <aside class="dashCol" id="dashAttnCol">
+    <!-- NEEDS YOU is hidden outright when nothing is flagged: an always-present section whose
+         steady state is "Nothing needs you" trains you to skip the place the alarms appear. -->
+    <section class="dashCol" id="dashAttnCol" hidden>
       <div class="dashColHead">
-        <span class="dashColTitle">NEEDS YOUR ATTENTION</span>
+        <span class="dashColTitle">NEEDS YOU</span>
         <span class="attnCount" id="dashAttnCount">0</span>
+        <span class="dashColNote" id="dashAttnBreak"></span>
       </div>
       <div class="dashScroll" id="dashAttn"></div>
-    </aside>
-    <main class="dashCol dashMain">
+    </section>
+    <section class="dashCol">
       <div class="dashColHead">
-        <span class="dashColTitle">ACTIVITY</span>
-        <span class="dashColNote">append-only change-feed</span>
+        <span class="dashColTitle">STORY</span>
+        <span class="dashColNote">milestones only</span>
         <span class="liveTag" id="dashLive"><span class="cdot pulse"></span>live</span>
       </div>
-      <div class="dashScroll" id="dashActivity"></div>
-    </main>
-    <aside class="dashCol dashSess">
+      <div class="dashScroll" id="dashStory"></div>
+    </section>
+    <section class="dashCol dashLast">
       <div class="dashColHead">
-        <span class="dashColTitle">RUNNING SESSION</span>
-        <span class="liveTag" id="dashSessAge"></span>
+        <span class="dashColTitle">UPDATES</span>
+        <span class="dashColNote">one tile per card &middot; where it stands, and what its last worker said</span>
       </div>
-      <div class="dashScroll" id="dashSession"></div>
-    </aside>
+      <div class="dashScroll" id="dashUpdates"></div>
+    </section>
   </div>
 </dialog>
 
@@ -1250,10 +1390,11 @@
     <div id="dlgSessionMeta"></div>
     <div class="logView" id="dlgSessionLog"></div>
   </div>
+  <!-- A conversation, laid out like one: the thread scrolls, the composer does not. -->
   <div class="tabPane" id="paneComments" hidden>
     <div id="dlgComments"></div>
     <form id="commentForm">
-      <input type="text" id="commentBody" placeholder="add a comment…" autocomplete="off">
+      <textarea id="commentBody" rows="1" placeholder="Write to the card…  (⌘/Ctrl+Enter sends)"></textarea>
       <button type="submit">Send</button>
     </form>
   </div>
@@ -1307,6 +1448,13 @@ const agentHue = a => {
   return h;
 };
 const laneHue = col => LANE_HUE[col?.category] ?? 260;
+/* Every lane in the PROFILE, id → the column itself. The change-log is profile-wide, so a
+   `moved` row routinely names a lane the CURRENT board does not hold: before this the feed
+   could print the raw id's tail and nothing else, which is why a card reaching done on another
+   board read as "moved to done" instead of "finished". Built once from /api/boards (which
+   carries every board's columns already); a lane added after page load is missing until the
+   next reload, and falls back to exactly the old behaviour. */
+let laneIndex = new Map();
 /* Cards fade as they go stale (>24h), floor at 7d — old work recedes without disappearing. */
 function ageOpacity(ts) {
   if (!ts) return 1;
@@ -1319,15 +1467,20 @@ function ageOpacity(ts) {
 const shortId = id => { const s = String(id || ""); return s.length > 12 ? s.slice(0, 8) + "…" : s; };
 /* The change-log spans the whole PROFILE, so a feed row can name a lane on a board we are not
    looking at. A hermes column id is "<board>:<lane>" — say the lane, not the id. */
+const laneOf = colId =>
+  (lastBoard ? lastBoard.columns : []).find(x => x.id === colId) || laneIndex.get(colId) || null;
 const laneLabel = colId => {
-  const c = (lastBoard ? lastBoard.columns : []).find(x => x.id === colId);
+  const c = laneOf(colId);
   if (c) return c.name;
   const raw = String(colId || "");
   return raw.includes(":") ? raw.split(":").pop() : shortId(raw);
 };
-/* Titles for cards that aren't on the current board, fetched once and remembered — the feed is
-   about WHAT happened to WHICH work, and an 8-char uuid does not tell you the second part. */
-const titleCache = new Map();
+/* Cards the change-log named that aren't on the CURRENT board, fetched once and remembered.
+   It used to keep the title alone, which was enough for a feed row and not enough for anything
+   else — so an update about a card on another board had to be dropped. The fetch already returns
+   the whole card; keeping it means those cards get the same tile as any other. `null` means
+   fetched and gone (the log outlives the card, and spans boards this store never had). */
+const offCards = new Map();          // id → {card, claim} | null
 /* Comment BODIES for the feed. The change-log event deliberately stays slim ({card_id, author}),
    so the body is read from the card and remembered by comment id. One fetch per card, not per
    event — a card with 40 comments is one call. */
@@ -1345,7 +1498,7 @@ async function enrichComments(events) {
       // The card 404s: the change-log spans the whole profile and still carries events for
       // cards that live on the legacy hermes board (t_a05be981…), which this store never had.
       // Say so — a "…" and a dead link pretend the content is merely late.
-      titleCache.set(id, null);
+      offCards.set(id, null);
     }
   }));
   // whatever we could not resolve is now explicitly known-missing, so the feed stops guessing
@@ -1353,14 +1506,24 @@ async function enrichComments(events) {
     commentCache.set(e.entity_id, null);
   return true;
 }
-async function enrichTitles(ids) {
-  const missing = [...new Set(ids)].filter(id => id && !titleCache.has(id));
+async function enrichOffBoard(ids) {
+  const missing = [...new Set(ids)].filter(id => id && !offCards.has(id));
   if (!missing.length) return false;
   await Promise.all(missing.map(async id => {
-    try { const d = await api(`/api/cards/${id}`); titleCache.set(id, d.card.title); }
-    catch { titleCache.set(id, null); }        // remember the failure; don't re-ask every render
+    try { const d = await api(`/api/cards/${id}`); offCards.set(id, { card: d.card, claim: d.claim || null }); }
+    catch { offCards.set(id, null); }          // remember the failure; don't re-ask every render
   }));
   return true;
+}
+/* The card behind a change-log row. The board snapshot first — only it carries the live claim
+   and the last-comment preview — then the off-board fetch. Returns null while a card is still
+   unresolved, and {gone:true} once we know it isn't there. */
+function feedCard(id) {
+  const on = dashCards.find(c => c.id === id);
+  if (on) return { card: on, claim: (on.ext || {})._claim || null, onBoard: true };
+  if (offCards.get(id) === null) return { gone: true };
+  const off = offCards.get(id);
+  return off ? { ...off, onBoard: false } : null;
 }
 /* Which animation plays for which role. The icon set is generic (coder, reviewer, preparer, …)
    and our roster is specific, so this is the join. An unknown role gets the orchestrator — a
@@ -1545,6 +1708,7 @@ async function loadMeta() {
 
 async function loadBoards() {
   const boards = await api("/api/boards");
+  laneIndex = new Map(boards.flatMap(b => (b.columns || []).map(c => [c.id, { ...c, board_id: b.id }])));
   const sel = $("boardSel");
   sel.innerHTML = "";
   for (const b of boards) sel.add(new Option(b.name, b.id));
@@ -1731,10 +1895,23 @@ function md(src) {
       out.push(`<ul class="md-list">${items.map(t => `<li>${mdInline(esc(t))}</li>`).join("")}</ul>`);
     } else if (/^\s*$/.test(line)) {
       i++;
-    } else {                                     /* paragraph: gather until blank/block */
+    } else {
+      /* Paragraph: gather until blank/block, and REFLOW it.
+         A lone newline inside a paragraph is a SOFT wrap, not a line break — CommonMark's rule,
+         and the one this renderer used to get wrong: it emitted `<br>` for every newline, so
+         prose an agent had hard-wrapped at 80 columns kept those breaks at every container
+         width. In a narrow rail that looked merely tight; given a full-width box it read as a
+         ragged column ignoring the space it was in (Jan, 2026-08-24: "the markdown has own line
+         endings"). Card specs, work-report bodies and attention reasons are all written wrapped,
+         so this was every long text on the page. A deliberate break is still available the
+         standard way: two trailing spaces, or a trailing backslash. */
       const para = [];
-      while (i < lines.length && !isBlock(lines[i])) para.push(mdInline(esc(lines[i++])));
-      out.push(`<p class="md-p">${para.join("<br>")}</p>`);
+      while (i < lines.length && !isBlock(lines[i])) {
+        const raw = lines[i++];
+        const hard = /(\s\s|\\)$/.test(raw);
+        para.push(mdInline(esc(raw.replace(/\s+$/, "").replace(/\\$/, ""))) + (hard ? "<br>" : ""));
+      }
+      out.push(`<p class="md-p">${para.join(" ")}</p>`);
     }
   }
   return out.join("");
@@ -2869,6 +3046,35 @@ function estimateEffortMinutes(estimate) {
   return { remainingMin, totalMin };
 }
 
+/* THE COST LINE ON THE ASK ITSELF.
+   `rules/ask-consequences` forbids an agent writing figures into a question, so the number
+   can never drift from the card's own record — and it says the renderers draw it instead.
+   The CARD view did (see numbersStrip); this rail did not, so an estimate-approval ask
+   reached Jan with the thing he was approving nowhere on screen. He asked "where is the new
+   estimate", then "is estimate correct? … even not telling the estimate". Both correct.
+   Nothing else in an ask matters if the number being approved is not in it.
+   Labelled, split, in words — rule 9: a figure travels WITH what it measures or it does not
+   travel, because a reader cannot tell a mislabelled number from a fact. */
+function askCostLine(card) {
+  const est = ((card.ext || {})["work_report"] || {}).estimate;
+  if (!est || typeof est !== "object") return "";
+  const eff = est.effort && typeof est.effort === "object" ? est.effort : est;
+  const pick = (a, b) => (eff[a] != null ? eff[a] : (est[b] != null ? est[b] : null));
+  const total = pick("total_min", "effort_total_min");
+  const spent = pick("prepare_min", "effort_prepare_min");
+  const chain = pick("chain_min", "effort_chain_min");
+  const reserve = pick("reserve_min", "effort_reserve_min");
+  if (total == null && chain == null) return "";
+  const parts = [];
+  if (spent != null) parts.push(`${fmtMinutes(spent)} already spent on planning`);
+  if (chain != null) parts.push(`${fmtMinutes(chain)} to build and review`);
+  if (reserve != null) parts.push(`${fmtMinutes(reserve)} held back`);
+  const head = total != null ? `${fmtMinutes(total)} total` : `${fmtMinutes(chain)} to build and review`;
+  const size = est.size ? ` · size ${esc(String(est.size))}` : "";
+  return `<div class="qCost"><b>Estimate: ${esc(head)}</b>${size}` +
+         (parts.length ? ` — ${esc(parts.join(", "))}` : "") + `</div>`;
+}
+
 function numbersStrip(estimate, activity, sessions, claim) {
   const tiles = [];
   let estimateRows = "";
@@ -3522,7 +3728,9 @@ async function openCard(id, opts = {}) {
   // PUSHED render defers; an explicit one (a click, a save) is the user asking for fresh truth.
   if (opts.live && typingIn($("cardDlg"))) { pendingDetailRender = true; return; }
   openCardId = id;
-  if (opts.tab) activeTab = opts.tab;
+  // a `tab=` in the route is as explicit as a click — the dashboard's ACTIVE RUNS deep-links
+  // straight into a session log, and that must survive the card's own event stream
+  if (opts.tab) { activeTab = opts.tab; tabFor = id; }
   if (opts.role) sessionRole = opts.role;
   const [d, trans, activity, times, sessions] = await Promise.all([
     api(`/api/cards/${id}`),
@@ -3886,9 +4094,7 @@ async function openCard(id, opts = {}) {
      ${st.next ? `<div class="nextLine"><span class="nlabel">next</span>
         ${st.nextActor ? agentChip(st.nextActor) : ""}
         <span class="ntext">${md(String(st.next))}</span></div>` : ""}`;
-  $("dlgComments").innerHTML = d.comments.map(c =>
-    `<div class="comment"><div class="who">${boldAgent(esc(c.author))} · ${c.created_at ? new Date(c.created_at).toLocaleString() : ""}</div>${formatComment(c.body)}</div>`
-  ).join("") || `<div class="comment" style="color:var(--dim)">no comments</div>`;
+  renderComments(d.comments);
 
   /* Same digest as the dashboard feed — one card's history should read the same way the fleet's
      does — but grouped by lease and in audit mode, so nothing is dropped. See renderActivity.
@@ -3905,8 +4111,21 @@ async function openCard(id, opts = {}) {
     report: !!(ext.work_report && Object.keys(ext.work_report).length)
             || !!(Array.isArray(card.checks) && card.checks.length),
     spec: !!$("dlgDesc").innerHTML,
-    session: !!((ext.session || {}).log || (ext.work || {}).log),
-    live: !!d.claim,
+    /* Ask the RESOLVER what sessions exist, not `ext` directly. The server resolves them from two
+       places — the worker's `ext.session`/`ext.work`, and the role-bound `ext["kanban_pro.sessions"]`
+       an engineer called in on a flag is registered under (see _session_sources). Reading only the
+       first meant a card whose ONLY session was the engineer's showed a dimmed Session tab, and a
+       dim tab is exactly what the fall-back rule below then flipped away from on the next event:
+       the one log you needed to watch was the one you could not stay on. The `ext` arm survives as
+       the degrade for a server too old to serve /sessions (it 404s into an empty list). */
+    session: (Array.isArray(sessions) && sessions.length > 0)
+             || !!((ext.session || {}).log || (ext.work || {}).log),
+    /* LIVE is each log's own mtime, per session — NOT the lease. A claim held through a long tool
+       call is not "streaming", and an engineer session usually holds no claim at all, so pulsing
+       on `d.claim` got both cases backwards. The lease rides along separately so the tab's tooltip
+       can still tell "quiet" from "nobody here". */
+    live: Array.isArray(sessions) && sessions.some(s => s.live),
+    claimed: !!d.claim,
     comments: d.comments.length,
     activity: activity.length,
   });
@@ -3933,7 +4152,10 @@ $("cardDlg").addEventListener("close", () => {
   editing = null;
   openCardId = null;
   writeRoute();
-  if (logTarget === $("dlgSessionLog")) { stopSessionWatch(); logCardId = null; logTarget = null; }
+  // unconditional: the sessions poll is armed for any open card now, not only a tailing one
+  stopSessionWatch();
+  logCardId = null; logTarget = null;
+  tabFor = null;                             // the next card picks its own landing tab
   clearTimeout(detailRefreshTimer);
   detailRefreshTimer = null;
 });
@@ -3953,12 +4175,21 @@ const OP_HUE = { moved: 220, created: 150, updated: 260, raised: 15, cleared: 15
 //: hue per check OUTCOME — a check event is only worth reading if you can see how it landed
 const CHECK_HUE = { passed: 150, failed: 15, blocked: 40, skipped: 260 };
 
+//: the open question an attention card is actually waiting on, or undefined
+const openQuestionOn = card =>
+  (((card.ext || {}).work_report || {}).questions || []).find(isOpenQuestion);
+
+/* An open QUESTION outranks every severity. A block without a question still has an owner who can
+   keep digging; a question is an agent parked until Jan types a sentence only he can type, and it
+   is the single thing on this board that nobody else can unstick. */
 function attentionCards() {
   return dashCards
     .filter(c => (c.ext || {})["kanban_pro.attention"])
-    .sort((a, b) => {                            // blocks first — they are the ones that HALT work
+    .sort((a, b) => {
+      const asked = c => (openQuestionOn(c) ? 0 : 1);
       const rank = c => ({ block: 0, warn: 1, info: 2 }[(c.ext["kanban_pro.attention"].severity) || "block"]);
-      return rank(a) - rank(b) || String(b.updated_at ?? "").localeCompare(String(a.updated_at ?? ""));
+      return asked(a) - asked(b) || rank(a) - rank(b)
+             || String(b.updated_at ?? "").localeCompare(String(a.updated_at ?? ""));
     });
 }
 
@@ -3970,7 +4201,7 @@ function refreshAttnBadge() {
   const badge = $("hdrAttn");
   badge.hidden = !blocking;
   badge.textContent = blocking;
-  $("dashAttnCount").textContent = attentionCards().length;
+  paintAttnHead();
   // the live running count, mirrored onto the header button (see .runCount) — a live claim == working
   const running = dashCards.filter(c => (c.ext || {})._claim).length;
   const run = $("hdrRunning");
@@ -3980,26 +4211,48 @@ function refreshAttnBadge() {
 
 const SEV_HUE = { block: 15, warn: 70, info: 250 };
 
+/* The count, plus what it is MADE of. "2" told you two things wanted you and nothing about which
+   kind, so both had to be opened to find out which one was a question. */
+function paintAttnHead() {
+  const items = attentionCards();
+  const asked = items.filter(openQuestionOn).length;
+  $("dashAttnCount").textContent = items.length;
+  const head = $("dashAttnBreak");
+  if (head) head.textContent = items.length
+    ? [asked ? `${asked} waiting on an answer` : "", items.length - asked ? `${items.length - asked} flagged` : ""]
+        .filter(Boolean).join(" · ")
+    : "";
+}
+
 function renderAttnRail() {
   const host = $("dashAttn");
   // a reply half-typed into one of these cards outranks a fresher rail — see typingIn
   if (typingIn(host)) { pendingAttnRender = true; return; }
   const items = attentionCards();
-  $("dashAttnCount").textContent = items.length;
-  if (!items.length) {
-    host.innerHTML = `<div class="emptyPane"><div class="glyph" style="border-radius:50%;border-color:oklch(0.5 0.1 150);color:oklch(0.75 0.12 150)">✓</div>
-      <div class="lead">Nothing needs you</div>
-      <div class="sub">Every attention flag is cleared. The fleet is running unattended.</div></div>`;
-    return;
-  }
+  paintAttnHead();
+  /* The whole section goes away when nothing is flagged, rather than standing there saying
+     "Nothing needs you". A permanent panel whose steady state is empty is a panel you learn to
+     scroll past — which is the one habit an alarm rail must never teach. Its absence IS the
+     all-clear, and the header button's red count says the same thing without opening anything. */
+  $("dashAttnCol").hidden = !items.length;
+  if (!items.length) { host.innerHTML = ""; return; }
   host.innerHTML = "";
+  let group = null;
   for (const card of items) {
     const a = card.ext["kanban_pro.attention"];
     const sev = a.severity || "block";
     // an unanswered work-report question is the actual thing being asked — show it verbatim
-    const q = ((card.ext.work_report || {}).questions || []).find(isOpenQuestion);
+    const q = openQuestionOn(card);
+    // the rail is sorted questions-first (see attentionCards), so the heading changes at most once
+    const g = q ? "q" : "f";
+    if (g !== group) {
+      group = g;
+      host.insertAdjacentHTML("beforeend", q
+        ? `<div class="railGroup" style="--g-h:250">Waiting on your answer</div>`
+        : `<div class="railGroup" style="--g-h:15">Flagged for you</div>`);
+    }
     const el = document.createElement("div");
-    el.className = "attnCard";
+    el.className = q ? "attnCard asked" : "attnCard";
     el.style.setProperty("--sev-h", SEV_HUE[sev] ?? 70);
     el.innerHTML = `
       <div class="row">
@@ -4007,10 +4260,10 @@ function renderAttnRail() {
         ${(card.assignees || []).map(x => agentChip(x)).join("")}
         <span class="age">${age(card.updated_at || card.created_at)}</span>
       </div>
-      <div class="key">${esc(card.id)}</div>
+      <div class="key" title="${esc(card.id)}">${esc(shortId(card.id))}</div>
       <div class="ttl">${esc(card.title)}</div>
-      <div class="why">${esc(a.reason || "")}</div>
-      ${q ? `<div class="q">${md(q.question || q.text || "")}${optionsHtml(q.options)}</div>` : ""}
+      <div class="why">${md(a.reason || "")}</div>
+      ${q ? `<div class="q">${md(q.question || q.text || "")}${askCostLine(card)}${optionsHtml(q.options)}</div>` : ""}
       <div class="reply">
         <textarea rows="1" placeholder="${q ? "Answer the agent…" : "Reply to the agent…"}"></textarea>
         <button type="button" class="flowBtn send" style="--lane-h:250"><span class="cdot"></span>${q ? "Answer" : "Send"}</button>
@@ -4022,6 +4275,8 @@ function renderAttnRail() {
       </div>`;
     const open = () => { $("dashDlg").close(); openCard(card.id); };
     el.querySelector(".key").onclick = open;
+    const why = el.querySelector(".why");
+    if (q && why) why.onclick = () => why.classList.toggle("all");
     el.querySelector(".ttl").onclick = open;
     const ta = el.querySelector("textarea");
     const send = async () => {
@@ -4321,60 +4576,331 @@ function renderActivity(activity) {
   }).join("") || `<div style="color:var(--dim)">no recorded activity</div>`;
 }
 
-async function renderFeed() {
-  let events = [];
-  // `since` is a CURSOR, not an offset: since=0 replays from the dawn of the board and the
-  // "live" feed rendered the oldest 60 events ever recorded. Wind back from the current cursor.
-  const FEED = 60;
-  const since = Math.max(0, cursor - FEED);
-  try { events = await api(`/api/changes?since=${since}&limit=${FEED}`); } catch { return; }
-  $("dashActivity").innerHTML = [...events].reverse().map(e => {
-    const g = digest(e);
-    if (!g) return "";                       // suppressed as noise (see digest)
-    const card = dashCards.find(c => c.id === g.cardId);
-    const gone = titleCache.get(g.cardId) === null;      // fetched, and it isn't there
-    const title = card ? card.title : (titleCache.get(g.cardId) || shortId(g.cardId));
-    return `<div class="feedRow">
-      <span class="t">${new Date(e.ts).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}</span>
-      <div class="bits">
-        ${agentChip(e.actor)}
-        <span class="opPill" style="--op-h:${g.hue}">${esc(g.label)}</span>
-        ${title ? (gone
-          ? `<span class="ref gone" title="not on this board — the change-log spans the whole profile">${esc(title)}</span>`
-          : `<span class="ref" onclick="openCard('${esc(g.cardId)}')" title="${esc(g.cardId)}">${esc(title)}</span>`) : ""}
-        ${gone && !g.text ? `<span class="txt dim">not on this board</span>`
-                          : (g.text && g.text !== "…" ? `<span class="txt">${esc(g.text)}</span>` : "")}
-      </div></div>`;
-  }).join("") || `<div class="emptyPane"><div class="lead">No activity yet</div></div>`;
+/* --- the change window UPDATES and STORY both read --------------------------------------
+   One fetch, two panes. 220 events is wide enough that a quiet hour still has a story in it and
+   narrow enough to stay one request; it is a slice of an append-only log, so nothing here is
+   authoritative about a card — the card itself is (see `dashCards`). */
+let feedEvents = [];
+const FEED_WINDOW = 220;
 
-  // paint immediately with what we know, then fill in off-board titles and repaint once
-  const unknown = events.map(e => (e.data || {}).card_id || e.entity_id)
-                        .filter(id => id && !dashCards.some(c => c.id === id));
-  const [gotTitles, gotBodies] = await Promise.all([enrichTitles(unknown), enrichComments(events)]);
-  if ((gotTitles || gotBodies) && $("dashDlg").open) renderFeed();
+//: the column CATEGORY behind a `moved` event — portable across boards, unlike its lane NAME.
+//: Resolved through laneIndex, so a lane on another board still reads as done/canceled/started.
+//: A lane nobody knows returns undefined: that is a "moved to X", never a guessed "finished".
+const laneCat = colId => (laneOf(colId) || {}).category;
+
+/* --- UPDATES ---------------------------------------------------------------------------
+   Cards touched in the window, each with the events that touched them. A pure `ext` stamp is
+   not a touch — the dispatcher bumping an attempt counter is bookkeeping, and a tile that says
+   "something internal was stamped" is exactly the noise this pane replaced. */
+function updatedCards(events) {
+  const byCard = new Map();
+  for (const e of events) {
+    if (isExtStamp(e)) continue;
+    const id = (e.data || {}).card_id || e.entity_id;
+    if (!id) continue;
+    if (!byCard.has(id)) byCard.set(id, []);
+    byCard.get(id).push(e);
+  }
+  return byCard;
 }
 
-async function renderRunningSession() {
-  const running = dashCards.filter(c => (c.ext || {})._claim);
-  const host = $("dashSession");
-  $("dashSessAge").innerHTML = "";
-  if (!running.length) {
-    host.innerHTML = `<div class="emptyPane"><div class="glyph">⏸</div>
-      <div class="lead">No active session</div>
-      <div class="sub">No worker holds a lease right now. Claimed cards tail here live.</div></div>`;
+/* One tile per card: who worked it, what that produced, where it now stands, and the last thing
+   anyone said on it. The status sentence is `statusLine` — the SAME one the card dialog opens
+   with — so the dashboard and the card can never disagree about what a card wants. */
+function renderUpdates() {
+  const host = $("dashUpdates");
+  // a flagged card is already in NEEDS YOU, verbatim and carrying its reply box; repeating it
+  // here would print every open question on the screen twice
+  const flagged = new Set(attentionCards().map(c => c.id));
+  const items = [...updatedCards(feedEvents).entries()]
+    .map(([id, evs]) => ({ id, evs, ...(feedCard(id) || {}) }))
+    // a card the log outlived has nothing to summarise; STORY still names it, because something
+    // demonstrably happened to it and silence would be the bigger lie
+    .filter(x => x.card && !flagged.has(x.id))
+    .sort((a, b) => new Date(b.evs[b.evs.length - 1].ts) - new Date(a.evs[a.evs.length - 1].ts))
+    .slice(0, 30);
+  if (!items.length) {
+    host.innerHTML = `<div class="emptyPane"><div class="glyph">□</div>
+      <div class="lead">Nothing new</div>
+      <div class="sub">No card on this board has been touched in the last ${FEED_WINDOW} changes.</div></div>`;
     return;
   }
-  host.innerHTML = running.map(c => {
-    const claim = c.ext._claim;
-    const run = sessionRun(c.ext, claim.owner), where = runWhere(run);
-    return `<div class="attnCard" style="--sev-h:150;cursor:pointer" onclick="$('dashDlg').close();openCard('${esc(c.id)}')">
-      <div class="row">${agentChip(claim.owner)}${run.model ? `<span class="runModel"${where ? ` title="${esc(where)}"` : ""}>${esc(run.model)}</span>` : ""}<span class="age">lease until ${new Date(claim.expires_at).toLocaleTimeString()}</span></div>
-      <div class="key">${esc(c.id)}</div>
-      <div class="ttl">${esc(c.title)}</div>
-      <div class="why">Open the card to tail its session log.</div>
+  host.innerHTML = items.map(({ id, evs, card, claim, onBoard }) => {
+    const ext = card.ext || {};
+    const missing = reportRequiredFor(card)
+      .filter(sec => isReportSectionEmpty((ext.work_report || {})[sec]))
+      .map(sec => REPORT_SECTION_LABELS[sec] || sec);
+    const st = statusLine(card, ext, claim, missing);
+    const actors = [...new Set(evs.map(e => String(e.actor).split(":").pop()))];
+    // the lane it sits in NOW — on this board if it is here, else wherever it actually lives
+    const place = (card.placements || []).find(pl => pl.board_id === boardId) || (card.placements || [])[0];
+    const col = place ? laneOf(place.column_id) : null;
+    const last = evs[evs.length - 1];
+    // what was actually SAID, not that something was said — the body comes from the same cache
+    // the card's own activity uses (see commentCache/enrichComments)
+    const commented = [...evs].reverse().find(e => e.entity === "comment" && e.op === "added");
+    const quote = commented ? commentCache.get(commented.entity_id) : null;
+    return `<div class="updCard" style="--u-h:${st.h}">
+      <div class="uHead">
+        ${actors.slice(0, 3).map(a => agentChip(a)).join("")}
+        ${actors.length > 3 ? `<span class="dashColNote">+${actors.length - 3}</span>` : ""}
+        ${col ? `<span class="uLane" style="--lane-h:${laneHue(col)}">${esc(col.name)}</span>` : ""}
+        ${onBoard ? "" : `<span class="dashColNote" title="the change-log spans the whole profile">on ${esc((place && place.board_id) || "another board")}</span>`}
+        <span class="age">${age(last.ts)}</span>
+      </div>
+      <div class="uTtl" onclick="$('dashDlg').close();openCard('${esc(id)}')">${esc(card.title)}</div>
+      <div class="uSay" style="--s-h:${st.h}">
+        <span class="sdot"></span><span>${esc(st.text)}</span>
+        ${st.act ? `<span class="uAct">needs you</span>` : ""}
+      </div>
+      ${st.next ? `<div class="uNext"><span class="nlabel">next</span>
+         ${st.nextActor ? agentChip(st.nextActor) : ""}
+         <span>${esc(stripMd(String(st.next)))}</span></div>` : ""}
+      ${quote ? `<div class="uQuote">${esc(stripMd(quote))}</div>` : ""}
+      <div class="uBits">${turnSummary(evs)}</div>
     </div>`;
   }).join("");
-  $("dashSessAge").innerHTML = `<span class="cdot pulse"></span>${running.length} running`;
+}
+
+/* --- STORY -----------------------------------------------------------------------------
+   Milestones as sentences. Everything a worker WRITES (a plan item, a finding, a needs entry)
+   is deliberately absent: those are the twenty rows that used to bury the two that mattered,
+   and they are one click away on the card. What is left is what you would tell a colleague —
+   picked up, moved, blocked, finished, and how long it took against what it was estimated at. */
+function storyBeat(e) {
+  const d = e.data || {};
+  const cardId = d.card_id || e.entity_id;
+  const who = String(e.actor || "?").split(":").pop();
+  const beat = (verb, hue, extra = {}) => ({ who, verb, hue, cardId, e, ...extra });
+  const short = t => { t = stripMd(String(t || "")); return t.length > 100 ? t.slice(0, 98) + "…" : t; };
+  switch (`${e.entity}.${e.op}`) {
+    case "card.created":  return beat("created it", 200, { fold: "created" });
+    // `claimed` is deliberately NOT a beat: the lease shows up twice already — live in ACTIVE
+    // RUNS while it is held, and here as the run that ended, with its duration.
+    case "card.released": return beat("ran it", 260, { timing: "lease" });
+    case "card.moved": {
+      const cat = laneCat(d.column_id), lane = laneLabel(d.column_id);
+      const forced = d.forced ? ` <span class="sTail">(forced)</span>` : "";
+      // done and canceled are the two ends of the pipeline and read as verbs. EVERY other lane
+      // reads as its own name: "started work on" was applied to the whole `started` category,
+      // which made a card being BLOCKED announce itself as work starting.
+      if (cat === "done")     return beat("finished it", 150, { timing: "spent", tail: forced });
+      if (cat === "canceled") return beat("dropped it", 25, { timing: "spent", tail: forced });
+      return beat("moved it", 220,
+                  { tail: ` to <b>${esc(lane)}</b>${forced}`, fold: "moved", lane, forced: !!d.forced });
+    }
+    case "attention.raised": {
+      const sev = d.severity || "block";
+      const to = d.for_actor ? ` for <b>${esc(String(d.for_actor).split(":").pop())}</b>` : "";
+      return beat(sev === "block" ? "blocked it" : sev === "warn" ? "flagged it" : "left a note",
+                  sev === "warn" ? 70 : sev === "info" ? 250 : 15,
+                  { tail: `${to} — <span class="sTail">${esc(short(d.reason))}</span>` });
+    }
+    case "attention.cleared":
+      return beat("cleared the flag", 150,
+                  { tail: d.resolution ? ` — <span class="sTail">${esc(short(d.resolution))}</span>` : "" });
+    // a check that went RED is a milestone; one that went green is implied by the card advancing
+    case "check.resolved":
+      return checkFailed(d.status)
+        ? beat("broke a check", 15, { tail: ` — <span class="sTail">${esc(d.key)} ${esc(d.status)}</span>` })
+        : null;
+    default:
+      return null;                       // every write, every report section, every comment: not a beat
+  }
+}
+
+/* Fold the runs that are one act, not several.
+   Two shapes did nearly all the repeating: a batch import filing eight `created` rows in the same
+   second, and a card being shuffled blocked → todo → triage in under a minute. Both are ONE thing
+   that happened, and printing them as five lines is the volume this pane exists to remove.
+   Only ADJACENT beats fold, and only by the same actor — an interleaved third party breaks the
+   run, because "claude-code created five cards" would otherwise quietly absorb someone else's. */
+const FOLD_MS = 5 * 60000;
+function foldBeats(beats) {
+  const out = [];
+  for (const b of beats) {
+    const prev = out[out.length - 1];
+    const near = prev && Math.abs(new Date(b.e.ts) - new Date(prev.e.ts)) < FOLD_MS && prev.who === b.who;
+    // several cards created in one go: one row, every card still named and still clickable
+    if (near && b.fold === "created" && prev.fold === "created") {
+      prev.cards = [...(prev.cards || [prev.cardId]), b.cardId];
+      prev.e = b.e;                                   // stamp the row with the LAST of the run
+      continue;
+    }
+    // one card walked through several lanes: one row, the whole trail
+    if (near && b.fold === "moved" && prev.fold === "moved" && prev.cardId === b.cardId) {
+      prev.trail = [...(prev.trail || [prev.lane]), b.lane];
+      prev.lane = b.lane;
+      prev.forced = prev.forced || b.forced;          // a forced step is never folded away
+      prev.e = b.e;
+      continue;
+    }
+    out.push({ ...b });
+  }
+  return out;
+}
+
+/* How long ONE lease lasted, keyed by the seq of its `released` event. Paired inside the fetched
+   window only: a release whose claim is older than the window gets no duration rather than a
+   made-up one measured from where the slice happens to start. */
+function leaseDurations(events) {
+  const open = new Map(), out = new Map();
+  for (const e of events) {                        // the change-log serves oldest-first
+    if (e.entity !== "card") continue;
+    const id = (e.data || {}).card_id || e.entity_id;
+    if (e.op === "claimed") open.set(id, e.ts);
+    else if (e.op === "released" && open.has(id)) {
+      out.set(e.seq, new Date(e.ts) - new Date(open.get(id)));
+      open.delete(id);
+    }
+  }
+  return out;
+}
+
+/* Wall-clock per card, fetched once and remembered. /api/cards/<id>/activity is the only source
+   that isn't the dashboard's own change slice, and a card that just reached done usually did its
+   work long before that slice starts. Only `wallMs`/`runCount` are read from deriveWorkSpan —
+   its `from`/`to` fold in the OPEN card's report stamps, which say nothing about this one. */
+const spanCache = new Map();
+async function enrichSpans(ids) {
+  const missing = [...new Set(ids)].filter(id => id && !spanCache.has(id));
+  if (!missing.length) return false;
+  await Promise.all(missing.map(async id => {
+    try { spanCache.set(id, deriveWorkSpan(await api(`/api/cards/${id}/activity`), [], null)); }
+    catch { spanCache.set(id, null); }             // remember the failure; don't re-ask every render
+  }));
+  return true;
+}
+
+/* Over, under, or on it — the only three answers, and the estimate is worth nothing without one. */
+function estDelta(spentMs, estMin) {
+  const estMs = (estMin ?? 0) * 60000;
+  if (!estMs) return "";
+  const pct = Math.round(((spentMs - estMs) / estMs) * 100);
+  if (Math.abs(pct) <= 10) return `<span class="deltaPill" style="--d-h:150">on estimate</span>`;
+  return `<span class="deltaPill" style="--d-h:${pct > 0 ? 25 : 150}">${Math.abs(pct)}% ${pct > 0 ? "over" : "under"}</span>`;
+}
+
+/* "took 42m of agent time against an estimate of 30m". Absence is reported, never filled in: a
+   card nobody ever claimed has no agent time to report, and says how long it sat on the board
+   instead — labelled as that, because time on a board and time being worked are different
+   numbers and quietly swapping one for the other is how an estimate stops meaning anything. */
+function timeClause(beat) {
+  if (beat.timing === "lease") {
+    const ms = storyLeases.get(beat.e.seq);
+    return ms ? `<span class="sTime">that run took ${esc(fmtDuration(ms))}</span>` : "";
+  }
+  if (beat.timing !== "spent") return "";
+  const span = spanCache.get(beat.cardId);
+  if (span === undefined) return "";                    // not fetched yet; the repaint fills it in
+  const card = (feedCard(beat.cardId) || {}).card;
+  const { remainingMin, totalMin } = estimateEffortMinutes(((card || {}).ext || {}).work_report
+    ? (card.ext.work_report || {}).estimate : null);
+  const estMin = totalMin != null ? totalMin : remainingMin;
+  if (span && span.runCount) {
+    const est = estMin != null ? ` against an estimate of ${esc(fmtMinutes(estMin))}` : "";
+    return `<span class="sTime">took ${span.maybeTruncated ? "at least " : ""}${esc(fmtDuration(span.wallMs))}
+      of agent time${est}${est ? estDelta(span.wallMs, estMin) : ""}</span>`;
+  }
+  const born = card && card.created_at;
+  return born
+    ? `<span class="sTime sTail">no run was recorded on it — it sat on the board ${esc(fmtDuration(new Date(beat.e.ts) - new Date(born)))}</span>`
+    : "";
+}
+
+let storyLeases = new Map();
+
+//: the card, as a clickable line — the story leads with WHICH work, then says what happened to it
+function storyRef(id) {
+  const hit = feedCard(id) || {};
+  const title = hit.card ? hit.card.title : shortId(id);
+  return hit.gone
+    ? `<span class="sRef gone" title="not on this board — the change-log spans the whole profile">${esc(title)}</span>`
+    : `<span class="sRef" onclick="$('dashDlg').close();openCard('${esc(id)}')" title="${esc(id)}">${esc(title)}</span>`;
+}
+
+/* One beat, as a sentence: who, what they did, and the tail that makes it worth reading. */
+function storySay(b) {
+  const trail = b.trail
+    ? ` <span class="sTail">through ${b.trail.slice(0, -1).map(esc).join(" → ")} → </span><b>${esc(b.lane)}</b>${
+        b.forced ? ` <span class="sTail">(forced)</span>` : ""}`
+    : (b.tail || "");
+  return `<div class="sSay" style="--s-h:${b.hue};--w-h:${agentHue(b.who)}">
+      <span class="sWho">${esc(b.who)}</span> <span class="sVerb">${esc(b.verb)}</span>${trail}
+      ${timeClause(b)}</div>`;
+}
+
+/* Consecutive beats about the SAME card become one paragraph under one title. Three things
+   happening to a card inside a minute — moved, blocked, run ended — is one event in the story
+   Jan reads, and printing the (long) title above each of them was most of what made the column
+   hard to scan. Bounded by GROUP_MS so yesterday's block never joins today's finish. */
+const GROUP_MS = 15 * 60000;
+function groupByCard(beats) {
+  const out = [];
+  for (const b of beats) {
+    const g = out[out.length - 1];
+    const near = g && Math.abs(new Date(g.beats[0].e.ts) - new Date(b.e.ts)) < GROUP_MS;
+    if (g && near && !g.batch && !b.cards && g.cardId === b.cardId) { g.beats.push(b); continue; }
+    out.push({ cardId: b.cardId, batch: (b.cards || []).length > 1, beats: [b] });
+  }
+  return out;
+}
+
+function renderStory() {
+  const host = $("dashStory");
+  storyLeases = leaseDurations(feedEvents);
+  const beats = foldBeats(feedEvents.map(storyBeat).filter(Boolean)).reverse();   // newest first
+  let seenDay = null;
+  const rows = groupByCard(beats).map(g => {
+    const lead = g.beats[0];                       // the newest beat stamps the group
+    const d = day(lead.e.ts);
+    const sep = d === seenDay ? "" : `<div class="storyDay">${esc(d)}</div>`;
+    seenDay = d;
+    // a folded batch of `created` is about N cards, so the headline counts them and the cards
+    // themselves become the body — every one still named, none swallowed by the count
+    const head = g.batch
+      ? `<div class="sCard sCount">${lead.cards.length} new cards</div>`
+      : `<div class="sCard">${storyRef(g.cardId)}</div>`;
+    const body = g.batch
+      ? `<div class="sSay" style="--s-h:${lead.hue};--w-h:${agentHue(lead.who)}">
+           <span class="sWho">${esc(lead.who)}</span> <span class="sVerb">created them</span></div>
+         <div class="sList">${lead.cards.map(id => storyRef(id)).join("")}</div>`
+      : g.beats.map(storySay).join("");
+    return `${sep}<div class="storyRow">
+      <span class="t" title="${esc(new Date(lead.e.ts).toLocaleString())}">${clock(lead.e.ts)}</span>
+      ${head}<div class="sBody">${body}</div></div>`;
+  }).join("");
+  host.innerHTML = rows || `<div class="emptyPane"><div class="glyph">□</div>
+    <div class="lead">Nothing to tell yet</div>
+    <div class="sub">No card has been created, moved, blocked or finished in the last
+      ${FEED_WINDOW} changes.</div></div>`;
+}
+
+/* One fetch feeds both panes: paint with what we already hold, then resolve the three things that
+   need a second call — off-board titles, comment bodies, per-card wall-clock — and repaint ONCE.
+   The enrich* helpers all return false when they learned nothing, which is what terminates it. */
+async function loadFeed() {
+  // `since` is a CURSOR, not an offset: since=0 replays from the dawn of the board and the "live"
+  // feed rendered the oldest events ever recorded. Wind back from the current cursor.
+  try { feedEvents = await api(`/api/changes?since=${Math.max(0, cursor - FEED_WINDOW)}&limit=${FEED_WINDOW}`); }
+  catch { return; }
+  renderUpdates();
+  renderStory();
+  const ids = [...new Set(feedEvents.map(e => (e.data || {}).card_id || e.entity_id).filter(Boolean))];
+  const [titles, bodies, spans] = await Promise.all([
+    enrichOffBoard(ids.filter(id => !dashCards.some(c => c.id === id))),
+    enrichComments(feedEvents),
+    enrichSpans(feedEvents.map(storyBeat).filter(b => b && b.timing === "spent").map(b => b.cardId)),
+  ]);
+  if ((titles || bodies || spans) && $("dashDlg").open) { renderUpdates(); renderStory(); }
+}
+
+//: how much of a lease is left — "8m", or "expired" once it has run out. `age()` is
+//: relative-to-NOW in the past tense and reports a future stamp as a negative, which is why
+//: this is its own line rather than a call to it.
+function leaseLeft(expiresAt) {
+  const ms = new Date(expiresAt) - Date.now();
+  return ms <= 0 ? "expired" : fmtDuration(ms);
 }
 
 /* Every agent holding a live lease, in ONE row, each animated in its own hue. `_claim` is the
@@ -4403,7 +4929,8 @@ async function renderActiveRuns() {
                  onclick="$('dashDlg').close();openCard('${esc(c.id)}',{tab:'session',role:'worker'})">
       <span class="agentAnim" data-actor="${esc(owner)}" hidden></span>
       <div class="rtBody">
-        <div class="rtWho">${esc(who)}${run.model ? ` <span class="runModel">${esc(run.model)}</span>` : ""} <span class="rtVerb" data-actor="${esc(owner)}"></span></div>
+        <div class="rtWho">${esc(who)}${run.model ? ` <span class="runModel">${esc(run.model)}</span>` : ""} <span class="rtVerb" data-actor="${esc(owner)}"></span>
+          <span class="rtLease">lease ${esc(leaseLeft(c.ext._claim.expires_at))}</span></div>
         <div class="rtTitle">${esc(c.title)}</div>
       </div>
     </div>`;
@@ -4419,7 +4946,12 @@ async function renderActiveRuns() {
   for (const el of host.querySelectorAll(".rtVerb")) paintAgentVerb(el, el.dataset.actor);
 }
 
-function renderDash() { renderActiveRuns(); renderAttnRail(); renderFeed(); renderRunningSession(); }
+function renderDash() {
+  renderActiveRuns();
+  renderAttnRail();
+  if (feedEvents.length) { renderUpdates(); renderStory(); }   // no blank flash on reopen
+  loadFeed();
+}
 $("dashBtn").onclick = () => { renderDash(); $("dashDlg").showModal(); writeRoute(); };
 $("dashClose").onclick = () => { $("dashDlg").close(); writeRoute(); };
 
@@ -4441,6 +4973,9 @@ const TABS = [
    while a reviewer comments is exactly the case — the comment used to land silently. */
 let seen = { cardId: null, counts: {} };
 const unseen = new Set();
+//: the card `activeTab` was EXPLICITLY chosen for — by a click, or by a `tab=` in the route.
+//: Anything else is a leftover from the last card you had open, and may be overridden.
+let tabFor = null;
 
 function trackUnseen(cardId, has) {
   const counts = { comments: has.comments || 0, activity: has.activity || 0 };
@@ -4460,9 +4995,17 @@ function renderTabs(cardId, has) {
   lastHas = has;
   const strip = $("dlgTabs");
   strip.innerHTML = "";
-  // an empty report tab is still the right landing place: it says "nothing has been reported",
-  // which is the answer to the question you opened the card with.
-  if (!has[activeTab] && !(activeTab === "report" && !has.report)) activeTab = "report";
+  /* The landing tab is chosen ONCE per card. `activeTab` is carried over from whatever you were
+     last looking at, so a tab that happens to be empty on THIS card falls back to the report —
+     an empty report is still the right landing place, because "nothing has been reported" is the
+     answer you opened the card with.
+
+     But this ran on EVERY render, and an open card re-renders on every change-feed event the
+     agent working it emits (scheduleOpenCardRefresh). So clicking a dim tab — the Session log of
+     a card whose session wasn't visible in `ext`, above — bounced you back to the work report a
+     second or two later, over and over, for as long as the agent kept working. Which is precisely
+     when you wanted to be watching it. Once you have picked a tab for this card, it is yours. */
+  if (tabFor !== cardId && !has[activeTab]) activeTab = "report";
   for (const t of TABS) {
     const count = t.id === "comments" ? has.comments : t.id === "activity" ? has.activity : 0;
     const b = document.createElement("button");
@@ -4473,9 +5016,14 @@ function renderTabs(cardId, has) {
     if (t.id === "report" && has.flagged) b.classList.add("flagged");
     if (unseen.has(t.id)) b.classList.add("unseen");     // grew while you were on another tab
     const live = t.id === "session" && has.live;
-    b.innerHTML = `<span class="cdot${live ? " pulse" : ""}"></span>${t.label}${count ? " · " + count : ""}`;
+    // three different promises, and the dot alone can only carry one of them
+    if (t.id === "session") b.title = has.live ? "a session is writing right now"
+      : has.claimed ? "claim held — the session has gone quiet"
+      : has.session ? "no session is writing" : "no session has run on this card";
+    b.innerHTML = `<span class="cdot${live ? " live" : ""}"></span>${t.label}${count ? " · " + count : ""}`;
     b.onclick = () => {
       activeTab = t.id;
+      tabFor = cardId;          // an explicit choice; re-renders must not take it back
       writeRoute();
       if (lastHas && lastHas[t.id] != null) seen.counts[t.id] = lastHas[t.id];
       unseen.delete(t.id);
@@ -4485,17 +5033,33 @@ function renderTabs(cardId, has) {
     strip.appendChild(b);
   }
   showTab(cardId);
+  if (has.session) armSessionPoll(cardId);   // keeps the strip's dot honest from any tab
 }
 function showTab(cardId) {
   for (const t of TABS) $(t.pane).hidden = t.id !== activeTab;
   for (const b of $("dlgTabs").children) b.classList.toggle("on", b.dataset.tab === activeTab);
   if (activeTab === "session") tailSessionInto(cardId);   // only tail while the tab is open
+  // a hidden pane has no height, so the scroll renderComments asked for was a no-op until now
+  if (activeTab === "comments") scrollCommentsToEnd();
 }
 
 /* --- session-log viewer: tail an agent's log; live-poll while its claim is held ---
    The same tail now feeds two surfaces: the Session tab inside the card dialog (the design's
    home for it) and the standalone pop-out. `logTarget` says which element is receiving it. */
 let logCardId = null, logOffset = 0, logTimer = null, logTarget = null, sessTimer = null;
+//: which card `sessTimer` is polling for, so re-arming it is idempotent across re-renders
+let sessPollFor = null;
+
+/* One /sessions stat every ten seconds for as long as the card is OPEN — not just while the
+   Session tab is showing. A log's mtime is the only signal that an agent is still moving, and a
+   run can go a long way without emitting a single card event to trigger a re-render, so without
+   this the tab's liveness dot froze at whatever was true when you opened the card. */
+function armSessionPoll(cardId) {
+  if (sessTimer && sessPollFor === cardId) return;
+  clearInterval(sessTimer);
+  sessPollFor = cardId;
+  sessTimer = setInterval(() => refreshSessionPicker(cardId), 10000);
+}
 //: which of the card's sessions is being watched — 'worker', or a bound role ('engineer')
 let sessionRole = null;
 //: does someone hold the card's lease? Fetched with the card, so the picker can tell
@@ -4541,12 +5105,31 @@ function paintSessionPicker(cardId, sessions) {
 /* Re-stat the sessions while you sit on the tab: a worker that wakes up should light its own chip
    (and start tailing) without you having to close and reopen the card to find out. */
 async function refreshSessionPicker(cardId) {
-  if (logCardId !== cardId || activeTab !== "session") return;
+  /* Deliberately NOT gated on `activeTab === "session"`. It was, and that turned the tab strip's
+     own liveness dot into a lie the moment you looked at anything else: this poll is the only
+     thing that re-stats the logs between card re-renders, so a worker that woke up while you were
+     reading the report never lit its tab. It also meant that once the flip-to-report bug fired,
+     the picker refresh died with it and never came back. */
+  if (openCardId !== cardId) return;
   const sessions = await api(`/api/cards/${cardId}/sessions`).catch(() => null);
-  if (!sessions || !sessions.length || logCardId !== cardId) return;   // moved on mid-fetch
-  paintSessionPicker(cardId, sessions);
+  if (!sessions || !sessions.length || openCardId !== cardId) return;   // moved on mid-fetch
+  if (logCardId === cardId) paintSessionPicker(cardId, sessions);       // only if it is on screen
+  paintSessionTabDot(sessions.some(s => s.live));
   if (sessions.some(s => s.role === sessionRole && s.live) && !logTimer)
     logTimer = setInterval(() => pollLog(false), 2000);
+}
+
+/* Repaint just the Session tab's dot, without rebuilding the strip — renderTabs re-reads `has`
+   from a full card fetch, which is far too heavy to run every ten seconds just to say "still
+   writing". Keeps `lastHas` in step so the next real render agrees with what you can see. */
+function paintSessionTabDot(live) {
+  if (lastHas) lastHas.live = live;
+  const b = $("dlgTabs").querySelector('[data-tab="session"]');
+  if (!b) return;
+  b.querySelector(".cdot")?.classList.toggle("live", live);
+  b.title = live ? "a session is writing right now"
+          : lastHas && lastHas.claimed ? "claim held — the session has gone quiet"
+          : "no session is writing";
 }
 
 /* Render the session log INTO the card dialog's Session tab. */
@@ -4590,7 +5173,7 @@ async function tailSessionInto(cardId) {
   await pollLog(true);
   if (sessClaim || sessions.some(s => s.role === sessionRole && s.live))
     logTimer = setInterval(() => pollLog(false), 2000);
-  sessTimer = setInterval(() => refreshSessionPicker(cardId), 10000);
+  armSessionPoll(cardId);
 }
 
 /* A raw agent log is prose, markdown and tool-call JSON in one stream, and printing it verbatim
@@ -4642,7 +5225,7 @@ function logEntryEl(e) {
 /* Log-only: a failed log poll must not also kill the picker refresh — the picker is how you find
    out the session came back. `stopSessionWatch` is the one that tears down both. */
 function stopLogPolling() { clearInterval(logTimer); logTimer = null; }
-function stopSessionWatch() { stopLogPolling(); clearInterval(sessTimer); sessTimer = null; }
+function stopSessionWatch() { stopLogPolling(); clearInterval(sessTimer); sessTimer = null; sessPollFor = null; }
 
 async function pollLog(initial) {
   if (!logCardId) return;
@@ -4682,6 +5265,51 @@ async function pollLog(initial) {
   if (atBottom || initial) view.scrollTop = view.scrollHeight;
 }
 
+/* --- the comment thread: oldest at the top, newest at the bottom, and you land on the newest --
+   The backend returns comments in insertion order with no ORDER BY (see native.list_comments), so
+   the sort is done here against `created_at` — the same key the snapshot's last-comment preview
+   picks by. Anything without one keeps its arrival position rather than being flung to one end.
+
+   Scroll: a thread is read from its END. Opening a 30-comment card at the top showed you the
+   oldest message on it, which is almost never the one you came for. On open (and on every switch
+   back to the tab) the view jumps to the bottom; on a LIVE update it only follows if you were
+   already there, so an arriving comment cannot yank the message you were reading off-screen. */
+function renderComments(comments) {
+  const view = $("dlgComments");
+  const atBottom = view.scrollHeight - view.scrollTop - view.clientHeight < 40;
+  const initial = view.dataset.card !== openCardId;
+  const list = [...(comments || [])].sort((a, b) =>
+    String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")));
+  view.innerHTML = list.map(c =>
+    `<div class="comment"><div class="who">${boldAgent(esc(c.author))} · ${
+      c.created_at ? new Date(c.created_at).toLocaleString() : ""}</div>${formatComment(c.body)}</div>`
+  ).join("") || `<div class="comment" style="color:var(--dim)">no comments</div>`;
+  view.dataset.card = openCardId || "";
+  if (atBottom || initial) scrollCommentsToEnd();
+}
+/* After paint: the thread's height isn't final until the browser has laid the new nodes out, and
+   a scrollTop set against the OLD height lands short of the bottom on a long card. */
+const scrollCommentsToEnd = () => requestAnimationFrame(() => {
+  const view = $("dlgComments");
+  view.scrollTop = view.scrollHeight;
+});
+
+//: the composer grows with what you write, up to the max-height the CSS caps it at
+function growComposer() {
+  const ta = $("commentBody");
+  ta.style.height = "auto";
+  ta.style.height = ta.scrollHeight + "px";
+}
+$("commentBody").addEventListener("input", growComposer);
+/* ⌘/Ctrl+Enter sends; Enter alone is a newline. Same contract as the dashboard's reply boxes —
+   a card comment is regularly a paragraph, and a bare-Enter send makes that impossible to write. */
+$("commentBody").addEventListener("keydown", ev => {
+  if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) {
+    ev.preventDefault();
+    $("commentForm").requestSubmit();
+  }
+});
+
 $("commentForm").addEventListener("submit", async ev => {
   ev.preventDefault();
   const body = $("commentBody").value.trim();
@@ -4692,6 +5320,8 @@ $("commentForm").addEventListener("submit", async ev => {
       body: JSON.stringify({body}),
     });
     $("commentBody").value = "";
+    growComposer();                 // a sent paragraph must not leave the box three lines tall
+    scrollCommentsToEnd();          // your own message is the one you most expect to see land
   } catch (e) { toast(e.message); }
 });
 
