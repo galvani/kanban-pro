@@ -1422,7 +1422,7 @@
 
 <script>
 /* Push-fed board: one snapshot per board switch, then SSE deltas. No polling timers. */
-let boardId = null, lastBoard = null, activeTab = 'report', lastHas = null, cursor = 0, es = null, refreshTimer = null, reconnectTimer = null, detailRefreshTimer = null, openCardId = null, knownAssignees = [], reportRequiredByAssignee = {}, reportSectionOrder = [], maxRetries = 5, dragging = false, pendingRefresh = false;
+let boardId = null, lastBoard = null, activeTab = 'report', lastHas = null, cursor = 0, es = null, refreshTimer = null, reconnectTimer = null, detailRefreshTimer = null, openCardId = null, knownAssignees = [], reportRequiredByAssignee = {}, reportSectionOrder = [], humanMinutesByTicket = {}, maxRetries = 5, dragging = false, pendingRefresh = false;
 
 const A = (paths) => `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg> `;
 const ASSIGNEE_GLYPHS = {
@@ -1813,6 +1813,7 @@ async function loadMeta() {
   knownAssignees = m.known_assignees || [];
   reportRequiredByAssignee = m.report_required_by_assignee || {};
   reportSectionOrder = m.report_section_order || [];
+  humanMinutesByTicket = m.human_minutes_by_ticket || {};
   maxRetries = m.max_retries || 5;
 }
 
@@ -3354,6 +3355,15 @@ function renderFactsStrip(card, ext, activity, sessions, claim) {
   // runs predate `seconds_total`. Labelled `agent` because it is one of TWO billable quantities and
   // must never read as the total: an agent may work three cards at once, a person may not, so human
   // time is counted separately and is not in this number.
+  // HUMAN time, from worklog-pro's CONFIRMED days — beside agent time and never added to it.
+  // An agent may work three cards at once, a person may not, so the two are different quantities
+  // at different rates; a single blended "spent" is what made a day's work read as 33 minutes.
+  // Keyed by the ticket in the card title, which is where the key reliably lives on this board.
+  const tkey = (card.title || "").match(/\b([A-Z][A-Z0-9]+-\d+)\b/);
+  const human = tkey ? humanMinutesByTicket[tkey[1]] : null;
+  if (human)
+    chips.push(`<span class="factChip" title="confirmed human time from worklog-pro — billed separately from agent time, never summed with it">human ${esc(fmtDuration(human * 60000))}</span>`);
+
   const agent = deriveAgentTime(sessions);
   const span = deriveWorkSpan(activity, sessions, claim);
   if (agent)

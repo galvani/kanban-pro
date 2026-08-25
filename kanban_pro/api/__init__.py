@@ -578,6 +578,45 @@ def create_app(
                 report_required_by_assignee[str(role)] = [
                     str(section) for section in required if section
                 ]
+        # HUMAN TIME PER TICKET, read from worklog-pro's own sqlite.
+        #
+        # The board can only ever see AGENT time — run durations stamped on a card — and billing
+        # that as the whole job is how a day's work reported as 33 minutes. Human time is tracked
+        # separately BECAUSE the two must never be summed: an agent may work three cards at once
+        # and that overlap is real, a person may not.
+        #
+        # CONFIRMED entries only. A derived day is a proposal until it is approved, and a chip on
+        # a card is exactly the kind of number that gets invoiced without anyone re-checking it.
+        #
+        # Read-only, one query per page rather than per card, and absent is fine — worklog-pro is
+        # optional and the board must render without it. Same shape as the dispatcher manifest
+        # read above: a sibling service's file, never a write.
+        human_minutes: dict[str, int] = {}
+        wl = Path(
+            os.environ.get("WORKLOG_PRO_DB")
+            or (
+                Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
+                / "worklog-pro"
+                / "worklog.db"
+            )
+        )
+        if wl.exists():
+            try:
+                import sqlite3
+
+                con = sqlite3.connect(f"file:{wl}?mode=ro", uri=True, timeout=1.0)
+                try:
+                    for (raw,) in con.execute("SELECT entries FROM confirmations"):
+                        for e in json.loads(raw) or []:
+                            key = e.get("ticket")
+                            mins = e.get("minutes")
+                            if key and isinstance(mins, int):
+                                human_minutes[key] = human_minutes.get(key, 0) + mins
+                finally:
+                    con.close()
+            except Exception:  # noqa: BLE001 — an unreadable worklog must not break the board
+                human_minutes = {}
+
         # With keys, "who am I" is the KEY's answer, not the process's — a page told the
         # server's --actor while writing as someone else is a page that lies about attribution.
         principal = current_principal()
@@ -591,6 +630,7 @@ def create_app(
             "known_assignees": known_assignees,
             "report_required_by_assignee": report_required_by_assignee,
             "report_section_order": report_section_order,
+            "human_minutes_by_ticket": human_minutes,
             "max_retries": max_retries,
             "capabilities": {
                 cap.name.lower(): f.name.lower() for cap, f in core.fulfilments(be).items()
