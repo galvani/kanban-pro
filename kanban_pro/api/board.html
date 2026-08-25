@@ -3093,6 +3093,27 @@ function fmtDuration(ms) {
        the activity window.
    Returns null when there is nothing to derive from (no runs, no report activity, no sessions):
    absence, not a fabricated zero. */
+/* AGENT TIME, from the runs themselves — not from lease pairs.
+   board-trace stamps `seconds_total` and `runs` per role onto ext.kanban_pro.sessions, accumulated
+   across every run of that role. That is the honest figure: it counts a run that died BEFORE it
+   claimed (of 17 runs on one card only 11 ever produced a claim→release pair), it does not stop at
+   `finish_card` while run-worker is still tearing down, and it is not windowed to the newest 200
+   activity events the way deriveWorkSpan is. Measured on VLM-105: 138 min from leases against 213
+   min actually run.
+   Returns null when no role carries the field — absence, so the caller can fall back rather than
+   render a fabricated zero. */
+function deriveAgentTime(sessions) {
+  let ms = 0, runs = 0, roles = 0;
+  for (const sess of (sessions || [])) {
+    const secs = Number(sess.seconds_total);
+    if (!Number.isFinite(secs) || secs <= 0) continue;
+    ms += secs * 1000;
+    runs += Number(sess.runs) || 0;
+    roles += 1;
+  }
+  return roles ? { ms, runs, roles } : null;
+}
+
 function deriveWorkSpan(activity, sessions, claim) {
   const claimEvents = (activity || [])
     .filter(e => e.entity === "card" && (e.op === "claimed" || e.op === "released"))
@@ -3329,10 +3350,16 @@ function renderFactsStrip(card, ext, activity, sessions, claim) {
   if (branch)
     chips.push(`<code class="factChip factCode" title="click to copy" onclick="copyText(this)">${esc(branch)}</code>`);
 
-  // "really spent" only once a run has actually CLOSED (claim→release) — deriveWorkSpan
-  // never folds a still-open claim into the sum, see its own comment above
+  // AGENT time, preferred from the runs themselves; the lease sum is the fallback for a card whose
+  // runs predate `seconds_total`. Labelled `agent` because it is one of TWO billable quantities and
+  // must never read as the total: an agent may work three cards at once, a person may not, so human
+  // time is counted separately and is not in this number.
+  const agent = deriveAgentTime(sessions);
   const span = deriveWorkSpan(activity, sessions, claim);
-  if (span && span.runCount) chips.push(`<span class="factChip">spent ${esc(fmtDuration(span.wallMs))}</span>`);
+  if (agent)
+    chips.push(`<span class="factChip" title="${agent.runs} run(s) across ${agent.roles} role(s) — machine time only, human time is billed separately">agent ${esc(fmtDuration(agent.ms))}</span>`);
+  else if (span && span.runCount)
+    chips.push(`<span class="factChip" title="derived from claim/release leases — undercounts runs that never claimed">agent ~${esc(fmtDuration(span.wallMs))}</span>`);
 
   return chips.join("");
 }
