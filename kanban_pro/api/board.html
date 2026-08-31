@@ -2894,7 +2894,7 @@ const CHAT_DOCK_KEY = "kanban-pro-chat-dock";
 let chatTarget = { key: "board", label: "board" };
 let chatOpen = false;
 
-function chatElement(key) {
+function chatElement(key, recover) {
   const dc = document.createElement("deep-chat");
   dc.connect = { handler: async (body, signals) => {
     const text = (((body || {}).messages || [])[0] || {}).text || "";
@@ -2904,8 +2904,16 @@ function chatElement(key) {
         body: JSON.stringify({ text }),
       });
       signals.onResponse({ text: r.reply });
-    } catch (e) { signals.onResponse({ error: e.message || "chat failed" }); }
+    } catch (e) {
+      /* The proxy dying mid-turn (a UI restart, a timeout) does NOT mean the turn died:
+         opencode usually finishes it and the reply sits in the session. So say what broke,
+         then re-pull the thread — the "lost" answer surfaces on its own. */
+      signals.onResponse({ error: (e.message || "chat failed") + " — recovering the thread in 10s…" });
+      if (recover) setTimeout(recover, 10000);
+    }
   } };
+  // show OUR error text, not deep-chat's generic "Error, please try again."
+  dc.errorMessages = { displayServiceErrorMessages: true };
   dc.chatStyle = { width: "100%", height: "100%", border: "none",
                    backgroundColor: "transparent", fontFamily: "inherit" };
   // deep-chat's default bubbles cap at ~60% width — in a 560px dock that is a canyon of
@@ -2940,7 +2948,9 @@ async function mountChat(host, key) {
       check /vendor/deep-chat.js loads, and that its &lt;script&gt; tag says type="module"</div>`;
     return;
   }
-  const dc = chatElement(key);
+  host.dataset.chatKey = key;
+  // recover only if this host still shows this thread — the user may have switched targets
+  const dc = chatElement(key, () => { if (host.dataset.chatKey === key) mountChat(host, key); });
   try {
     const h = await api(`/api/verde/chat/${encodeURIComponent(key)}`);
     if ((h.messages || []).length) dc.history = h.messages;
