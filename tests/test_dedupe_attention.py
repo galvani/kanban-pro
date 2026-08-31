@@ -16,6 +16,7 @@ from kanban_pro.core import (
     RecordingBackend,
     attention_blocks,
 )
+from kanban_pro.core.work_report import answer_work_report_question
 from kanban_pro.domain import Board, BoardPatch, Card, Column, Comment, Placement
 from kanban_pro.ports import Conflict
 
@@ -225,3 +226,61 @@ async def _no_block_in_resting_lane() -> None:
     await be.move_card(card.id, board.id, running, 0)
     asked = await be.raise_attention(card.id, "work_report incomplete", severity="block")
     assert attention_blocks(asked.ext)
+
+
+async def _answer_retracts_the_ask() -> None:
+    """Answering a question clears the flag that asked it — but only a HUMAN's flag.
+
+    Regression for LETU-361, 2026-08-31: Jan answered a design question on Slack, the
+    answer was written onto the card, and the blocking attention demanding that very
+    decision kept standing. `blocked` is deliberately not an auto-clear lane, so nothing
+    ever retracted it.
+    """
+    be, log = _stack()
+    board = await _seed(be)
+    running = (await be.update_board(board.id, BoardPatch())).columns[0].id
+    card = await be.create_card(
+        Card(
+            title="T",
+            ext={"work_report": {"_v": 1, "questions": [{"id": "q1", "text": "A or B?"}]}},
+            placements=[Placement(board_id=board.id, column_id=running)],
+        )
+    )
+
+    await be.raise_attention(card.id, "A or B?", for_actor="human:jan")
+    answered = await answer_work_report_question(be, card.id, "q1", "A", author="human:jan")
+
+    assert ATTENTION_EXT_KEY not in answered.ext, "the answer must retract its own ask"
+    q = answered.ext["work_report"]["questions"][0]
+    assert (q["status"], q["answer"], q["answered_by"]) == ("answered", "A", "human:jan")
+    assert [e.kind for e in await log.since(0) if e.entity == "attention"] == [
+        "attention.raised",
+        "attention.cleared",
+    ]
+
+
+def test_answering_a_question_retracts_the_human_flag_that_asked_it() -> None:
+    asyncio.run(_answer_retracts_the_ask())
+
+
+async def _answer_leaves_an_agent_flag_alone() -> None:
+    """A flag addressed to another AGENT means something else broke — a stalled run, a
+    dead environment. Answering a question does not resolve it, so it must survive."""
+    be, _ = _stack()
+    board = await _seed(be)
+    card = await be.create_card(
+        Card(
+            title="T",
+            ext={"work_report": {"_v": 1, "questions": [{"id": "q1", "text": "A or B?"}]}},
+            placements=[Placement(board_id=board.id, column_id=board.columns[0].id)],
+        )
+    )
+
+    await be.raise_attention(card.id, "stalled:timeout — run died", for_actor="agent:verde")
+    answered = await answer_work_report_question(be, card.id, "q1", "A", author="human:jan")
+
+    assert answered.ext[ATTENTION_EXT_KEY]["reason"] == "stalled:timeout — run died"
+
+
+def test_answering_a_question_leaves_another_agents_flag_standing() -> None:
+    asyncio.run(_answer_leaves_an_agent_flag_alone())

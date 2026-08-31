@@ -15,7 +15,34 @@ you need stability.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **A second board layout: the Tasks view** (`Lanes | Tasks` toggle in the header, deep-linkable
+  as `#view=tasks`). The same snapshot transposed from lane-major to family-major: one card per
+  task (parent + its subcards indented beneath, titles deduped to what they add), sorted by
+  urgency. Each task leads with a **derived verdict** (needs you · blocked · stalled · running ·
+  waiting · verified · done — attention outranks a live claim outranks lane position, so a card
+  wearing a BLOCK flag in the `running` lane reads *blocked*) and **one next-step line** — the
+  open question's own text, a human gate's wording, a failing check, the worker's handoff, or a
+  drafted customer reply waiting to be sent. Cards glow in their verdict's hue, subcards roll up
+  as lane-colored cells on the parent, a live claim rides the card as the working-agent
+  animation, and rows carry copy-id and text selection never triggers the card dialog.
+- **Chat with verde, on the board** — one persistent conversation per card (session pinned in
+  `ext["verde.chat"]`, held in verde's own opencode store) plus a board-wide thread. A
+  collapsible dock beside the Tasks view (per-row 💬 buttons target it; the task being discussed
+  is highlighted), and a Chat tab in the card dialog. New endpoints
+  `GET/POST /api/verde/chat/{key}`; the chat component is vendored and served locally
+  (`/vendor/deep-chat.js`) — the board never loads UI assets from the internet.
+- **The blocked lane confesses what it cannot hold** — a `+N elsewhere` badge on its header
+  counts this board's cards that are block-flagged or waiting on an answer while parked in
+  another lane, which is why the dashboard's "blocked" number exceeds the lane's.
+- **Search across every board** — one field in the board header (`/` or Ctrl/⌘-K) finds a card
+  on any board this connection can see, without opening each one. Ranked, not filtered: an id or
+  ticket key beats a title, which beats a mention in the spec, so Enter opens the top hit.
+  Arrows move, Esc backs out; opening a hit switches to that card's board first. Archived cards
+  stay out of the way unless nothing live matches, and a miss says how many cards on how many
+  boards were actually searched. A board-scoped connection searches only its own boards.
+  New endpoint: `GET /api/search?q=…`.
 
 ## [0.11.1] - 2026-08-06
 

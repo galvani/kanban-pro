@@ -312,6 +312,7 @@ Rules for the entries you propose:
 - `add_relation(relation, idempotency_key?)` — Link two cards with a typed relation. Subtask = kind 'child' from parent card.
 - `answer_work_report_question(card_id, question_id, answer)` — Answer one work_report question and mirror the answer as a normal comment.
 - `archive_card(card_id)` — Archive a card (soft, recoverable — the default way to remove one).
+- `archive_stale(board_id, days?, categories?, dry_run?)` — Archive cards on this board that nobody has touched in `days`, and report which.
 - `card_outline(card_id)` — The card with its bulk removed and NAMED — use this when you must be certain you have
 - `card_part(card_id, part)` — One piece `card_outline` withheld: `check:<key>` or `work_report:<section>`.
 - `claim_card(card_id, ttl_seconds?, owner?)` — Atomically lease a card so no other agent picks it up (visible in list_work).
@@ -333,7 +334,7 @@ Rules for the entries you propose:
 - `heartbeat_claim(card_id, ttl_seconds?, owner?)` — Renew your live lease on a card while still working it. `owner` must match
 - `init_board(board_id, name?, preset?, id_scheme?, anonymous_writes?)` — Onboard a NEW board pre-seeded from a preset — columns + a matching workflow, built
 - `list_boards()` — List all boards.
-- `list_cards(board_id, include_archived?)` — List a board's cards. Archived cards are hidden unless include_archived=true
+- `list_cards(board_id, include_archived?, fields?)` — List a board's cards. Archived cards are hidden unless include_archived=true
 - `list_changes(since?, limit?)` — Change feed: every recorded write after cursor `since` (audit trail + sync).
 - `list_columns(board_id)` — List a board's columns (name, order, semantic category, wip_limit).
 - `list_comments(card_id)` — List a card's comments.

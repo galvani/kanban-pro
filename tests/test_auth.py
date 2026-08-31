@@ -168,7 +168,7 @@ def test_auth_on_means_the_key_is_required_everywhere(client: TestClient) -> Non
     """No exemptions. An exemption list is a second, quieter policy that has to be kept in
     step with the first, and its failure is a route reachable without a key while the server
     reports auth enabled. The board page is not special."""
-    for path in ("/", "/api/docs", "/api/openapi.json", "/agents/worker.svg", "/favicon.ico"):
+    for path in ("/", "/api/docs", "/api/openapi.json", "/agents/line/worker.svg", "/favicon.ico"):
         assert client.get(path).status_code == 401, f"{path} was reachable without a key"
 
 

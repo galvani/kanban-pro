@@ -115,6 +115,11 @@ class BaseAdapter:
     async def list_relations(self, card_id: str) -> list[Relation]:
         raise self._not_supported("list_relations")
 
+    async def list_relations_for_board(self, board_id: str) -> list[Relation]:
+        # No generic implementation: looping list_relations here would need the board's cards,
+        # which this layer does not have. Refuse, and let the caller decide how to degrade.
+        raise self._not_supported("list_relations_for_board")
+
     async def add_relation(self, relation: Relation) -> Relation:
         raise self._not_supported("add_relation")
 

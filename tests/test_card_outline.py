@@ -39,11 +39,21 @@ def _big(evidence_kb: int = 12) -> Card:
         description="the spec, which a worker genuinely needs",
         placements=[Placement(board_id="vlm", column_id="vlm:review", position=0)],
         checks=[
-            Check(key="regression", text="the repro is green", status=CheckStatus.PASSED, evidence=blob),
+            Check(
+                key="regression",
+                text="the repro is green",
+                status=CheckStatus.PASSED,
+                evidence=blob,
+            ),
             Check(key="static", text="phpstan clean", status=CheckStatus.PASSED, evidence=blob),
             Check(key="suite", text="full suite", status=CheckStatus.FAILED, evidence=blob),
         ],
-        ext={"work_report": {"findings": [{"id": "f1", "text": blob}], "verdict": {"status": "APPROVE"}}},
+        ext={
+            "work_report": {
+                "findings": [{"id": "f1", "text": blob}],
+                "verdict": {"status": "APPROVE"},
+            }
+        },
     )
 
 
@@ -115,3 +125,95 @@ def test_a_card_with_no_checks_says_so_rather_than_omitting_the_key():
     out = card_outline(card)
     assert out["checks"] == []
     assert out["_omitted"]["work_report_sections"] == []
+
+
+# ── PROJECTION: the same bulk, stripped from a whole board ────────────────────────────
+#
+# THE INCIDENT (2026-08-27). A 21-card board stopped being listable. An MCP response travels
+# as ONE server-sent event and the SSE client refuses an event over 1 MiB; that board
+# serialized past it, so `list_cards` failed for every caller — and the SDK swallows the real
+# error at debug level, reporting only "SSE stream ended without a response". It read as a
+# flaky connection for hours. The orchestrator's dispatch sweep ran on that call and stopped,
+# silently, every two minutes.
+#
+# The board was 486 KB, of which `ext` (work reports, findings, session records) was 387 KB —
+# 80% — and every title together was 1.6 KB. The callers that broke read `id`, `title`,
+# `placements` and `assignees`: about 2 KB of the 486. Nothing was wrong with the data; the
+# calls simply asked for all of it.
+
+
+def _card(cid: str, title: str, *, ext_kb: int = 0) -> Card:
+    return Card(
+        id=cid,
+        title=title,
+        description="a spec nobody listing a board needs",
+        placements=[Placement(board_id="vlm", column_id="vlm:done", position=0)],
+        ext={"work_report": {"body": "x" * (ext_kb * 1024)}} if ext_kb else {},
+    )
+
+
+def test_a_projection_returns_only_the_named_fields():
+    from kanban_pro.core.outline import project_cards
+
+    got = project_cards([_card("c1", "VLM-1: a thing")], ["title"])
+
+    assert got == [{"id": "c1", "title": "VLM-1: a thing"}]
+
+
+def test_id_is_always_included_even_when_not_asked_for():
+    """A projection you cannot act on is not worth returning. A caller that lists a board to
+    find a card and forgets `id` would get a list it can only count."""
+    from kanban_pro.core.outline import project_cards
+
+    got = project_cards([_card("c1", "t")], ["title"])
+    assert got[0]["id"] == "c1"
+
+    only_placements = project_cards([_card("c1", "t")], ["placements"])
+    assert set(only_placements[0]) == {"id", "placements"}
+
+
+def test_the_bulk_is_what_a_projection_actually_removes():
+    """Not a micro-optimisation: `ext` is the field that grows without bound as a board ages,
+    and it is the one no caller filtering a board ever reads."""
+    from kanban_pro.core.outline import project_cards
+
+    board = [_card(f"c{i}", f"VLM-{i}: something", ext_kb=40) for i in range(21)]
+    full = len(json.dumps([c.model_dump(mode="json") for c in board]))
+    slim = len(json.dumps(project_cards(board, ["title", "placements", "assignees"])))
+
+    assert full > 800_000, "the fixture must actually be over the 1 MiB-class payload"
+    assert slim < 5_000
+    assert slim * 100 < full, "a projection has to be a different order of magnitude"
+
+
+def test_an_unknown_field_raises_and_names_the_real_ones():
+    """Same rule as `card_part`: a typo silently dropped would return cards missing the very
+    field the caller is about to branch on, and "the field is empty" must never look the same
+    as "you asked for something that does not exist"."""
+    from kanban_pro.core.outline import project_cards
+
+    with pytest.raises(KeyError) as e:
+        project_cards([_card("c1", "t")], ["title", "titel", "assignee"])
+
+    msg = e.value.args[0]
+    assert "titel" in msg and "assignee" in msg
+    assert "title" in msg and "placements" in msg, "it must name what IS available"
+
+
+def test_every_canonical_card_field_is_selectable():
+    """CARD_FIELDS is read off the model rather than kept by hand, so a field added to `Card`
+    is selectable the same day and one removed stops being accepted."""
+    from kanban_pro.core.outline import CARD_FIELDS, project_cards
+
+    assert {"id", "title", "placements", "assignees", "ext", "checks"} <= CARD_FIELDS
+    got = project_cards([_card("c1", "t")], sorted(CARD_FIELDS))
+    assert set(got[0]) == CARD_FIELDS
+
+
+def test_an_empty_field_list_still_yields_identifiable_cards():
+    """Degenerate but reachable — a caller counting cards per board. It must not explode, and
+    it must not silently become "all fields"."""
+    from kanban_pro.core.outline import project_cards
+
+    got = project_cards([_card("c1", "t"), _card("c2", "u")], [])
+    assert got == [{"id": "c1"}, {"id": "c2"}]

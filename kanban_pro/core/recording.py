@@ -538,6 +538,9 @@ class RecordingBackend:
     async def list_relations(self, card_id: str) -> list[Relation]:
         return await self._inner.list_relations(card_id)
 
+    async def list_relations_for_board(self, board_id: str) -> list[Relation]:
+        return await self._inner.list_relations_for_board(board_id)
+
     async def add_relation(
         self, relation: Relation, *, idempotency_key: str | None = None
     ) -> Relation:

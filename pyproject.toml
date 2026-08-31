@@ -27,6 +27,10 @@ dev = [
     "mypy>=1.11",
     "pytest>=8.0",
     "types-pyyaml>=6.0.12.20260518",
+    # decodes the animated WebP agent icons so test_agent_icons can assert the property that
+    # makes them usable — last frame identical to the first, i.e. the loop does not jump.
+    # Without a decoder that check can only be skipped, and a skipped check reads as coverage.
+    "pillow>=10.0",
 ]
 
 [project.scripts]

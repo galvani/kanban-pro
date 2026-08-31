@@ -444,6 +444,21 @@ class NativeStore:
                 rows = await cur.fetchall()
         return [Relation.model_validate_json(r[0]) for r in rows]
 
+    async def list_relations_for_board(self, board_id: str) -> list[Relation]:
+        # One statement for the whole board. Both ends are matched because a relation is stored
+        # once, from one side: a child's `parent` edge is found via to_card, its parent's via
+        # from_card. Edges reaching a card on ANOTHER board are included — that is the same
+        # exposure `list_relations` already has, and dropping them would hide real kinship.
+        async with aiosqlite.connect(self._path) as db:
+            async with db.execute(
+                "SELECT doc FROM relations WHERE from_card IN "
+                "(SELECT card_id FROM placements WHERE board_id=?) OR to_card IN "
+                "(SELECT card_id FROM placements WHERE board_id=?)",
+                (board_id, board_id),
+            ) as cur:
+                rows = await cur.fetchall()
+        return [Relation.model_validate_json(r[0]) for r in rows]
+
     async def add_relation(self, relation: Relation) -> Relation:
         async with aiosqlite.connect(self._path) as db:
             await db.execute(

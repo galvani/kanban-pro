@@ -31,6 +31,7 @@ import shutil
 from collections.abc import Awaitable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
@@ -60,12 +61,14 @@ from kanban_pro.core.checks import (
     retract_check as _retract_check,
 )
 from kanban_pro.core.copy import copy_card as _copy_card
-from kanban_pro.core.outline import card_outline as _card_outline
-from kanban_pro.core.outline import card_part as _card_part
 from kanban_pro.core.finish import (
     finish_card as _finish_card,
 )
+from kanban_pro.core.outline import card_outline as _card_outline
+from kanban_pro.core.outline import card_part as _card_part
+from kanban_pro.core.outline import project_cards
 from kanban_pro.core.presets import PRESETS, build_preset_board
+from kanban_pro.core.retention import stale_cards
 from kanban_pro.core.verification import CHECK_GATE_EXT_KEY
 from kanban_pro.core.work_report import (
     WORK_REPORT_SCHEMA,
@@ -83,6 +86,7 @@ from kanban_pro.domain import (
     Card,
     CardPatch,
     Column,
+    ColumnCategory,
     ColumnPatch,
     Comment,
     Placement,
@@ -493,10 +497,40 @@ async def delete_column(column_id: str) -> str:
 
 
 @mcp.tool(annotations=_RO)
-async def list_cards(board_id: str, include_archived: bool = False) -> list[Card]:
+async def list_cards(
+    board_id: str, include_archived: bool = False, fields: list[str] | None = None
+) -> list[Card] | list[dict[str, Any]]:
     """List a board's cards. Archived cards are hidden unless include_archived=true
-    (that's how you find unarchive/purge targets)."""
-    return await _call((await _get_backend()).list_cards(board_id, include_archived))
+    (that's how you find unarchive/purge targets).
+
+    `fields` PROJECTS the result — name only what you will read and the rest is not sent.
+    `id` is always included whether you name it or not, because a projection you cannot act
+    on is not worth returning. An unknown name is refused rather than ignored: a silently
+    dropped typo would return cards missing the field the caller is about to branch on.
+
+    ASK FOR THIS WHENEVER YOU ARE FILTERING. A card's size is dominated by `ext` (work
+    reports, findings, session records) and check `evidence` — the same bulk `card_outline`
+    exists to strip from a single card — and neither shrinks as a board ages. Measured on a
+    21-card board: 486 KB total, of which `ext` was 387 KB (80%) and the titles 1.6 KB. A
+    caller listing cards to match a title or pick out one lane was moving roughly 240x what
+    it read.
+
+    That is not merely wasteful, it is a wall. An MCP response travels as ONE server-sent
+    event and the SSE client refuses an event over 1 MiB, so a board simply stops being
+    listable once it grows past that — the whole board, for every caller, with the SDK
+    reporting only "SSE stream ended without a response". A 21-card board reached it. Two
+    fields instead of all of them is the difference between a call that works for years and
+    one that dies on a Tuesday.
+    """
+    cards = await _call((await _get_backend()).list_cards(board_id, include_archived))
+    if fields is None:
+        return cards
+    try:
+        return project_cards(cards, fields)
+    except KeyError as e:
+        # `card_part` refuses an unknown part the same way. Surfaced as `invalid` so the
+        # caller sees a canonical code rather than a bare KeyError's repr.
+        raise ToolError(f"invalid: {e.args[0]}") from e
 
 
 @mcp.tool(annotations=_RO)
@@ -509,7 +543,7 @@ async def get_card(card_id: str) -> Card:
 
 
 @mcp.tool(annotations=_RO)
-async def card_outline(card_id: str) -> dict:
+async def card_outline(card_id: str) -> dict[str, Any]:
     """The card with its bulk removed and NAMED — use this when you must be certain you have
     seen everything, above all the full check contract.
 
@@ -526,7 +560,7 @@ async def card_outline(card_id: str) -> dict:
 
 
 @mcp.tool(annotations=_RO)
-async def card_part(card_id: str, part: str) -> dict:
+async def card_part(card_id: str, part: str) -> dict[str, Any]:
     """One piece `card_outline` withheld: `check:<key>` or `work_report:<section>`.
 
     An unknown part is an ERROR naming what is available, never an empty answer — "there is
@@ -990,6 +1024,71 @@ async def remove_placement(card_id: str, board_id: str) -> Card:
 async def archive_card(card_id: str) -> Card:
     """Archive a card (soft, recoverable — the default way to remove one)."""
     return await _call((await _get_backend()).archive_card(card_id))
+
+
+@mcp.tool(annotations=_WRITE)
+async def archive_stale(
+    board_id: str,
+    days: int = 14,
+    categories: list[str] | None = None,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Archive cards on this board that nobody has touched in `days`, and report which.
+
+    ONLY FINISHED OR UNTRIAGED WORK. By default that means the `done`, `canceled` and
+    `triage` categories — matched by CATEGORY, never by column name, because boards disagree
+    on names (`wont-do` against `won't do`) and agree on categories. Anything `unstarted` or
+    `started` is refused whatever you pass: a card in `ready`, `running`, `review` or
+    `blocked` is live work, and a card blocked for three weeks is exactly the one that must
+    stay visible.
+
+    `backlog` is NOT in the default set on purpose — the agent-lifecycle preset maps
+    `staging` to it, and a card in `staging` has merged and is waiting to be deployed. Name
+    the categories explicitly if your board means something else by them.
+
+    Age is `updated_at`: has anyone touched this card. A comment two days ago resets it,
+    which is right — somebody was still using it. A card with no `updated_at` is left alone.
+
+    Archiving is soft: `unarchive_card` puts any of these back, and every archive is in the
+    change log under this connection's actor. `dry_run=true` returns exactly what would go
+    without touching anything — worth doing once on a board you have not swept before.
+
+    Returns `{"archived": [{id, title, column_id, updated_at}], "dry_run": bool, "days": int}`
+    so the caller can say WHAT went, not just how many. A sweep nobody can read afterwards is
+    how a board quietly loses something somebody wanted.
+    """
+    backend = await _get_backend()
+    cols = await _call(backend.list_columns(board_id))
+    by_column = {str(c.id): c.category for c in cols}
+    cards = await _call(backend.list_cards(board_id))
+    wanted = None
+    if categories is not None:
+        try:
+            wanted = frozenset(ColumnCategory(c) for c in categories)
+        except ValueError as e:
+            raise ToolError(
+                f"invalid: no such column category. Choose from: "
+                f"{', '.join(c.value for c in ColumnCategory)}"
+            ) from e
+    try:
+        doomed = stale_cards(cards, by_column, days=days, categories=wanted)
+    except ValueError as e:
+        raise ToolError(f"invalid: {e}") from e
+
+    def _row(c: Card) -> dict[str, Any]:
+        col = next((str(p.column_id) for p in c.placements), "")
+        return {
+            "id": c.id,
+            "title": c.title,
+            "column_id": col,
+            "updated_at": c.updated_at.isoformat() if c.updated_at else None,
+        }
+
+    rows = [_row(c) for c in doomed]
+    if not dry_run:
+        for c in doomed:
+            await _call(backend.archive_card(c.id))
+    return {"archived": rows, "dry_run": dry_run, "days": days}
 
 
 @mcp.tool(annotations=_IDEMPOTENT)

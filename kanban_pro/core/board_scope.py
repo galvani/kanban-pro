@@ -49,6 +49,7 @@ _BOARD_PARAM = {
     "create_column": "board_id",
     "set_flow": "board_id",
     "list_cards": "board_id",
+    "list_relations_for_board": "board_id",
     "move_card": "to_board_id",
     "remove_placement": "board_id",
 }

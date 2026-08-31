@@ -12,11 +12,13 @@ Thin like every interface: all behavior lives in core; routes just translate HTT
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import logging
 import os
 import re
 import tempfile
+import urllib.request
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -47,8 +49,8 @@ from kanban_pro.core.work_report import (
     cancel_work_report_question,
     open_questions,
 )
-from kanban_pro.domain import Board, Card, CardPatch, Comment
-from kanban_pro.ports import KanbanError, NotFound, NotSupported
+from kanban_pro.domain import Board, Card, CardPatch, Comment, RelationKind
+from kanban_pro.ports import KanbanBackend, KanbanError, NotFound, NotSupported
 from kanban_pro.rpc import STATUS_BY_CODE, RpcRequest, encode_result, invoke, service_operations
 
 logger = logging.getLogger("kanban_pro.api")
@@ -58,11 +60,17 @@ logger = logging.getLogger("kanban_pro.api")
 _STATUS = STATUS_BY_CODE
 
 _UI_FILE = Path(__file__).parent / "board.html"
-#: animated agent status icons (monochrome SVG, transparent bg, looping,
-#: honouring prefers-reduced-motion).
-#: Served raw and INLINED by the page, not <img>-embedded, so the UI can recolour their strokes to
-#: the agent's own hue — as shipped they are black-on-white, i.e. invisible on a dark board.
+#: animated agent status icons, one directory per THEME (see the /agents route).
+#:   line/    — monochrome looping SVG, black-on-white; INLINED by the page, never <img>-embedded,
+#:              so the UI can recolour its strokes to the agent's hue. Carries its own
+#:              prefers-reduced-motion rule.
+#:   animals/ — 128px 23-frame animated WebP, 5s, pre-coloured per role, last frame identical to
+#:              the first so the loop is seamless. Raster: embedded as-is, never recoloured, and
+#:              paired with a `-still` sibling because nothing can pause a decoding <img>.
 _AGENTS_DIR = Path(__file__).parent / "agents"
+#: the icon formats a theme may ship. Doubles as the extension whitelist for the route — an
+#: extension that is not a key here never reaches the filesystem.
+_ICON_MEDIA = {"svg": "image/svg+xml", "webp": "image/webp"}
 
 # --- session-log serving (the "watch an agent work a card" feature) ---
 #
@@ -88,6 +96,56 @@ _SESSION_LIVE_S = 90.0
 _COOKIE_MAX_AGE = 30 * 24 * 3600
 
 
+async def _attach_kinship(be: KanbanBackend, board_id: str, cards: list[Card]) -> None:
+    """Stamp `_kin` on every card that is a parent or a child, for the board tiles.
+
+    A parent and its children read as DUPLICATES on a board — the child is routinely the
+    parent's own title with a "[BUILD]" prefix — so a board with a lot of breakdown looks like
+    twice the work it is. The tile cannot tell them apart without knowing the kinship, and
+    kinship lives only in the relations table (`ext.parent_card` exists on a handful of cards
+    and agrees with that table nowhere, so it is not a source of truth).
+
+    Reserved `_`-prefixed ext, like `_claim` and `_last_comment`: preview state for the browser,
+    never persisted. Failure is silent and total — kinship is decoration, and a board that will
+    not render is worse than one that renders without it.
+    """
+    try:
+        relations = await be.list_relations_for_board(board_id)
+    except Exception:
+        # NotSupported (a backend with no bulk read) or anything else: no kinship, rather than
+        # falling back to a per-card loop that costs 450 queries on this board.
+        return
+    on_board = {c.id for c in cards}
+    kids: dict[str, list[str]] = {}
+    parent_of: dict[str, str] = {}
+    for rel in relations:
+        # PARENT means `from` is the parent of `to`; CHILD is the same fact from the other side.
+        parent, child = (
+            (rel.from_card, rel.to_card)
+            if rel.kind == RelationKind.PARENT
+            else (rel.to_card, rel.from_card)
+            if rel.kind == RelationKind.CHILD
+            else (None, None)
+        )
+        if parent is None or child is None:
+            continue
+        kids.setdefault(parent, []).append(child)
+        parent_of[child] = parent
+    for card in cards:
+        kin: dict[str, object] = {}
+        if children := kids.get(card.id):
+            # count only what is ON THIS BOARD — a tile promising "4 subcards" that shows three
+            # is worse than saying three, and a child can be placed on another board entirely
+            here = [c for c in children if c in on_board]
+            kin["children"] = len(here)
+            kin["children_total"] = len(children)
+        if (parent := parent_of.get(card.id)) is not None:
+            kin["parent"] = parent
+            kin["parent_on_board"] = parent in on_board
+        if kin:
+            card.ext["_kin"] = kin
+
+
 def _comment_preview(body: str, limit: int = 600) -> str:
     """Latest-comment preview for the card tile.
 
@@ -100,6 +158,100 @@ def _comment_preview(body: str, limit: int = 600) -> str:
         return body
     words = body[:limit].rsplit(maxsplit=1)
     return (words[0] if len(words) > 1 else body[:limit]) + "…"
+
+
+#: A ticket key as every other system spells it: `AIR-2915`, `LETU-77`.
+_TICKET_KEY_RE = re.compile(r"\b([A-Z][A-Z0-9]*-\d+)\b")
+
+#: What a query token matching a given field is worth. An id or a ticket key is what you type
+#: when you already KNOW which card you want, so it outranks everything else; a spec hit is the
+#: last resort, because every long card mentions half the vocabulary of its board.
+_HIT_ID = 1000
+_HIT_TITLE_HEAD = 340  # ...and it starts the title — what a card is ABOUT leads its title
+_HIT_TITLE_WORD = 300  # the token starts a word in the title — "auth" finds "auth policy"
+_HIT_TITLE = 160  # ...anywhere in the title — "auth" finds "reauthorize"
+_HIT_TAG = 90  # a label or an assignee
+_HIT_PLACE = 50  # the board or the lane it sits in
+_HIT_SPEC = 25
+
+
+def _ticket_key(card: Card) -> str:
+    """The key every OTHER system calls this work — the origin id, else one read off the title.
+
+    Same rule the card panel headlines with (`board.html` openCard), deliberately: searching
+    `AIR-2915` must find the card imported FROM that ticket and the card that merely names it
+    in its title, because a human typing a key does not know which of the two they stored.
+    """
+    origin = (card.ext or {}).get("kanban_pro.origin")
+    if isinstance(origin, Mapping) and origin.get("id"):
+        return str(origin["id"])
+    m = _TICKET_KEY_RE.search(card.title)
+    return m.group(1) if m else ""
+
+
+def _search_terms(query: str) -> list[tuple[str, re.Pattern[str]]]:
+    """Query -> (token, word-start matcher) pairs. Compiled ONCE per request, not per card."""
+    return [
+        (t, re.compile(r"(?:^|[^0-9a-z])" + re.escape(t)))
+        for t in {w for w in query.lower().split() if w}
+    ]
+
+
+def _match_card(
+    card: Card,
+    *,
+    key: str,
+    place: str,
+    terms: list[tuple[str, re.Pattern[str]]],
+) -> tuple[int, str] | None:
+    """Score `card` against every term, or None if any term matches nothing.
+
+    AND across terms, best-field within a term: "verde auth" means both words, wherever each
+    lands. OR would rank a card matching one common word above the card matching both, which is
+    exactly the pile you are already failing to search by eye.
+    """
+    ident = f"{card.id} {key}".lower()
+    title = card.title.lower()
+    tags = " ".join([*card.labels, *card.assignees]).lower()
+    spec = (card.description or "").lower()
+    total, best_field = 0, "title"
+    best_score = -1
+    for token, word in terms:
+        if token in ident:
+            hit, field = (_HIT_ID, "id")
+        elif title.startswith(token):
+            hit, field = (_HIT_TITLE_HEAD, "title")
+        elif word.search(title):
+            hit, field = (_HIT_TITLE_WORD, "title")
+        elif token in title:
+            hit, field = (_HIT_TITLE, "title")
+        elif token in tags:
+            hit, field = (_HIT_TAG, "tag")
+        elif token in place:
+            hit, field = (_HIT_PLACE, "place")
+        elif token in spec:
+            hit, field = (_HIT_SPEC, "spec")
+        else:
+            return None
+        total += hit
+        if hit > best_score:
+            best_score, best_field = hit, field
+    return total, best_field
+
+
+def _spec_snippet(
+    description: str, terms: list[tuple[str, re.Pattern[str]]], width: int = 110
+) -> str:
+    """A window of the spec around the first term that hit it — a spec-only match must SHOW why."""
+    low = description.lower()
+    for token, _ in terms:
+        i = low.find(token)
+        if i < 0:
+            continue
+        start = max(0, i - width // 3)
+        text = " ".join(description[start : start + width].split())
+        return ("…" if start else "") + text + ("…" if start + width < len(description) else "")
+    return ""
 
 
 def _session_sources(ext: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -375,6 +527,10 @@ class CommentRequest(BaseModel):
     author: str | None = None  # defaults to the server's actor
 
 
+class ChatSendRequest(BaseModel):
+    text: str
+
+
 class AnswerQuestionRequest(BaseModel):
     answer: str
     author: str | None = None
@@ -509,18 +665,41 @@ def create_app(
             return redirect
         return page
 
-    @app.get("/agents/{name}.svg")
-    async def agent_icon(name: str) -> Response:
-        """One animated icon per agent ROLE — shown while that agent is actually working a card."""
-        path = (_AGENTS_DIR / f"{name}.svg").resolve()
-        if not path.is_file() or path.parent != _AGENTS_DIR.resolve():
-            raise NotFound(f"no animation for {name!r}")
+    @app.get("/agents/{theme}/{name}.{ext}")
+    async def agent_icon(theme: str, name: str, ext: str) -> Response:
+        """One animated icon per agent ROLE — shown while that agent is actually working a card.
+
+        Icons come in THEMES, one directory each, because the two sets are different media and
+        cannot share a pipeline: `line` ships black-on-white SVG the page inlines and recolours to
+        the agent's hue, `animals` ships pre-coloured 128px animated WebP that must stay untouched.
+        The theme is the caller's choice (a board setting), so it is part of the path.
+        """
+        media = _ICON_MEDIA.get(ext)
+        if media is None:
+            raise NotFound(f"unknown icon format {ext!r}")
+        root = (_AGENTS_DIR / theme).resolve()
+        path = (root / f"{name}.{ext}").resolve()
+        # Both parents are checked: `theme` and `name` are untrusted path segments, and only
+        # confirming the file's own parent leaves `theme` free to climb out of _AGENTS_DIR.
+        if root.parent != _AGENTS_DIR.resolve() or path.parent != root or not path.is_file():
+            raise NotFound(f"no {theme!r} animation for {name!r}")
         # `max-age=3600` meant a swapped icon file kept serving the OLD art for an hour — the v2
-        # icon set landed on disk and the browser refused to show it. These are ~2.5 KB off
-        # localhost and the page caches them in memory for its lifetime anyway (animCache), so
-        # there is nothing to buy by caching them in the browser too. Revalidate every time.
+        # icon set landed on disk and the browser refused to show it. These are small, come off
+        # localhost, and the page caches them for its lifetime anyway (animCache), so there is
+        # nothing to buy by caching them in the browser too. Revalidate every time.
+        return Response(path.read_bytes(), media_type=media, headers={"Cache-Control": "no-cache"})
+
+    @app.get("/vendor/deep-chat.js")
+    async def deep_chat_bundle() -> Response:
+        """The vendored deep-chat web component (MIT), served from disk rather than a CDN —
+        the board must not depend on the internet (or survive an ad-blocker) to chat."""
+        path = Path(__file__).parent / "vendor" / "deep-chat-2.5.1.js"
+        if not path.is_file():
+            raise NotFound("deep-chat bundle missing from kanban_pro/api/vendor/")
         return Response(
-            path.read_text(), media_type="image/svg+xml", headers={"Cache-Control": "no-cache"}
+            path.read_bytes(),
+            media_type="application/javascript",
+            headers={"Cache-Control": "no-cache"},
         )
 
     # --- meta / boards ---
@@ -585,12 +764,12 @@ def create_app(
         # separately BECAUSE the two must never be summed: an agent may work three cards at once
         # and that overlap is real, a person may not.
         #
-        # CONFIRMED entries only. A derived day is a proposal until it is approved, and a chip on
+        # CONFIRMED entries only. A derived day is a proposal until Jan approves it, and a chip on
         # a card is exactly the kind of number that gets invoiced without anyone re-checking it.
         #
-        # Read-only, one query per page rather than per card, and absent is fine — worklog-pro is
-        # optional and the board must render without it. Same shape as the dispatcher manifest
-        # read above: a sibling service's file, never a write.
+        # Read-only, and one query per page rather than per card. Same shape as the dispatcher
+        # manifest read above: a sibling service's file, never a write, and absent is fine —
+        # worklog-pro is optional and the board must render without it.
         human_minutes: dict[str, int] = {}
         wl = Path(
             os.environ.get("WORKLOG_PRO_DB")
@@ -664,11 +843,115 @@ def create_app(
                     "owner": claim.owner,
                     "expires_at": claim.expires_at.isoformat(),
                 }
+        await _attach_kinship(be, board_id, cards)
         return BoardSnapshot(
             board=await be.get_board(board_id),
             cards=cards,
             cursor=await log.head() if log else 0,
         )
+
+    @app.get("/api/search")
+    async def search(q: str = "", limit: int = 40, archived: bool = False) -> dict[str, object]:
+        """Find a card ACROSS every board this connection can see.
+
+        The board view answers "what is in this lane"; nothing answered "where did that task go",
+        and with 9 boards the honest method was opening each one and reading. Ranked, not
+        filtered: the top row is what you meant far more often than not, so Enter opens it.
+
+        Scope rides for free — the scan walks `list_boards`/`list_cards` on the CALLER's backend,
+        which BoardScopeBackend already filters, so a confined connection cannot search its way
+        out of its boards. That is also why this is not a SQL LIKE in the native adapter: the
+        cheap version would bypass the scope decorator and work on exactly one backend.
+
+        Archived cards are excluded — archive is this system's delete — but a query that finds
+        NOTHING is retried over them, because "I archived it" is a common reason a card is hard
+        to find. `archived_only` in the reply says that is what you are looking at.
+        """
+        be = await _backend()
+        terms = _search_terms(q)
+        if not terms:
+            return {"query": q, "rows": [], "boards": 0, "scanned": 0, "archived_only": False}
+        rows, scanned, boards = await _run_search(be, terms, limit, include_archived=archived)
+        archived_only = False
+        if not rows and not archived:
+            rows, scanned, boards = await _run_search(be, terms, limit, include_archived=True)
+            archived_only = bool(rows)
+        return {
+            "query": q,
+            "rows": rows,
+            "boards": boards,
+            "scanned": scanned,
+            "archived_only": archived_only,
+        }
+
+    async def _run_search(
+        be: core.CoreBackend,
+        terms: list[tuple[str, re.Pattern[str]]],
+        limit: int,
+        *,
+        include_archived: bool,
+    ) -> tuple[list[dict[str, object]], int, int]:
+        claims = _claims(be)
+        live = await claims.live() if claims else {}
+        #: card id -> (score, updated_at, row). Score and timestamp ride OUTSIDE the row so the
+        #: dedupe and the sort read them as the ints and strings they are.
+        hits: dict[str, tuple[int, str, dict[str, object]]] = {}
+        scanned = 0
+        board_list = await be.list_boards()
+        for board in board_list:
+            try:
+                cards = await be.list_cards(board.id, include_archived=include_archived)
+            except KanbanError:
+                # a board that vanished between the list and the read, or one this backend
+                # refuses: skip it rather than 500 the whole search
+                continue
+            lanes = {c.id: c.name for c in board.columns}
+            for card in cards:
+                scanned += 1
+                col = next((p.column_id for p in card.placements if p.board_id == board.id), "")
+                # A card can sit in a lane the board no longer declares (`default:backlog` still
+                # holds cards nobody moved). Say the lane, the way the UI's laneLabel does — a
+                # blank lane reads as missing data rather than as a lane that was retired.
+                lane = lanes.get(col) or (col.split(":")[-1] if ":" in col else "")
+                key = _ticket_key(card)
+                matched = _match_card(
+                    card, key=key, place=f"{board.name} {lane}".lower(), terms=terms
+                )
+                if matched is None:
+                    continue
+                score, field = matched
+                # A card placed on several boards is ONE result: keep the placement that scored
+                # best, or a shared card would fill the panel with copies of itself.
+                if (prev := hits.get(card.id)) is not None and prev[0] >= score:
+                    continue
+                claim = live.get(card.id)
+                updated = card.updated_at.isoformat() if card.updated_at else ""
+                hits[card.id] = (
+                    score,
+                    updated,
+                    {
+                        "id": card.id,
+                        "key": key,
+                        "title": card.title,
+                        "board_id": board.id,
+                        "board": board.name,
+                        "lane": lane,
+                        "assignees": card.assignees,
+                        "priority": card.priority,
+                        "archived": card.archived,
+                        "updated_at": updated or None,
+                        "claim": claim.owner if claim else None,
+                        "matched": field,
+                        "snippet": _spec_snippet(card.description or "", terms)
+                        if field == "spec"
+                        else "",
+                        "score": score,
+                    },
+                )
+        # score first, then recency: two cards whose titles match equally well are separated by
+        # which one is actually moving — the stale twin is almost never the one you meant.
+        ranked = sorted(hits.values(), key=lambda h: (h[0], h[1]), reverse=True)
+        return [row for _, _, row in ranked[: max(1, limit)]], scanned, len(board_list)
 
     # --- cards (the ops the board UI needs; everything else = MCP/CLI) ---
 
@@ -837,6 +1120,136 @@ def create_app(
         return await be.add_comment(
             Comment(card_id=card_id, author=body.author or actor or "unknown", body=body.body)
         )
+
+    # ── chat with verde ──────────────────────────────────────────────────────────
+    # One persistent conversation per CARD (plus one board-wide thread), held in verde's
+    # own opencode server — the store of record for sessions, the same one verde's UI and
+    # the dispatcher resume against. This side keeps only the POINTER: on the card in
+    # ext["verde.chat"].session, for the board-wide thread in a state file. The upstream
+    # binds loopback only, by design; a session id that no longer exists upstream (a wiped
+    # opencode database) is replaced rather than resurrected as a dead thread.
+    verde_url = os.environ.get("KANBAN_VERDE_OPENCODE", "http://127.0.0.1:7101")
+    verde_agent = os.environ.get("KANBAN_VERDE_AGENT", "verde")
+    board_chat_file = (
+        Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
+        / "kanban-pro"
+        / "verde-board-chat.json"
+    )
+
+    def _verde_raw(path: str, data: dict[str, Any] | None = None) -> Any:
+        body = json.dumps(data).encode() if data is not None else None
+        req = urllib.request.Request(
+            f"{verde_url}{path}",
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST" if data is not None else "GET",
+        )
+        # a chat turn runs a real agent and can legitimately take minutes
+        with urllib.request.urlopen(req, timeout=300) as r:
+            raw = r.read().decode()
+        return json.loads(raw) if raw.strip() else None
+
+    async def _verde(path: str, data: dict[str, Any] | None = None) -> Any:
+        # urllib blocks; a 300s chat turn must not stall every other request on the loop
+        return await asyncio.to_thread(_verde_raw, path, data)
+
+    def _chat_text(message: Any) -> str:
+        """The readable text of an opencode message, whatever shape it arrived in."""
+        if not isinstance(message, dict):
+            return ""
+        parts = message.get("parts") or (message.get("info") or {}).get("parts") or []
+        texts = [
+            p.get("text", "") for p in parts if isinstance(p, dict) and p.get("type") == "text"
+        ]
+        return "\n\n".join(t for t in texts if t).strip()
+
+    async def _chat_session(key: str, create: bool) -> tuple[str | None, Card | None, bool]:
+        """Resolve (session_id, card, freshly_minted) for `key` — a card id, or 'board'."""
+        card: Card | None = None
+        sid: str | None = None
+        if key == "board":
+            try:
+                sid = json.loads(board_chat_file.read_text()).get("session")
+            except Exception:
+                sid = None
+        else:
+            be = await _backend()
+            card = await be.get_card(key)
+            sid = (card.ext.get("verde.chat") or {}).get("session")
+        if sid:
+            try:
+                await _verde(f"/session/{sid}")
+            except Exception:
+                sid = None
+        if sid or not create:
+            return sid, card, False
+        title = "kanban board chat" if card is None else f"kanban {key} — {card.title[:60]}"
+        made = await _verde("/session", {"agent": verde_agent, "title": title})
+        sid = made["id"]
+        if card is None:
+            board_chat_file.parent.mkdir(parents=True, exist_ok=True)
+            board_chat_file.write_text(json.dumps({"session": sid}) + "\n")
+        else:
+            be = await _backend()
+            await be.update_card(key, CardPatch(ext={"verde.chat": {"session": sid}}))
+        return sid, card, True
+
+    @app.get("/api/verde/chat/{key}")
+    async def verde_chat_history(key: str) -> dict[str, Any]:
+        try:
+            sid, _, _ = await _chat_session(key, create=False)
+        except OSError:
+            return {"session": None, "messages": [], "offline": True}
+        if not sid:
+            return {"session": None, "messages": []}
+        try:
+            raw = await _verde(f"/session/{sid}/message") or []
+        except OSError:
+            raw = []
+        messages = []
+        for m in raw:
+            info = m.get("info") or m
+            if text := _chat_text(m):
+                # the card-context prefix is for verde, not for re-reading — the person who
+                # typed the message never saw it, so history must not grow a fat first bubble
+                if text.startswith("[this chat is pinned to kanban card "):
+                    text = text.partition("]\n\n")[2] or text
+                messages.append(
+                    {"role": "user" if info.get("role") == "user" else "ai", "text": text}
+                )
+        return {"session": sid, "messages": messages}
+
+    @app.post("/api/verde/chat/{key}")
+    async def verde_chat_send(key: str, body: ChatSendRequest) -> Any:
+        text = body.text.strip()
+        if not text:
+            return JSONResponse({"message": "empty message"}, status_code=400)
+        try:
+            sid, card, fresh = await _chat_session(key, create=True)
+        except OSError as e:
+            return JSONResponse(
+                {"message": f"verde's opencode is not reachable at {verde_url} — {e}"},
+                status_code=502,
+            )
+        if card is not None and not fresh:
+            # a failed FIRST send would leave the session existing but pinless forever —
+            # so the pin rides the first message that actually lands, not session creation
+            try:
+                fresh = not (await _verde(f"/session/{sid}/message") or [])
+            except OSError:
+                pass
+        if fresh and card is not None:
+            # the one place the thread learns WHICH card it is about; verde's board MCP
+            # covers everything deeper than the title
+            text = f"[this chat is pinned to kanban card {card.id}: {card.title}]\n\n{text}"
+        try:
+            msg = await _verde(
+                f"/session/{sid}/message",
+                {"agent": verde_agent, "parts": [{"type": "text", "text": text}]},
+            )
+        except OSError as e:
+            return JSONResponse({"message": f"verde/opencode: {e}"}, status_code=502)
+        return {"session": sid, "reply": _chat_text(msg) or "(the reply carried no text)"}
 
     @app.post("/api/cards/{card_id}/work-report/questions/{question_id}/answer")
     async def answer_question(card_id: str, question_id: str, body: AnswerQuestionRequest) -> Card:

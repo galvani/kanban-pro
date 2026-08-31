@@ -266,6 +266,16 @@ class MemoryBackend:
             r for r in self._relations.values() if r.from_card == card_id or r.to_card == card_id
         ]
 
+    async def list_relations_for_board(self, board_id: str) -> list[Relation]:
+        on_board = {
+            cid
+            for cid, card in self._cards.items()
+            if any(p.board_id == board_id for p in card.placements)
+        }
+        return [
+            r for r in self._relations.values() if r.from_card in on_board or r.to_card in on_board
+        ]
+
     async def add_relation(self, relation: Relation) -> Relation:
         self._relations[relation.id] = relation
         return relation

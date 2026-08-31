@@ -45,6 +45,7 @@ _READS = frozenset(
         "get_card",
         "list_comments",
         "list_relations",
+        "list_relations_for_board",
         "list_work",
         "transitions",
         "fulfilments",

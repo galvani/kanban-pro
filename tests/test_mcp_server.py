@@ -53,7 +53,9 @@ def test_tools_registered_match_methods_doc() -> None:
         "declare_checks", "record_check_result", "retract_check",
         "record_work_report", "answer_work_report_question", "finish_card",
         "add_placement", "copy_card", "remove_placement",
-        "archive_card", "unarchive_card", "delete_card",
+        # `archive_stale` added 2026-08-27: a board only grows, and one crossed the 1 MiB
+        # SSE ceiling and stopped being listable. See kanban_pro/core/retention.py.
+        "archive_card", "archive_stale", "unarchive_card", "delete_card",
         "list_comments", "add_comment", "delete_comment",
         "list_relations", "add_relation", "delete_relation",
         "list_changes", "list_transitions", "list_flows",

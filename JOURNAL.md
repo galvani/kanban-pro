@@ -1,5 +1,262 @@
 # kanban-pro — Journal
 
+## 2026-08-25 — One field over every board, because nine boards is past what you can read
+
+Jan: "i need a search field accross boards, it is difficult to find a atask". The board view
+only ever answered *what is in this lane*; with nine boards and 449 cards the honest way to find
+a card was to open each board and read it.
+
+**`GET /api/search?q=…` walks `list_boards`/`list_cards` on the CALLER's backend.** The obvious
+implementation — a `LIKE` over `cards.doc` in the native adapter — was rejected for two reasons,
+and the first is the one that matters: it would sit *below* `BoardScopeBackend`, so a confined
+connection could have searched its way straight out of its own boards. Going through the port
+means the scope holds without search knowing scopes exist (`test_scope_confines_the_search` pins
+it, including the case of a card addressed by its exact id). The second reason is cheaper: the
+port version works on every adapter, not just native. Cost of doing it the slow way: **30 ms**
+for a full 158-card scan, ~100 ms including archived — a keystroke-driven search does not need
+SQL here, and a debounce covers the network.
+
+**It RANKS rather than filters, so Enter opens the top row.** id/key exact (1000) > title-head
+(340) > title word-start (300) > title anywhere (160) > label or assignee (90) > board/lane (50)
+> spec (25), summed across terms, ties broken by `updated_at`. Terms are ANDed: "hydration guard"
+must narrow, and OR-ing would have ranked a one-word match above the two-word one — which is the
+pile you are already failing to search by eye. A spec-only hit carries a snippet, because a row
+that matched on text you cannot see reads as a bug.
+
+**Archive is this system's delete, so archived cards stay out — until the query finds nothing.**
+Then the scan is retried over them and the reply says `archived_only`, because "I archived it" is
+a common reason a card is hard to find. A miss reports what it actually looked at ("searched 418
+cards on 9 boards") — over a scoped connection, a bare "no results" cannot distinguish *not there*
+from *not yours*.
+
+**Opening a hit switches boards first.** The detail panel's legal moves come from
+`/transitions?board_id=`, so opening a foreign card over the current board would offer the wrong
+flow or none. One `refresh()`, and closing the panel leaves you somewhere coherent.
+
+Keys: `/` focuses (the reflex on anything list-shaped), Ctrl/⌘-K focuses from anywhere and closes
+an open card on the way — "find me another card" is exactly what you mean pressing it while
+reading one. Arrows move, Enter opens, Esc backs out one step at a time. The results hang off the
+header rather than living in a modal: a modal has to be dismissed before you can act on what it
+found.
+
+**The lane label needed the UI's own fallback.** Cards still sit in `default:backlog`, a column
+the board no longer declares, and `lanes.get(col)` returned blank for them — which reads as
+missing data rather than as a retired lane. The server now does what `laneLabel` does and says
+"backlog".
+
+## 2026-08-24 — A parent and its subcard are not two pieces of work, and the board said they were
+
+Jan: "i need visually distinguis cards with parents, and parents, i have many diplicates in the
+view and i feel like there is double so much work to be done." The duplicates are real, and they
+are not a data problem — on `letuska-crew`, **14 of 19 cards** are parent/child pairs, and the
+child's title is routinely the parent's own title behind a `[BUILD]`/`[FIX]` prefix. Two tiles,
+one job, no way to tell from the board face.
+
+**Parent tiles get `⑂ N subcards`; subcards get `↳ subcard`, an indent and a dashed left edge.**
+The chip answers it once you read; the indent answers it before you read, which is the half that
+actually fixes "feels like double the work" — a lane of solid-edged tiles with two indented dashed
+ones reads as six jobs and two breakdowns rather than eight jobs. The count says what is on THIS
+board, with a `+N` only when part of the family lives elsewhere: a tile promising four subcards on
+a board that can show one is a worse lie than the one it replaced.
+
+**`ext.parent_card` looked like a shortcut and is a trap.** It exists on 2 of 449 cards and agrees
+with the relations table on *zero* of the 95 parent edges — vestigial, from some other producer.
+The relations table is the only source of truth for kinship. Anyone reaching for that ext key again
+should stop.
+
+**"1 subcard" and "subcard" were the same word twice.** The first wording put the count on the
+parent and the bare noun on the child, so both chips led with `subcard` and you had to read the
+digits to tell which end of a pair you were holding. They now use different nouns and point at
+each other: `⑂ parent of 3` against `↳ part of LETU-340`, the reference lifted from the parent's
+own title (its ticket key when it has one, the head of the title when it does not). And hovering
+either half lights up the other, wherever it sits — the pair is usually a lane or two apart, so
+naming the parent still left you scanning for it.
+
+**The snapshot needed a bulk relation read, and that was worth eight files.** `list_relations` is
+addressed by card, so kinship for a whole board meant one call per card. Measured on the real
+449-card board: 115 ms and 449 connections, against 0.3 ms for a single statement — 385x, and
+concurrency does not close it (~100 ms at any semaphore width, because the cost is connection
+setup). So `list_relations_for_board` now exists on the port, native does it in one statement,
+memory filters in memory, and `_base` refuses rather than pretending. Because it is addressed by
+`board_id` its board-scope rule is exact — one line in `_BOARD_PARAM` — which is why it is a
+board-level method and not a `list_relations_bulk(card_ids)` taking a list the scoper would have
+had to unpick. A backend that refuses simply gets no kinship: the marks are decoration, and the
+one thing worse than an unmarked board is no board.
+
+## 2026-08-24 — Agent icons became a theme, because a raster set cannot be an SVG set
+
+Jan brought a new icon set: nine animated animals, one per agent role (128px WebP, 23 frames, 5s,
+last frame identical to the first so the loop does not jump), and asked to pick between them and
+the old art in a setting. Both halves of that changed the shape of the code.
+
+**Two hops from actor to file, not one.** `AGENT_ANIM` used to map an actor name straight onto a
+filename, and `AGENT_VERBS` was keyed on the result — so the words beside the icon were keyed on
+the FILENAME. The moment there are two sets that is a bug waiting: the line set calls a job
+`deployer`, the animal set calls the same job `rebaser`, so switching theme would have quietly
+changed "deploying…" into something else. Resolution now goes actor -> canonical role
+(`AGENT_ROLE`) -> the slug a theme ships for that role (`ICON_THEMES[…].slugs`), with the verbs
+keyed on the role in the middle, above the theme. Each theme's `slugs` is total over the roles, so
+no role can fall through to a missing file — a test walks every theme directory and asserts it.
+
+**The new set earned finer roles.** With per-role art actually available, three actors that were
+being flattened got their own: the frontier builders split from the local one (`coder-large`),
+`scribe` stopped borrowing the planner's icon, and `discovery` became `classifier`. That is the
+whole point of an icon — if two roles paint the same, it is decoration.
+
+**Raster cannot honour prefers-reduced-motion, so it has to be pointed elsewhere.** The line SVGs
+carry their own reduced-motion rule inside the file. Nothing can pause an animated WebP once it is
+decoding in an `<img>` — no CSS, no JS — so the page instead requests a different file, a `-still`
+sibling holding frame 0 (~2.5 KB each). A missing sibling would 404 and the icon would vanish
+entirely, which is worse than motion, so the theme declares `stills: true` and a test asserts every
+animated file has one.
+
+**The art keeps its own near-black ground.** There is no alpha to key out and the soft glows would
+tear if we tried, so the tile is rounded and given the agent's hue as a hairline: it reads as a
+deliberate avatar rather than a dark square dropped on the panel. Rendered at 44px from 128, so it
+stays sharp on a HiDPI screen.
+
+**A theme switch repaints in place rather than refreshing the board.** The icon also sits in the
+open card dialog, which a board refresh does not rebuild — switching theme with a card open would
+have left the old art on screen until it was closed and reopened. Every host now stamps its own
+`data-actor`, and the switch repaints anything carrying one. The hide paths clear that stamp, or a
+hidden host would come back from the dead on the next switch.
+
+Icons moved from `agents/<name>.svg` to `agents/<theme>/<name>.<ext>`. Both path segments are
+untrusted, so the route checks both parents: validating only the file's own parent would have left
+`theme` free to climb out of the icon directory.
+
+## 2026-08-24 — You cannot watch a session the card keeps navigating you away from
+
+Jan: "it keeps switching to work report, i cannot watch live session, and the session indicator at
+tab label does not work." Three symptoms, one failure and two accessories.
+
+**The tab strip re-decided your landing tab on every render.** `renderTabs` ran
+`if (!has[activeTab]) activeTab = "report"` — a rule that is right exactly once, when a card opens
+and the tab carried over from the last card is empty here. But it ran on every render, and an open
+card re-renders on every change-feed event the agent working it emits (`scheduleOpenCardRefresh`).
+So clicking a dim tab bounced you back to the work report a second or two later, and again, and
+again, for precisely as long as an agent was working — which is the only time you wanted to be on
+the Session tab at all. A choice is now remembered against the card it was made for (`tabFor`), by
+a click or by a `tab=` in the route, and a re-render cannot take it back.
+
+**The Session tab asked the wrong source whether a session existed.** It read
+`ext.session.log || ext.work.log` directly, while the server resolves a card's sessions from *two*
+places — that, and the role-bound `ext["kanban_pro.sessions"]` an engineer called in on an
+attention flag is registered under (`_session_sources`). A card whose only session was the
+engineer's therefore showed a dimmed Session tab, and a dim tab was the one thing the rule above
+flipped away from: the log you most needed to watch was the one log you could not stay on. It now
+reads the resolved `/sessions` list `openCard` already fetches, keeping the `ext` arm as the
+degrade for a server too old to serve that route.
+
+**The liveness dot was the lease, and had no animation behind it.** `has.live` was `!!d.claim` — but
+a claim held through a long tool call is not "streaming", and an engineer session usually holds no
+claim at all, so the dot was wrong in both directions. It is now each log's own mtime, per session,
+which is what the server already stamps. Two smaller things fell out of looking at it: `.cdot.pulse`
+was applied by four surfaces (the tab strip, the picker chips, the dashboard's live tag, the running
+counter) and styled by one, so three of them carried a class with no rule behind it and sat
+perfectly still; and the picker's re-stat poll was gated on `activeTab === "session"`, so the dot
+froze the moment you looked at anything else — and died outright once the flip-to-report bug fired.
+The poll is now armed for as long as the *card* is open, one `/sessions` stat every ten seconds, and
+a live session's dot is green and ringed so it cannot be mistaken for `.unseen`'s "this tab gained a
+comment".
+
+## 2026-08-24 — A card comment is a conversation; markdown reflows; the dashboard stacks
+
+Three follow-ups from Jan looking at the previous entry's work.
+
+**The comment composer.** "i need it sticky at bottom so i can write to the card and scrolled to
+bottom on load so i see last message." The composer already carried `position: sticky; bottom: 0`,
+which was a near-miss at the same goal: sticky pins to a SCROLLPORT, so the form rode the pane's
+own scroll and the pane's bottom padding could park it below the fold — and a sticky footer still
+leaves the thread free to open at the TOP, showing the oldest of 47 comments. Rebuilt as what a
+conversation actually is: the pane does not scroll, the thread inside it does, and the composer is
+a plain fixed footer beneath it (the Session pane has been built this way all along). The thread
+is sorted by `created_at` — `native.list_comments` has no ORDER BY — and jumps to the end on open
+and on every switch back to the tab; a LIVE update only follows if you were already at the bottom,
+so an arriving comment cannot yank the message you are reading off-screen. The single-line
+`<input>` became an auto-growing textarea with ⌘/Ctrl+Enter to send, the same contract as the
+dashboard's reply boxes: a card comment is regularly a paragraph and a bare-Enter send makes that
+impossible to write.
+
+**Markdown had its own line endings.** `md()` emitted a `<br>` for every newline, so prose an agent
+had hard-wrapped at 80 columns kept those breaks at any container width. In a 400px rail that
+merely looked tight; given a full-width box it read as a ragged column ignoring the space it was in
+("the markdown has own line endings, with the width to that"). Card specs, work-report bodies and
+attention reasons are all authored wrapped, so this was every long text on the page — one renderer,
+one fix: a lone newline inside a paragraph is a soft wrap (CommonMark's rule), and a deliberate
+break still comes from two trailing spaces or a trailing backslash. The dashboard's attention
+reason also stopped being escaped into a bare `<div>` and now goes through `md()` like every other
+authored text, so a checks table arrives as a table instead of a wall of pipes.
+
+**The dashboard stacks.** "make all 3 boxes full width, needs you is visible only when there is
+something, story full width bellow and than updates." Three side-by-side columns meant a 400–500px
+rail had to hold an 1800-character block reason, a markdown table and a reply box, and none of the
+three was wide enough at any window width Jan actually uses. Now: full-width sections stacked
+NEEDS YOU → STORY → UPDATES, one page scroll, sticky section headers. NEEDS YOU is `hidden`
+outright when nothing is flagged — a permanent panel whose steady state is "Nothing needs you" is
+one you learn to scroll past, which is the single habit an alarm rail must never teach; its absence
+is the all-clear and the header button's red count still says so from the board. A two-up card grid
+was tried inside the sections and rejected ("needs you is not full width"): every card spans the
+section, and the PROSE inside it is capped at a readable measure instead, which is a different
+thing. STORY uses the width for a real changelog shape — when | which card | what happened — and
+folds back to the stacked form below 900px.
+
+## 2026-08-24 — The dashboard, re-ordered by what a human has to do about it
+
+Jan: "the activity is not that important, questions and updates are much more, activity
+does not need to show everything, just a story, like the card bbb aaa has been finished
+at, took xxx minutes against estimate of yyy."
+
+The old middle column was the raw append-only change-feed: one row per WRITE. A single
+worker filing a plan produced fourteen `report filed plan · pN` rows, and the two lines
+that mattered — a question, a block — scrolled off the top under them. The rails are now
+ordered by how much a human has to do about each:
+
+**NEEDS YOU** (was NEEDS YOUR ATTENTION). An open work-report question now outranks every
+severity in the sort: a block without a question still has an owner who can keep digging,
+a question is an agent parked until Jan types a sentence only he can type. The rail is
+grouped ("Waiting on your answer" / "Flagged for you") and the head breaks the count down,
+because "2" never said which kind. A flag raised *with* a question restates it in the
+reason at three times the length, so on those cards the reason is clamped to four lines
+and expands on click — it is context, the question below is the ask.
+
+**UPDATES** (new, the main column). One tile per CARD touched, not one row per write:
+who worked it, what that produced (the same summary pills the card's Activity tab uses),
+the newest comment, and the one-sentence `statusLine` the card dialog itself opens with —
+so the dashboard and the card cannot disagree about what a card wants. Cards already in
+NEEDS YOU are excluded rather than printed twice.
+
+**STORY** (replaces the feed). Milestones only — created, moved, blocked, unblocked, a
+check going red, finished, a run ending — as sentences, card title first and the sentence
+under it. `card.claimed` is deliberately not a beat: a held lease is already live in
+ACTIVE RUNS, and it comes back here as the run that ended, with its duration. Two folds do
+most of the reduction: adjacent `created` by one actor become "N new cards" with every card
+still named, and consecutive beats about the same card become one paragraph under one title.
+On the live board that turned 220 change rows into 14 story groups.
+
+A card reaching a `done` lane gets the line Jan asked for: **"took 33m of agent time against
+an estimate of 3h12m · 83% under"**. Spent is derived from claim→release pairs on the card's
+OWN `/api/cards/<id>/activity` (not the dashboard's change slice, which almost never reaches
+back far enough), the estimate from `estimateEffortMinutes`, and the delta pill is over /
+under / on estimate. Absence is reported rather than filled in: a card nobody ever claimed
+says how long it *sat on the board* and says that is what the number is — board time and
+worked time are different numbers, and quietly swapping one for the other is how an estimate
+stops meaning anything.
+
+Two supporting fixes fell out of building it. `laneIndex` now holds every lane in the
+PROFILE, built from `/api/boards` (which already ships every board's columns): the change-log
+is profile-wide, so a `moved` row routinely names a lane the current board does not hold, and
+without a category a card finishing on another board could only read "moved to done". And the
+feed's `titleCache` — which kept a title and threw the rest of the fetched card away — became
+`offCards`, holding the whole card from the same request, so an update about a card on another
+board gets the same tile as any other instead of being dropped.
+
+RUNNING SESSION is gone. It listed `dashCards.filter(_claim)` — exactly the set ACTIVE RUNS
+already shows, one rail wider — and the one fact it added that ACTIVE RUNS did not, how much
+lease is left, moved onto the run tile. Nothing about the change-log is lost: every write is
+still recorded and still readable in full on the card's own Activity tab, where an audit trail
+belongs.
+
 ## 2026-08-24 — A facts strip under the title, so the card answers before you open a tab
 
 Jan: "there are things i might want to see all times, like we have card title, and one

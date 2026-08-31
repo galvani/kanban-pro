@@ -32,7 +32,7 @@ from kanban_pro.domain import Card, CardPatch, Comment
 from kanban_pro.ports import Conflict, KanbanBackend
 
 from .actor_policy import unwrap
-from .recording import RecordingBackend
+from .recording import ATTENTION_EXT_KEY, RecordingBackend
 
 WORK_REPORT_EXT_KEY = "work_report"
 
@@ -313,4 +313,24 @@ async def answer_work_report_question(
     await backend.add_comment(
         Comment(card_id=card_id, author=actor, body=f"Answer to {question_id}: {answer}")
     )
+
+    # AN ANSWER RETRACTS THE ASK. Recording the answer and clearing the "needs a person"
+    # flag used to be two separate writes and only the first was automatic, so a card
+    # answered while sitting in `blocked` kept a flag demanding the decision that had just
+    # been made. A board auto-clears attention only on arrival in a resting lane, and
+    # `blocked` is deliberately not one — so nothing ever retracted it and the card stayed
+    # halted on a question with an answer written on it. (LETU-361, 2026-08-31: Jan
+    # answered on Slack, the flag stood, and the next reader could not tell the card was
+    # decided. LETU-348 had bounced into that lane four times carrying an attention whose
+    # own text ended "No response needed.")
+    #
+    # Only a flag WAITING ON A PERSON is retracted. One addressed to another agent means
+    # something else went wrong — a stalled run, a dead environment — and answering a
+    # question does not resolve it.
+    if rec is not None:
+        attention = (card.ext or {}).get(ATTENTION_EXT_KEY)
+        if isinstance(attention, dict):
+            target = attention.get("for")
+            if target is None or str(target).startswith("human:"):
+                card = await rec.clear_attention(card_id, resolution=f"answered: {question_id}")
     return card

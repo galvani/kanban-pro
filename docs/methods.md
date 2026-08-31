@@ -61,6 +61,7 @@ Each op notes the `Capability` that gates it.
 | copy card | `copy_card(card_id, to_board_id, to_column_id, position, link)` — DETACHED duplicate, nothing flows back | `Card` | — |
 | remove placement | `remove_placement(card_id, board_id)` — last placement protected (archive instead) | `Card` | `MULTI_BOARD_MEMBERSHIP` |
 | archive card | `archive_card(card_id)` | `Card` | `ARCHIVE` |
+| archive stale cards | `archive_stale(board_id, days=14, categories, dry_run)` — sweeps `done`/`canceled`/`triage` by CATEGORY; `unstarted`/`started` refused whatever is passed, and `backlog` is opt-in because `staging` maps to it | `{archived: [...], dry_run, days}` | `ARCHIVE` |
 | unarchive card | `unarchive_card(card_id)` | `Card` | `ARCHIVE` |
 | delete card | `delete_card(card_id)` — guarded to archived (decision 7) | `None` | — |
 
@@ -446,7 +447,7 @@ declare_checks, record_check_result, retract_check,
 record_work_report, answer_work_report_question, finish_card,
 move_card, list_transitions, list_flows,
 set_flow, set_transitions, clear_flow, init_board, set_check_gate,
-add_placement, copy_card, remove_placement, archive_card, unarchive_card, delete_card,
+add_placement, copy_card, remove_placement, archive_card, archive_stale, unarchive_card, delete_card,
 list_comments, add_comment, delete_comment,
 list_relations, add_relation, delete_relation,
 list_work, claim_card, heartbeat_claim, release_claim,

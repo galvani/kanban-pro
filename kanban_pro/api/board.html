@@ -64,6 +64,37 @@
           background: oklch(0.24 0.012 260); font-size: 12.5px; font-weight: 600; }
   .pillKey { color: oklch(0.58 0.01 260); font-size: 11px; text-transform: uppercase;
              letter-spacing: .05em; font-weight: 700; }
+  /* --- cross-board search --------------------------------------------------------------
+     The board answers "what is in this lane". Nothing answered "where did that card go", and
+     with nine boards the honest method was opening each one and reading it. The results hang
+     off the header rather than living in a modal: a modal has to be dismissed before you can
+     act on what it found, which is the wrong shape for something you use to get somewhere. */
+  .search { position: relative; flex: none; }
+  .search input { width: 230px; background: oklch(0.24 0.012 260); color: var(--text);
+                  border: 1px solid oklch(0.32 0.01 260); border-radius: 8px;
+                  padding: 5px 10px; font: inherit; font-size: 12.5px;
+                  transition: width .12s ease; }
+  .search input::placeholder { color: oklch(0.54 0.01 260); }
+  .search input:focus { outline: none; border-color: var(--accent); width: 330px; }
+  .search input::-webkit-search-cancel-button { filter: invert(0.7); }
+  .sPanel { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; width: 560px;
+            max-height: 72vh; overflow-y: auto; padding: 4px;
+            background: var(--panel); border: 1px solid var(--border-hi); border-radius: 10px;
+            box-shadow: 0 18px 44px oklch(0.10 0.01 260 / 0.6); }
+  .sRow { display: flex; flex-direction: column; gap: 3px; padding: 7px 9px;
+          border-radius: 7px; cursor: pointer; }
+  .sRow.on, .sRow:hover { background: oklch(0.29 0.02 260); }
+  .sTop { display: flex; align-items: baseline; gap: 9px; }
+  .sKey { flex: none; font-family: var(--mono); font-size: 11.5px; color: var(--accent); }
+  .sTtl { flex: 1; min-width: 0; font-size: 13px; font-weight: 600;
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sMeta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--dim); }
+  .sMeta b { color: oklch(0.78 0.01 260); font-weight: 600; }
+  .sLive { color: var(--ok); }
+  .sArch { color: var(--warn); }
+  .sSnip { font-size: 11px; color: var(--dim); font-style: italic;
+           white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sNote { padding: 8px 10px; font-size: 12px; color: var(--dim); }
   /* stale cards (no activity in >7d): dimmed but still there; hover restores. */
   .card.stale { opacity: .42; }
   .card.stale:hover { opacity: 1; }
@@ -114,6 +145,20 @@
           border-left: 3px solid oklch(0.70 0.13 var(--acc-h, 260)); border-radius: 8px;
           padding: 9px 11px; cursor: grab; transition: opacity .15s, border-color .12s; }
   .card:hover { border-color: var(--border-hi); opacity: 1 !important; }
+  /* A SUBCARD is indented and its left edge is drawn as a dashed continuation rather than a
+     solid rail — the same language a threaded reply uses. This is the part that works without
+     reading: a lane of solid-edged tiles with two indented dashed ones is visibly six pieces of
+     work and two breakdowns, not eight pieces of work. */
+  .card.isSub { margin-left: 14px; border-left-style: dashed;
+                border-left-color: oklch(0.55 0.08 var(--acc-h, 260)); }
+  /* the lit relative: bright enough to find across a lane, and it must beat `.card:hover`'s own
+     border rule, which would otherwise win on the card the pointer is actually over. */
+  .card.kinLit { border-color: oklch(0.82 0.16 300) !important;
+                 box-shadow: 0 0 0 2px oklch(0.82 0.16 300 / 0.35), 0 0 18px oklch(0.7 0.18 300 / 0.28);
+                 opacity: 1 !important; }
+  /* the kinship chips: quiet, structural, never competing with attention or the running agent */
+  .card .chip.kinPar { --chip-h: 285; }
+  .card .chip.kinSub { --chip-h: 230; opacity: .85; }
   .card .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 9px; }
   .card .badges:empty { display: none; }
   .card .t { font-size: 13px; font-weight: 600; line-height: 1.38; color: oklch(0.95 0.005 260);
@@ -138,13 +183,13 @@
   .card .sub .hash { font-family: var(--mono); font-size: 11px; color: oklch(0.58 0.01 260); }
   .card .sub .when { margin-left: auto; font-weight: 600; color: oklch(0.64 0.01 260); }
   /* copy-id: revealed on hover only — present when wanted, silent when not */
-  .card .copy { padding: 1px 7px; border-radius: 5px; font-size: 10px; line-height: 16px;
+  .card .copy, .tRow .copy { padding: 1px 7px; border-radius: 5px; font-size: 10px; line-height: 16px;
                 font-weight: 700; border: 1px solid oklch(0.36 0.01 260);
                 background: oklch(0.28 0.012 260); color: oklch(0.72 0.01 260);
                 opacity: 0; pointer-events: none; transition: opacity .12s; cursor: pointer; }
-  .card:hover .copy { opacity: 1; pointer-events: auto; }
-  .card .copy.copied { border-color: oklch(0.6 0.1 150 / 0.5); background: oklch(0.4 0.08 150 / 0.35);
-                       color: oklch(0.82 0.11 150); }
+  .card:hover .copy, .tRow:hover .copy { opacity: 1; pointer-events: auto; }
+  .card .copy.copied, .tRow .copy.copied { border-color: oklch(0.6 0.1 150 / 0.5);
+                       background: oklch(0.4 0.08 150 / 0.35); color: oklch(0.82 0.11 150); }
   /* --chip-h: the agent's hue (AGENT_HUE) — same agent, same colour, everywhere */
   .chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 5px;
           font-size: 10px; font-weight: 700; letter-spacing: .03em; white-space: nowrap;
@@ -171,6 +216,176 @@
               background: oklch(0.32 0.06 var(--lane-h, 260) / 0.45);
               color: oklch(0.82 0.12 var(--lane-h, 260));
               border: 1px solid oklch(0.55 0.09 var(--lane-h, 260) / 0.4); }
+  /* --- tasks view -------------------------------------------------------------------
+     The transposed board: grouped by FAMILY (parent + subcards) instead of by lane, for the
+     question the lanes cannot answer once one task's subcards sit in three different lanes.
+     This is the view Jan LIVES in, so it is designed as a heat map of "where am I needed":
+     every task card is lit from its left edge by its verdict's hue — amber pulls the eye,
+     embers smolder, green rests — and a live claim rides the row as the working animal. */
+  #board.tasksView { display: block; overflow-x: hidden; overflow-y: auto; padding: 22px 26px 40px;
+                     background:
+                       radial-gradient(1100px 500px at 30% -10%, oklch(0.22 0.025 280 / 0.55), transparent 70%),
+                       var(--bg); }
+  .tSection { max-width: 1180px; margin: 26px auto 10px; font-size: 11px; font-weight: 800;
+              letter-spacing: .1em; text-transform: uppercase; color: oklch(0.58 0.02 260);
+              display: flex; align-items: center; gap: 12px; }
+  .tSection::after { content: ""; flex: 1; height: 1px;
+                     background: linear-gradient(90deg, oklch(0.34 0.01 260), transparent); }
+  .tFam { max-width: 1180px; margin: 0 auto 16px; border-radius: 14px; overflow: hidden;
+          position: relative;
+          background: linear-gradient(175deg, oklch(0.245 0.014 265) 0%, oklch(0.21 0.012 260) 55%);
+          border: 1px solid oklch(0.33 0.02 var(--v-h, 260) / 0.55);
+          box-shadow: inset 3px 0 0 oklch(0.62 0.14 var(--v-h, 260) / 0.9),
+                      0 10px 30px -18px oklch(0.5 0.16 var(--v-h, 260) / 0.5),
+                      0 3px 14px oklch(0 0 0 / 0.35);
+          transition: box-shadow .15s ease, border-color .15s ease; }
+  /* hover brightens the light only — never transform/size: a card that moves under the cursor
+     flickers at its own edge, which reads as resizing */
+  .tFam:hover { border-color: oklch(0.42 0.05 var(--v-h, 260) / 0.75);
+                box-shadow: inset 3px 0 0 oklch(0.68 0.16 var(--v-h, 260)),
+                            0 14px 38px -16px oklch(0.55 0.18 var(--v-h, 260) / 0.55),
+                            0 4px 16px oklch(0 0 0 / 0.4); }
+  .tRow { display: flex; align-items: center; gap: 10px; padding: 8px 16px; cursor: pointer;
+          border-top: 1px solid oklch(0.29 0.012 260 / 0.55); }
+  .tRow:first-child { border-top: 0; }
+  .tRow:hover { background: oklch(0.28 0.015 265 / 0.5); }
+  .tRow.stale { opacity: 0.45; }
+  /* depth is structural: each level steps right and grows an elbow */
+  .tRow.sub { padding-top: 5px; padding-bottom: 5px;
+              padding-left: calc(16px + 24px * var(--depth, 1)); }
+  .tRow.sub::before { content: "└"; flex: none; margin: -3px 0 0 -6px;
+                      font-size: 11px; color: oklch(0.46 0.02 260); }
+  .tRow.sub .tTitle { font-size: 12px; font-weight: 500; color: oklch(0.79 0.008 260); }
+  .tRow .tPill { flex: none; min-width: 74px; justify-content: center; }
+  .tRow .tTitle { min-width: 0; flex: 0 1 auto; font-size: 12.5px; font-weight: 600;
+                  color: oklch(0.93 0.005 260);
+                  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tRow.tHead { padding: 13px 16px 9px; }
+  .tRow.tHead .tTitle { font-size: 14.5px; font-weight: 750; letter-spacing: -0.01em;
+                        color: oklch(0.96 0.004 260); }
+  /* the verdict pill: status compressed to a word and an age, glowing in its own weather */
+  .tVerdict { flex: none; min-width: 92px; display: inline-flex; justify-content: center;
+              padding: 3px 11px; border-radius: 20px; font-size: 10.5px; font-weight: 800;
+              text-transform: uppercase; letter-spacing: .06em; white-space: nowrap;
+              background: oklch(0.36 0.1 var(--v-h, 260) / 0.55);
+              color: oklch(0.88 0.14 var(--v-h, 260));
+              border: 1px solid oklch(0.58 0.12 var(--v-h, 260) / 0.55);
+              box-shadow: 0 0 14px oklch(0.6 0.16 var(--v-h, 260) / 0.25); }
+  /* the status sentence + the move: when it is YOURS it becomes an action strip — the one
+     block of warm light on the card, impossible to miss and still there when folded */
+  .tNext { margin: 0 16px 12px 132px; padding: 0; font-size: 12.5px; line-height: 1.5;
+           color: oklch(0.74 0.02 260); cursor: pointer;
+           display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .tNext.onYou { padding: 7px 12px; border-radius: 9px; font-weight: 600;
+                 color: oklch(0.89 0.12 70);
+                 background: linear-gradient(90deg, oklch(0.34 0.08 70 / 0.28), oklch(0.34 0.08 70 / 0.08));
+                 border: 1px solid oklch(0.5 0.1 70 / 0.3); }
+  /* the child row's lane: a quiet label, not a pill — position is detail here, not state */
+  .tLane { flex: none; min-width: 66px; font-size: 9.5px; font-weight: 800; letter-spacing: .07em;
+           text-transform: uppercase; color: oklch(0.68 0.1 var(--lane-h, 260)); }
+  .tNextI { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis;
+            white-space: nowrap; font-size: 11.5px; color: oklch(0.68 0.01 260); }
+  .tNextI.onYou { color: oklch(0.87 0.13 70); font-weight: 600; }
+  /* singles wear their verdict on their own edge — the box holds many weathers at once */
+  .tRow.tSingle { box-shadow: inset 3px 0 0 oklch(0.6 0.14 var(--v-h, 260) / 0.75); }
+  .tRow .copy { flex: none; margin-left: auto; }
+  .tRow .copy + .tWhen { margin-left: 0; }
+  .tRow .tWhen { margin-left: auto; flex: none; font-size: 11px; font-weight: 600;
+                 font-family: var(--mono); color: oklch(0.6 0.01 260); }
+  .tRow .mrTile { margin-top: 0; padding: 1px 8px; font-size: 10px; flex: none; }
+  /* the rollup: one lit cell per subcard, in that subcard's lane hue — the header alone
+     answers "how far along", without hunting the children across the board */
+  .tRoll { display: inline-flex; gap: 4px; flex: none; }
+  .tRoll i { width: 17px; height: 9px; border-radius: 3px;
+             background: oklch(0.62 0.15 var(--seg-h, 260));
+             box-shadow: 0 0 7px oklch(0.62 0.16 var(--seg-h, 260) / 0.45); }
+  .tMore { flex: none; padding: 2px 9px; border-radius: 6px; font-size: 10px; font-weight: 700;
+           border: 1px solid oklch(0.4 0.01 260); background: oklch(0.27 0.012 260);
+           color: oklch(0.75 0.01 260); cursor: pointer; }
+  .tMore:hover { border-color: oklch(0.55 0.01 260); }
+  .tRow.far { opacity: 0.8; }   /* a child living on another board: reachable, not of this board */
+  .tCaret { flex: none; width: 15px; text-align: center; color: oklch(0.58 0.01 260);
+            font-size: 10px; transition: transform .15s; }
+  .tFam.folded .tCaret { transform: rotate(-90deg); }
+  .tFam.folded .tRow.sub { display: none; }
+  /* the working animal — the same creature as ACTIVE RUNS. Motion = an agent is truly on it.
+     On a child row it rides inline and small; on the family card it spans the header + status
+     rows, anchored to the right edge, with those rows reserving its corner (.hasAnim). */
+  .tRow .agentAnim { width: 40px; height: 40px; margin: -6px 0; }
+  .tRow .agentAnim svg { width: 40px; height: 40px; }
+  .tRow .agentAnim img.agentArt { width: 40px; height: 40px; border-radius: 9px; }
+  .tFam .famAnim { position: absolute; top: 12px; right: 16px; width: 76px; height: 76px; margin: 0; }
+  .tFam .famAnim svg { width: 76px; height: 76px; }
+  .tFam .famAnim img.agentArt { width: 76px; height: 76px; border-radius: 16px; }
+  .tFam.hasAnim .tRow.tHead { padding-right: 108px; }
+  .tFam.hasAnim .tNext { margin-right: 108px; }
+  /* a short card (folded, or no child rows) must still fit the whole animal: 12 top + 76 + 12 */
+  .tFam.hasAnim { min-height: 100px; }
+  /* the blocked lane's confession: flags standing in other lanes */
+  .laneGhost { margin-left: 6px; padding: 1px 7px; border-radius: 9px; font-size: 9.5px;
+               font-weight: 800; letter-spacing: .03em; white-space: nowrap;
+               background: oklch(0.34 0.08 70 / 0.4); color: oklch(0.85 0.12 70);
+               border: 1px solid oklch(0.5 0.1 70 / 0.4); }
+  .col.collapsed .laneGhost { display: none; }
+  /* --- chat with verde: the dock beside the tasks view, and the rail that summons it --- */
+  #chatDock { position: fixed; top: 58px; right: 12px; bottom: 12px;
+              width: var(--chat-w, 560px); z-index: 40;
+              display: flex; flex-direction: column; border-radius: 14px;
+              border: 1px solid oklch(0.32 0.02 260); background: oklch(0.195 0.012 260);
+              box-shadow: 0 10px 40px oklch(0 0 0 / 0.45); }
+  #chatDock[hidden] { display: none; }
+  .cdHead { display: flex; align-items: center; gap: 8px; padding: 10px 14px;
+            border-bottom: 1px solid oklch(0.29 0.012 260); }
+  .cdTitle { font-size: 12px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase;
+             color: oklch(0.8 0.06 150); }
+  .cdBtn { padding: 3px 9px; border-radius: 6px; font-size: 11px; font-weight: 700; cursor: pointer;
+           border: 1px solid oklch(0.36 0.01 260); background: oklch(0.26 0.012 260);
+           color: oklch(0.78 0.01 260); }
+  .cdBtn:hover { border-color: var(--accent); }
+  #chatHide { margin-left: auto; }
+  #chatHost { flex: 1; min-height: 0; display: flex; padding: 6px; }
+  #chatHost deep-chat { flex: 1; }
+  .cdErr { margin: auto; color: var(--danger); font-size: 12px; }
+  #chatRail { position: fixed; right: 14px; bottom: 16px; z-index: 40; width: 46px; height: 46px;
+              border-radius: 50%; font-size: 19px; cursor: pointer;
+              border: 1px solid oklch(0.4 0.06 150); background: oklch(0.25 0.03 150);
+              box-shadow: 0 4px 18px oklch(0 0 0 / 0.4); }
+  #chatRail:hover { background: oklch(0.3 0.05 150); }
+  #chatRail[hidden] { display: none; }
+  /* an open chat earns real width, and the tasks give up their centered column for it —
+     cards stretch into the remaining space instead of hoarding side padding */
+  body { --chat-w: min(560px, 42vw); }
+  body.chatOpen #board.tasksView { padding-right: calc(var(--chat-w) + 34px); }
+  body.chatOpen #board.tasksView .tFam,
+  body.chatOpen #board.tasksView .tSection { max-width: none; margin-left: 0; margin-right: 0; }
+  body.chatOpen #board.tasksView .tFam { margin-bottom: 16px; }
+  /* the per-row summons: anchored in the right cluster (the auto margin lives HERE, not on
+     the copy button, or it floats after the variable-length title). Quiet until hovered when
+     it would START a thread; always visible, in green, when the card already HAS one. */
+  .tChatBtn { flex: none; margin-left: auto; padding: 1px 7px; border-radius: 5px;
+              font-size: 11px; line-height: 16px;
+              border: 1px solid oklch(0.36 0.01 260); background: oklch(0.28 0.012 260);
+              cursor: pointer; opacity: 0; pointer-events: none; transition: opacity .12s; }
+  .tRow:hover .tChatBtn { opacity: 1; pointer-events: auto; }
+  .tChatBtn.has { opacity: 1; pointer-events: auto;
+                  border-color: oklch(0.45 0.08 150); background: oklch(0.26 0.03 150); }
+  .tChatBtn ~ .copy { margin-left: 0; }
+  /* the task the open chat is about, lit in the chat's own green */
+  .tFam.chatLit { border-color: oklch(0.6 0.12 150 / 0.8);
+                  box-shadow: inset 3px 0 0 oklch(0.62 0.14 var(--v-h, 260) / 0.9),
+                              0 0 0 2px oklch(0.6 0.14 150 / 0.4),
+                              0 0 22px oklch(0.6 0.16 150 / 0.3); }
+  .tRow.chatLit { background: oklch(0.28 0.04 150 / 0.45);
+                  box-shadow: inset 3px 0 0 oklch(0.62 0.14 150); }
+  /* the dialog's Chat tab: the pane must give the component its full height */
+  #paneChat:not([hidden]) { display: flex; flex: 1; min-height: 0; }
+  #dlgChatHost { flex: 1; display: flex; min-height: 0; padding: 8px; }
+  #dlgChatHost deep-chat { flex: 1; }
+  .viewSeg { display: inline-flex; border: 1px solid oklch(0.32 0.01 260); border-radius: 8px;
+             overflow: hidden; }
+  .viewSeg button { padding: 5px 11px; font-size: 12px; font-weight: 700; cursor: pointer;
+                    border: 0; background: transparent; color: var(--dim); }
+  .viewSeg button.on { background: oklch(0.28 0.03 260); color: var(--text); }
   /* --- dashboard ------------------------------------------------------------------- */
   .dashBtn { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px;
              border-radius: 8px; font-size: 12.5px; font-weight: 700; cursor: pointer;
@@ -216,9 +431,9 @@
   .runTile:hover { background: oklch(0.32 0.04 var(--chip-h, 260) / 0.7); }
   /* the model a run is on — quiet, mono, next to the agent's name wherever a run is shown */
   .runModel { font-family: var(--mono); font-size: 10.5px; color: var(--dim); font-weight: 500; }
-  .runTile .agentAnim { margin: 0; width: 38px; height: 38px; }
-  .runTile .agentAnim svg { width: 38px; height: 38px; }
-  .runTile .agentAnim img.agentArt { width: 38px; height: 38px; border-radius: 8px; }
+  .runTile .agentAnim { margin: 0; width: 76px; height: 76px; }
+  .runTile .agentAnim svg { width: 76px; height: 76px; }
+  .runTile .agentAnim img.agentArt { width: 76px; height: 76px; border-radius: 14px; }
   .runTile .rtBody { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .runTile .rtWho { font-size: 12px; font-weight: 600; letter-spacing: .02em;
                     color: oklch(0.85 0.12 var(--chip-h, 260)); }
@@ -401,8 +616,12 @@
   .storyDay::after { content: ""; flex: 1; height: 1px; background: oklch(0.28 0.01 260); }
   /* how long the lease has left, on the ACTIVE RUNS tile — it used to live on a whole rail of
      its own that otherwise repeated this row card-for-card */
+  /* A ROW OF ITS OWN, and it never breaks internally. Inline after the rotating verb it wrapped
+     or did not depending on how long that verb's current word was — so a tile was one row or two
+     from one tick to the next, and the strip's tiles jittered against each other. "lease" and the
+     duration also split across the wrap, which reads as two unrelated words. */
   .runTile .rtLease { font-family: var(--mono); font-size: 10px; font-weight: 600;
-                      color: oklch(0.66 0.01 260); }
+                      color: oklch(0.66 0.01 260); white-space: nowrap; }
   dialog { background: var(--panel); color: var(--text); border: 1px solid var(--border);
            border-radius: 12px; width: min(1400px, 96vw); max-height: 90vh; overflow-y: auto; }
   /* The card dialog is a FIXED frame: same size on every card and on every tab. It used to be
@@ -446,6 +665,15 @@
      read, never the whole thing you see. */
   .dlgHead { flex: none; max-height: 52vh; overflow-y: auto; padding: 16px 24px 14px;
              border-bottom: 1px solid var(--border); background: var(--panel); }
+  /* the head is TWO COLUMNS — read on the left, the working agent on the right. `flex-start`,
+     not center: the art hangs from the top next to the title, rather than floating halfway down
+     a head whose height changes with the status text and the attention flag. */
+  .dlgHeadCols { display: flex; align-items: flex-start; gap: 18px; }
+  /* min-width:0 is load-bearing — without it a long title refuses to wrap and shoves the art
+     off the right edge, because a flex item's default min-width is its content. */
+  .dlgHeadMain { flex: 1 1 auto; min-width: 0; }
+  .dlgHeadSide { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+  .dlgHeadTools { display: flex; align-items: center; gap: 9px; }
   .dlgIdRow { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
   .dlgKey { font-family: var(--mono); font-size: 13px; font-weight: 700;
             color: oklch(0.8 0.08 250); }
@@ -575,13 +803,14 @@
   .nowBox[hidden] { display: none; }
   .nowBox .nowLabel { flex: none; font-size: 9.5px; font-weight: 800; letter-spacing: .06em;
                       color: oklch(0.62 0.1 150); padding-top: 3px; }
-  /* verb + icon travel together, pushed right as ONE unit. The auto margin lives on the box, so
-     it still pins the pair (and the ✕ after it) right even when both children are hidden. */
-  .agentBox { margin-left: auto; display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
-  .dlgIdRow .xbtn { margin-left: 12px; }
+  /* The icon owns the head's right column now, so it needs no auto margin to be pushed anywhere.
+     (The status verb used to live here too; it has a line of its own in the NOW box.) */
+  .agentBox { display: inline-flex; align-items: center; }
   /* the working-agent animation: pinned right, before the close button */
-  .agentAnim { display: inline-flex; align-items: center; width: 44px;
-               height: 44px; flex: none; }
+  /* 128px — the art's OWN resolution, so the card detail downscales it not at all. It only fits
+     because the animation has a column to itself; inline in the id row this was a 44px stamp. */
+  .agentAnim { display: inline-flex; align-items: center; width: 128px;
+               height: 128px; flex: none; }
   /* a `display` rule BEATS the [hidden] attribute, so the icon stayed on idle cards — claiming an
      agent was working when none was. An animation that lies is worse than no animation. */
   .agentAnim[hidden] { display: none; }
@@ -599,10 +828,10 @@
      the whimsy pool it cannot size its own slot: cap it, ellipsise it, and put the full text in
      the tooltip. Italic blue, matching `.le.thinking` in the log it came from — the header line
      and the log line are the same thing, and should not look like two different features. */
-  /* TWO rows, not one: the head row is 44px tall (the icon sets it) and a single 12.5px line left
-     half of it empty while the sentence was cut at a third of its length. Clamping to 2 lines buys
-     roughly double the text for free — still bounded, so a long thinking line can never grow the
-     header. `white-space: normal` is required: the base rule is nowrap, which cannot wrap at all. */
+  /* TWO rows, not one: a single 12.5px line cut the sentence at a third of its length while the
+     row it sits in had space to spare. Clamping to 2 lines buys roughly double the text for free
+     — still bounded, so a long thinking line can never grow the header. `white-space: normal` is
+     required: the base rule is nowrap, which cannot wrap at all. */
   .agentVerb.think { max-width: 70ch; flex: 0 1 auto; min-width: 0; overflow: hidden;
                      white-space: normal; line-height: 1.3;
                      display: -webkit-box; -webkit-box-orient: vertical;
@@ -627,12 +856,12 @@
   .verbText::after { content: "..."; display: inline-block; width: 1.1em; overflow: hidden;
                      vertical-align: bottom; animation: kpDots 1.6s steps(4, jump-none) infinite; }
   @keyframes kpDots { from { width: 0; } to { width: 1.1em; } }
-  .agentAnim svg { width: 44px; height: 44px; overflow: visible; }
+  .agentAnim svg { width: 128px; height: 128px; overflow: visible; }
   /* Raster themes: the art is 128px on its own near-black ground, with no alpha to key out (the
      soft glows would tear if we tried). Rounding it and giving it the agent's hue as a hairline
      turns that ground into a deliberate avatar tile instead of a dark square sitting on the panel.
      Rendered at 44 from 128, so it stays sharp on a HiDPI screen. */
-  .agentAnim img.agentArt { width: 44px; height: 44px; border-radius: 9px; display: block;
+  .agentAnim img.agentArt { width: 128px; height: 128px; border-radius: 18px; display: block;
                             object-fit: cover; background: oklch(0.16 0.02 var(--chip-h, 260));
                             border: 1px solid oklch(0.55 0.09 var(--chip-h, 260) / 0.45); }
   /* the icons ship #000 strokes on #fff "paper" — recolour to the agent's hue on our panel */
@@ -758,7 +987,10 @@
   /* The report and its reference rail. ONE rail now — the card's meta, its handoff, its relations
      and its build info are all "things about this card" and used to be split across a 340px
      sub-rail inside the pane and a 310px rail outside it, with a scroll boundary between them. */
-  .rpGrid { display: grid; grid-template-columns: minmax(0, 1fr) 262px; gap: 24px;
+  /* 262 -> 524: at 262 the rail was narrower than the sentences it holds. A `fan out` or a
+     `stack` note is prose, not a field, so every one of them broke into a five-line ribbon while
+     the reading column beside it had room to spare. */
+  .rpGrid { display: grid; grid-template-columns: minmax(0, 1fr) 524px; gap: 24px;
             align-items: start; }
   .rpGrid.noSide { grid-template-columns: minmax(0, 1fr); }
   .rpGrid.noSide .rpSide { display: none; }
@@ -768,7 +1000,9 @@
   .rpSide { display: flex; flex-direction: column; gap: 14px; position: sticky; top: 0;
             align-self: start; max-height: calc(93vh - 320px); overflow-y: auto; }
   .rpMain { display: flex; flex-direction: column; gap: 0; min-width: 0; }
-  @media (max-width: 900px) { .rpGrid { grid-template-columns: minmax(0, 1fr); } }
+  /* the breakpoint follows the rail: at 524px the two columns need ~1200px between them before
+     the reading column gets squeezed, where the old 262px rail could hold out to 900. */
+  @media (max-width: 1200px) { .rpGrid { grid-template-columns: minmax(0, 1fr); } }
   .rpTally { font-size: 11.5px; font-weight: 700; color: var(--dim); margin-bottom: 8px; }
   .rpBox { flex: none; width: 18px; text-align: center; font-size: 13px; font-weight: 800; }
   .rpCheck.ok .rpBox { color: oklch(0.78 0.13 150); }
@@ -1235,7 +1469,16 @@
     <span class="pillKey">actor</span><span id="actor"></span>
   </div>
   <select id="boardSel" title="board"></select>
+  <div class="search">
+    <input type="search" id="q" autocomplete="off" spellcheck="false"
+           placeholder="Search every board…   /" title="find a card on any board (/ or Ctrl-K)">
+    <div class="sPanel" id="sPanel" hidden></div>
+  </div>
   <div class="meta">
+    <div class="viewSeg" id="viewSeg" title="lanes: grouped by state · tasks: grouped by parent card">
+      <button type="button" data-view="lanes">Lanes</button>
+      <button type="button" data-view="tasks">Tasks</button>
+    </div>
     <button type="button" id="dashBtn" class="dashBtn" title="attention, activity and the running session">
       <span class="cdot"></span>Dashboard<span class="attnCount" id="hdrAttn" hidden>0</span><span class="runCount" id="hdrRunning" hidden>0</span>
     </button>
@@ -1257,6 +1500,23 @@
   </div>
 </header>
 <div id="board"></div>
+
+<!-- Chat with verde. The dock lives beside the TASKS view; the card dialog carries the same
+     chat as a tab. One opencode session per card (pointer in ext["verde.chat"], minted by the
+     server), plus a board-wide thread — the conversation persists in verde's own opencode
+     store, so it survives reloads, browsers and this UI entirely. -->
+<aside id="chatDock" hidden>
+  <div class="cdHead">
+    <span class="cdTitle">verde · <span id="chatTargetLbl">board</span></span>
+    <button type="button" id="chatBoardBtn" class="cdBtn" title="switch to the board-wide thread">board</button>
+    <button type="button" id="chatHide" class="cdBtn" title="collapse the chat">›</button>
+  </div>
+  <div id="chatHost"></div>
+</aside>
+<button type="button" id="chatRail" hidden title="chat with verde">💬</button>
+<!-- type="module" is load-bearing: the bundle ends in an `export`, so a classic script dies
+     on a SyntaxError before the <deep-chat> element ever registers -->
+<script type="module" src="/vendor/deep-chat.js"></script>
 
 <!-- Dashboard: the control plane, stacked full-width in the order a human works it.
        NEEDS YOU  — a question or a block with your name on it. You type here. Hidden when empty.
@@ -1318,44 +1578,58 @@
   <!-- HEAD: identity, the one-line status, the flag that blocks the card. Capped at 52vh and
        scrolls on its own — see .dlgHead. -->
   <div class="dlgHead">
-    <div class="dlgIdRow">
-      <!-- the [BUILD]/[REVIEW] prefix, lifted out of the title where it shouted on every line -->
-      <span class="kindTag" id="dlgKind" hidden></span>
-      <span class="dlgKey" id="dlgKey"></span>
-      <span id="dlgLane"></span>
-      <!-- an agent is WORKING this card right now: its role, animated. Only while a live claim is
-           held — an animation on an idle card would be a lie that never stops moving. -->
-      <span class="agentBox">
-        <span id="dlgAgent" class="agentAnim" hidden></span>
-      </span>
-      <!-- the raw id: needed to paste into an MCP call, never needed while reading -->
-      <span class="idHash" id="dlgHash" title="click to copy the card id"></span>
-      <button type="button" class="xbtn" id="dlgClose" title="Close (Esc)">✕</button>
-    </div>
-    <!-- the title IS click-to-edit (unlike the spec, it holds no markdown, so nothing to swallow) -->
-    <h3 id="dlgTitle" title="click to rename"></h3>
-    <div class="edBox" id="dlgTitleEditor" hidden>
-      <input type="text" id="dlgTitleInput" autocomplete="off">
-      <div class="edRow">
-        <button type="button" class="flowBtn edSave" id="dlgTitleSave"><span class="cdot"></span>Save</button>
-        <button type="button" class="flowBtn edCancel" id="dlgTitleCancel"><span class="cdot"></span>Cancel</button>
-        <span class="edHint">Enter to save · Esc to cancel</span>
+    <!-- TWO COLUMNS: everything you READ on the left, the working agent on the right. The
+         animation used to sit inline in the id row, which gave it a line of its own at the top
+         and left the whole width beside it empty — the taller the art got, the more of the head
+         was blank. As its own column it stands beside the title, the facts, the NOW line and the
+         status all at once, so it costs no vertical space at all. -->
+    <div class="dlgHeadCols">
+      <div class="dlgHeadMain">
+        <div class="dlgIdRow">
+          <!-- the [BUILD]/[REVIEW] prefix, lifted out of the title where it shouted on every line -->
+          <span class="kindTag" id="dlgKind" hidden></span>
+          <span class="dlgKey" id="dlgKey"></span>
+          <span id="dlgLane"></span>
+        </div>
+        <!-- the title IS click-to-edit (unlike the spec, it holds no markdown, so nothing to swallow) -->
+        <h3 id="dlgTitle" title="click to rename"></h3>
+        <div class="edBox" id="dlgTitleEditor" hidden>
+          <input type="text" id="dlgTitleInput" autocomplete="off">
+          <div class="edRow">
+            <button type="button" class="flowBtn edSave" id="dlgTitleSave"><span class="cdot"></span>Save</button>
+            <button type="button" class="flowBtn edCancel" id="dlgTitleCancel"><span class="cdot"></span>Cancel</button>
+            <span class="edHint">Enter to save · Esc to cancel</span>
+          </div>
+        </div>
+        <!-- the facts strip: a handful of report facts (ticket/estimate/MR/branch/spent),
+             duplicated here so they stay visible on every tab — see renderFactsStrip. Empty
+             chips are never emitted, and .factsStrip:empty collapses the row so an absent
+             strip costs no space. -->
+        <div class="factsStrip" id="dlgFacts"></div>
+        <!-- what the agent holding the lease is thinking, on a line of its own -->
+        <div class="nowBox" id="dlgNow" hidden>
+          <span class="nowLabel">NOW</span>
+          <span id="dlgAgentVerb" class="agentVerb" hidden></span>
+        </div>
+        <!-- one sentence: where this task stands, and whether it is waiting on YOU. -->
+        <div id="dlgStatus"></div>
+        <!-- the attention flag: an alert about the whole card, carrying the buttons that end it -->
+        <div id="dlgAttention"></div>
+      </div>
+      <div class="dlgHeadSide">
+        <!-- the close button stays the top-right corner of the dialog, above the art -->
+        <div class="dlgHeadTools">
+          <!-- the raw id: needed to paste into an MCP call, never needed while reading -->
+          <span class="idHash" id="dlgHash" title="click to copy the card id"></span>
+          <button type="button" class="xbtn" id="dlgClose" title="Close (Esc)">✕</button>
+        </div>
+        <!-- an agent is WORKING this card right now: its role, animated. Only while a live claim is
+             held — an animation on an idle card would be a lie that never stops moving. -->
+        <span class="agentBox">
+          <span id="dlgAgent" class="agentAnim" hidden></span>
+        </span>
       </div>
     </div>
-    <!-- the facts strip: a handful of report facts (ticket/estimate/MR/branch/spent),
-         duplicated here so they stay visible on every tab — see renderFactsStrip. Empty
-         chips are never emitted, and .factsStrip:empty collapses the row so an absent
-         strip costs no space. -->
-    <div class="factsStrip" id="dlgFacts"></div>
-    <!-- what the agent holding the lease is thinking, on a line of its own -->
-    <div class="nowBox" id="dlgNow" hidden>
-      <span class="nowLabel">NOW</span>
-      <span id="dlgAgentVerb" class="agentVerb" hidden></span>
-    </div>
-    <!-- one sentence: where this task stands, and whether it is waiting on YOU. -->
-    <div id="dlgStatus"></div>
-    <!-- the attention flag: an alert about the whole card, carrying the buttons that end it -->
-    <div id="dlgAttention"></div>
   </div>
 
   <!-- BAR: what you can DO to the card, fixed above the panes. Assignment, then the lane flow —
@@ -1414,6 +1688,9 @@
   </div>
   <div class="tabPane" id="paneActivity" hidden>
     <div class="activity" id="dlgActivity"></div>
+  </div>
+  <div class="tabPane" id="paneChat" hidden>
+    <div id="dlgChatHost"></div>
   </div>
   </div><!-- /dlgPanes -->
 </div></dialog>
@@ -1836,18 +2113,22 @@ function age(ts) {
   return Math.round(s / 86400) + "d";
 }
 
-/* --- collapsed lanes (client-only, persisted): a folded lane stays on the board as a 44px
-   rail rather than vanishing, so you can always see it exists and click it back open. --- */
-const COLLAPSE_KEY = "kanban-pro-collapsed";
-const collapsedSet = () => {
-  try { return new Set(JSON.parse(localStorage.getItem(COLLAPSE_KEY)) || []); } catch { return new Set(); }
+/* --- persisted id-sets: folded lanes, folded report sections and folded task families all
+   keep the same shape in localStorage — a JSON array read back as a Set. --- */
+const storedSet = key => {
+  try { return new Set(JSON.parse(localStorage.getItem(key)) || []); } catch { return new Set(); }
 };
-const isCollapsed = colId => collapsedSet().has(colId);
-function toggleCollapsed(colId) {
-  const s = collapsedSet();
-  s.has(colId) ? s.delete(colId) : s.add(colId);
-  localStorage.setItem(COLLAPSE_KEY, JSON.stringify([...s]));
+function toggleStored(key, id) {
+  const s = storedSet(key);
+  s.has(id) ? s.delete(id) : s.add(id);
+  localStorage.setItem(key, JSON.stringify([...s]));
+  return s;
 }
+
+/* collapsed lanes: a folded lane stays on the board as a 44px rail rather than vanishing,
+   so you can always see it exists and click it back open. */
+const COLLAPSE_KEY = "kanban-pro-collapsed";
+const isCollapsed = colId => storedSet(COLLAPSE_KEY).has(colId);
 
 /* --- view filters (client-only, persisted in localStorage) --- */
 const FILTER_KEY = "kanban-pro-filters", STALE_MS = 7 * 86400 * 1000;
@@ -1871,9 +2152,47 @@ function initFilters() {
   for (const id of ["fEmpty", "fDone", "fStale"]) $(id).onchange = onChange;
 }
 
-function cardEl(card) {
-  const el = document.createElement("div");
-  el.className = "card"; el.draggable = true; el.dataset.id = card.id;
+/* --- view mode: lanes (the queue, grouped by state) vs tasks (grouped by family) --- */
+const VIEW_KEY = "kanban-pro-view";
+let viewMode = localStorage.getItem(VIEW_KEY) === "tasks" ? "tasks" : "lanes";
+function setViewMode(mode) {
+  viewMode = mode;
+  localStorage.setItem(VIEW_KEY, mode);
+  for (const b of $("viewSeg").children) b.classList.toggle("on", b.dataset.view === mode);
+  writeRoute();
+  refresh();
+  syncChatDock();   // the dock belongs to the tasks view only
+}
+function initViewSeg() {
+  for (const b of $("viewSeg").children) {
+    b.classList.toggle("on", b.dataset.view === viewMode);
+    b.onclick = () => setViewMode(b.dataset.view);
+  }
+}
+
+/* A click that ends a drag-SELECT must never open the card — releasing the mouse over a row
+   is how copying text ends. Shared by every tile and row that opens the dialog on click. */
+function openUnlessSelecting(id) {
+  if (String(getSelection() || "").length) return;
+  openCard(id);
+}
+
+/* One id-copy affordance for tiles and rows: hover-revealed, stops the row's own click,
+   confirms inline. */
+function wireCopyId(el, id) {
+  const btn = el.querySelector(".copy");
+  if (!btn) return;
+  btn.addEventListener("click", async ev => {
+    ev.stopPropagation();                     // the row/tile itself opens the dialog on click
+    try { await navigator.clipboard.writeText(id); } catch { return toast("clipboard blocked"); }
+    btn.textContent = "copied ✓"; btn.classList.add("copied");
+    setTimeout(() => { btn.textContent = "copy id"; btn.classList.remove("copied"); }, 1400);
+  });
+}
+
+/* Attention, the running claim, and the assignees — the "who, and how urgent" cluster,
+   shared verbatim by the lane tile and the tasks-view row so a card reads the same in both. */
+function actorChips(card) {
   const ext = card.ext || {};
   const chips = [];
   // attention leads, always: it is the one badge that means "a human or agent must act"
@@ -1897,6 +2216,14 @@ function cardEl(card) {
     const known = knownAssignees.includes(a);
     chips.push(`<span class="chip ${known ? "" : "unknown"}" style="--chip-h:${agentHue(a)}"><span class="cdot"></span>${esc(a)}</span>`);
   }
+  return chips;
+}
+
+function cardEl(card) {
+  const el = document.createElement("div");
+  el.className = "card"; el.draggable = true; el.dataset.id = card.id;
+  const ext = card.ext || {};
+  const chips = actorChips(card);
   // first-class card.priority (0-10, higher = more urgent) wins; the ext.hermes/ext.work
   // priorities are the older backend-supplied ones, kept as a fallback for legacy cards.
   const prio = card.priority || ((ext.hermes || {}).priority ?? (ext.work || {}).priority);
@@ -1904,6 +2231,36 @@ function cardEl(card) {
   if (ext["kanban_pro.scheme"]) chips.push(`<span class="chip"><span class="cdot"></span>${esc(ext["kanban_pro.scheme"])}</span>`);
   const retry = (ext.work || {}).retry_at;
   if (retry) chips.push(`<span class="chip" style="--chip-h:200"><span class="cdot"></span>📅 ${esc(new Date(retry * 1000).toLocaleString())}</span>`);
+
+  /* PARENT vs SUBCARD. A parent and its children read as duplicates on the board — the child is
+     routinely the parent's own title behind a [BUILD]/[FIX] prefix — so a board with a lot of
+     breakdown looks like twice the work it holds. The chip says which one you are looking at,
+     and `.card.isSub` indents the tile so a subcard is subordinate at a glance, before reading.
+     `_kin` is attached by the snapshot; a board whose backend cannot report it simply has none. */
+  const kin = ext._kin;
+  if (kin) {
+    if (kin.children != null) {
+      /* "parent of 3" and "part of X" — deliberately DIFFERENT nouns. The first pass said
+         "1 subcard" on the parent and "subcard" on the child, so both chips led with the same
+         word and you had to count the digits to tell which end of the pair you were holding. */
+      const hidden = (kin.children_total || 0) - kin.children;
+      chips.push(`<span class="chip kinPar" title="This is a PARENT — the work itself lives in its ${
+        esc(kin.children_total)} subcard${kin.children_total === 1 ? "" : "s"}${
+        hidden > 0 ? ` (${esc(hidden)} on another board)` : ""}. Hover to light them up."
+        ><span class="cdot"></span>⑂ parent of ${esc(kin.children_total)}</span>`);
+    }
+    if (kin.parent) {
+      el.classList.add("isSub");
+      el.dataset.kinParent = kin.parent;      // the hover highlight resolves relatives from this
+      // name the parent when we can see it — "part of LETU-340" beats "subcard", because it
+      // tells you WHICH card this is a piece of without opening anything
+      const ref = kin.parent_on_board ? shortRef(cardTitleById(kin.parent)) : "";
+      chips.push(`<span class="chip kinSub" title="This is a SUBCARD — a piece of ${
+        kin.parent_on_board ? "another card on this board" : "a card on another board"
+      }, not a job of its own. Hover to light up its parent."><span class="cdot"></span>↳ part of ${
+        ref ? esc(ref) : "another card"}</span>`);
+    }
+  }
 
   // the card's accent = its primary agent's hue (attention overrides to amber): the left edge
   // alone tells you who owns the card, without reading a word of it
@@ -1930,19 +2287,50 @@ function cardEl(card) {
   // The tile itself opens the dialog; the MR pill must not, or the one click that should
   // leave for GitLab lands you back inside the UI you were trying to skip.
   el.querySelector(".mrTile")?.addEventListener("click", ev => ev.stopPropagation());
-  el.querySelector(".copy").addEventListener("click", async ev => {
-    ev.stopPropagation();                     // the card itself opens the dialog on click
-    const btn = ev.currentTarget;
-    try { await navigator.clipboard.writeText(card.id); } catch { return toast("clipboard blocked"); }
-    btn.textContent = "copied ✓"; btn.classList.add("copied");
-    setTimeout(() => { btn.textContent = "copy id"; btn.classList.remove("copied"); }, 1400);
-  });
+  wireCopyId(el, card.id);
+  /* Hovering a card lights up its parent or its children, wherever they are on the board. The
+     pair is usually a lane or two apart, so the chip alone still leaves you scanning for the
+     other half; this answers "which one is it" by pointing at it. Cleared globally rather than
+     per-element, so a pointer that leaves during a re-render cannot strand a lit card. */
+  if (kin) {
+    el.addEventListener("mouseenter", () => {
+      for (const r of kinRelatives(el)) r.classList.add("kinLit");
+    });
+    el.addEventListener("mouseleave", () => {
+      for (const r of document.querySelectorAll(".card.kinLit")) r.classList.remove("kinLit");
+    });
+  }
   el.addEventListener("dragstart", ev => { ev.dataTransfer.setData("text/plain", card.id); beginDrag(card.id); });
   el.addEventListener("dragend", endDrag);
-  el.addEventListener("click", () => openCard(card.id));
+  el.addEventListener("click", () => openUnlessSelecting(card.id));
   return el;
 }
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+//: the title of any card in the current snapshot — `dashCards` is the same list the lanes render
+const cardTitleById = id => (dashCards || []).find(c => c.id === id)?.title || "";
+/* The shortest thing that still identifies a card: its ticket key when it has one ("LETU-340",
+   and the [BUILD] prefix must not swallow it), else the head of the title. A chip has room for a
+   reference, not for a sentence. */
+const shortRef = title => {
+  const t = String(title || "");
+  const key = t.match(/\b([A-Z][A-Z0-9]*-\d+)\b/);
+  // .trim() AFTER the slice too: cutting at 20 chars routinely lands mid-gap and left the chip
+  // reading "part of Classify User-Agent " with a hanging space before the closing bracket.
+  return key ? key[1] : (t.split(/[:—–]/)[0].trim().slice(0, 20).trim() || "");
+};
+
+/* Every rendered card this one is family with: its parent, and any of its children on screen.
+   Read off the DOM rather than a second index, so it cannot disagree with what is displayed. */
+function kinRelatives(el) {
+  const id = el.dataset.id, parentId = el.dataset.kinParent, out = [];
+  if (parentId) {
+    const p = document.querySelector(`.card[data-id="${CSS.escape(parentId)}"]`);
+    if (p) out.push(p);
+  }
+  if (id) out.push(...document.querySelectorAll(`.card[data-kin-parent="${CSS.escape(id)}"]`));
+  return out;
+}
 
 /* Minimal, dependency-free markdown for card descriptions + comments. HTML is escaped
    FIRST, then a safe subset is applied — headings, bold/italic, inline + fenced code,
@@ -2114,6 +2502,8 @@ async function refresh() {
   const root = $("board");
   root.innerHTML = "";
   const f = filterState();
+  root.classList.toggle("tasksView", viewMode === "tasks");
+  if (viewMode === "tasks") { renderTasks(root, snap, f); connect(); return; }
   for (const col of [...snap.board.columns].sort((a, b) => a.order - b.order)) {
     // hide done: terminal lanes (done + canceled/won't-do) — reduces end-of-pipeline clutter
     if (f.done && (col.category === "done" || col.category === "canceled")) continue;
@@ -2133,12 +2523,26 @@ async function refresh() {
     el.dataset.colId = col.id;
     el.dataset.order = col.order;
     el.style.setProperty("--lane-h", laneHue(col));
+    /* The blocked LANE always undercounts blockage: raising a flag does not move a card, so
+       most flags stand wherever the agent stopped (running, done, even won't-do). The ghost
+       count keeps the lane honest about what it cannot hold — the flags parked elsewhere. */
+    let ghost = 0;
+    if (col.name.toLowerCase() === "blocked") {
+      ghost = snap.cards.filter(c => {
+        const here = (c.placements || []).filter(p => p.board_id === boardId);
+        if (!here.length || here.some(p => p.column_id === col.id)) return false;
+        const att = (c.ext || {})["kanban_pro.attention"];
+        return (att && (att.severity || "block") === "block")
+            || ((((c.ext || {}).work_report || {}).questions) || []).some(isOpenQuestion);
+      }).length;
+    }
     el.innerHTML = `<h2 title="click to fold this lane">
                       <span class="laneDot"></span>
                       <span class="laneName">${esc(col.name)}</span>
                       <span class="laneCount">${cards.length}${col.wip_limit ? "/" + col.wip_limit : ""}</span>
+                      ${ghost ? `<span class="laneGhost" title="${esc(ghost)} card${ghost === 1 ? " is" : "s are"} block-flagged or waiting on an answer while parked in ANOTHER lane — the tasks view lists them first">+${esc(ghost)} elsewhere</span>` : ""}
                     </h2>`;
-    el.querySelector("h2").addEventListener("click", () => { toggleCollapsed(col.id); refresh(); });
+    el.querySelector("h2").addEventListener("click", () => { toggleStored(COLLAPSE_KEY, col.id); refresh(); });
     const list = document.createElement("div");
     list.className = "cards";
     for (const c of cards) {
@@ -2151,6 +2555,481 @@ async function refresh() {
     root.appendChild(el);
   }
   connect();
+}
+
+/* --- tasks view -------------------------------------------------------------------------
+   The same snapshot, transposed: grouped by FAMILY (parent card + its subcards) instead of by
+   lane. The lanes answer "what is each state holding"; this answers "how is this task going" —
+   a question that is unreadable in lane-major layout the moment one task's subcards sit in
+   three different lanes. Pure client-side projection of `_kin`: no extra endpoint, and a board
+   with no kinship at all degrades to a flat list of single cards. */
+const TASK_FOLD_KEY = "kanban-pro-tasks-folded";
+const farOpen = new Set();   // parents whose off-board children are expanded; survives re-renders
+
+function cardColumn(card) {
+  const p = (card.placements || []).find(p => p.board_id === boardId);
+  return p ? ((lastBoard || {}).columns || []).find(c => c.id === p.column_id) : null;
+}
+
+function renderTasks(root, snap, f) {
+  const byId = new Map(snap.cards.map(c => [c.id, c]));
+  const kids = new Map();                              // parent id → on-board children
+  for (const c of snap.cards) {
+    const par = ((c.ext || {})._kin || {}).parent;
+    if (par && byId.has(par)) {
+      if (!kids.has(par)) kids.set(par, []);
+      kids.get(par).push(c);
+    }
+  }
+  // subcards read as a pipeline: lane progression first, recency breaking the ties
+  for (const list of kids.values()) list.sort((a, b) => {
+    const oa = (cardColumn(a) || {}).order ?? 0, ob = (cardColumn(b) || {}).order ?? 0;
+    return (oa - ob) || String(b.updated_at ?? "").localeCompare(String(a.updated_at ?? ""));
+  });
+
+  const terminal = c => ["done", "canceled"].includes((cardColumn(c) || {}).category);
+  const families = [], singles = [];
+  for (const c of snap.cards) {
+    const kin = (c.ext || {})._kin;
+    if (kin && kin.parent && byId.has(kin.parent)) continue;   // rendered under its parent
+    (kin ? families : singles).push(c);
+  }
+
+  // depth-first flatten, cycle-proof: a bad relation edge must cost a row, never the board
+  const flatten = top => {
+    const rows = [], seen = new Set();
+    const walk = (c, depth) => {
+      if (seen.has(c.id)) return;
+      seen.add(c.id);
+      rows.push([c, depth]);
+      for (const k of kids.get(c.id) || []) walk(k, depth + 1);
+    };
+    walk(top, 0);
+    return rows;
+  };
+
+  /* A family is filtered as a WHOLE: done-children of a live task stay visible — they are the
+     progress — and only a task finished end-to-end disappears under the done filter. The family
+     SORTS and SPEAKS by its loudest member's verdict (rank 0 = a human must act). */
+  const packs = families.map(top => {
+    const rows = flatten(top);
+    const loud = rows.map(([c]) => taskVerdict(c)).sort((a, b) => a.rank - b.rank)[0];
+    return {
+      top, rows, loud,
+      ts: Math.max(...rows.map(([c]) => +new Date(c.updated_at || c.created_at || 0))),
+    };
+  }).filter(p => {
+    if (f.done && p.rows.every(([c]) => terminal(c))) return false;
+    if (f.stale === "hide" && p.rows.every(([c]) => isStale(c))) return false;
+    return true;
+  }).sort((a, b) => (a.loud.rank - b.loud.rank) || (b.ts - a.ts));
+
+  let flat = singles.map(c => ({ c, v: taskVerdict(c) }));
+  if (f.done) flat = flat.filter(x => !terminal(x.c));
+  if (f.stale === "hide") flat = flat.filter(x => !isStale(x.c));
+  flat.sort((a, b) => (a.v.rank - b.v.rank)
+    || String(b.c.updated_at ?? "").localeCompare(String(a.c.updated_at ?? "")));
+
+  const section = label => {
+    const h = document.createElement("div");
+    h.className = "tSection"; h.textContent = label;
+    root.appendChild(h);
+  };
+  const folded = storedSet(TASK_FOLD_KEY);
+  if (!packs.length && !flat.length) {
+    // an empty view must say WHY it is empty — the filters hiding everything looks identical
+    const note = document.createElement("div");
+    note.className = "tSection";
+    note.textContent = snap.cards.length
+      ? "every card is hidden by the done / stale filters"
+      : "no cards on this board";
+    root.appendChild(note);
+    return;
+  }
+  if (packs.length && flat.length) section("tasks with subcards");
+  for (const p of packs) {
+    const fam = document.createElement("div");
+    fam.className = "tFam" + (folded.has(p.top.id) ? " folded" : "");
+    // the card wears its verdict: left edge + glow take the loudest member's hue, so the page
+    // reads as a heat map of "where am I needed" before a single word is read
+    fam.style.setProperty("--v-h", p.loud.h);
+    fam.appendChild(famHeader(p, kids, f));
+    const next = famNext(p.loud, p.top.id);
+    if (next) fam.appendChild(next);
+    /* the working animal spans the header + status rows at the card's right edge — big enough
+       to be company; the rows reserve its corner via .hasAnim so text never runs under it.
+       ANY member's live claim promotes here (root first by row order); with several claims the
+       corner shows the first and the other runners stay named by their rows' ▶ chips. */
+    const claim = ((p.rows.map(([c]) => c).find(c => (c.ext || {})._claim) || {}).ext || {})._claim;
+    if (claim) {
+      fam.classList.add("hasAnim");
+      const anim = document.createElement("span");
+      anim.className = "agentAnim famAnim";
+      anim.hidden = true;
+      fam.appendChild(anim);
+      paintAgentAnim(anim, claim.owner);
+    }
+    for (const [c, depth] of p.rows) if (depth) fam.appendChild(taskRow(c, depth, p, f));
+    root.appendChild(fam);
+  }
+  if (packs.length && flat.length) section("single cards");
+  if (flat.length) {
+    const box = document.createElement("div");
+    box.className = "tFam";
+    for (const x of flat) box.appendChild(singleRow(x.c, x.v, f));
+    root.appendChild(box);
+  }
+  syncChatHighlight();   // rows were just rebuilt; re-point the chat's light at its task
+}
+
+/* Titles inside a family are near-duplicates of the root's ("[BUILD] <root title>"), so a child
+   row shows only what it ADDS: its title minus the root's, or the full title when they don't
+   overlap. "[BUILD] LETU-350: x" under "LETU-350: x" reads as just "[BUILD]". */
+function dedupeTitle(title, rootTitle) {
+  const i = title.indexOf(rootTitle);
+  if (i < 0) return title;
+  const rest = (title.slice(0, i) + title.slice(i + rootTitle.length)).trim();
+  return rest || title;
+}
+
+// what to do next when neither the flag nor the worker's handoff says — derived from the rank
+const NEXT_BY_RANK = {
+  1: "waits on the flagged actor",
+  2: "send it for another pass",
+  4: "have the required checks run",
+  5: "waits for dispatch — nothing needed from you yet",
+  6: "advance or archive it",
+};
+
+/* Per-card verdict for this view. statusLine() is the dialog's one-sentence synthesis
+   (question > flag > running claim > checks > verdict); this wraps it with the one thing it
+   cannot see — the LANE: a human-gate lane is "waiting on you" even with no flag raised, and a
+   started lane with no live claim and a day of silence is "stalled", whatever the lane's name
+   promises (LETU-348 sat four days in `running` wearing a BLOCK flag). Rank 0 is loudest; a
+   family speaks with its loudest member's voice. */
+function taskVerdict(card) {
+  const ext = card.ext || {};
+  const col = cardColumn(card) || {};
+  const sl = statusLine(card, ext, ext._claim, []);
+  const when = age(card.updated_at || card.created_at);
+  const idleMs = Date.now() - new Date(card.updated_at || card.created_at || Date.now()).getTime();
+  const gate = (((lastBoard || {}).ext || {}).human_gates || {})[col.id];
+  // lead with the QUESTION/REASON itself, not the fact that there is one — the generic sentence
+  // (or the dialog's "answer it above") makes you open the card to learn what this line could say
+  const q = (((ext.work_report || {}).questions) || []).find(isOpenQuestion);
+  const att = ext["kanban_pro.attention"];
+  const who = String((q && q.for_actor) || (att && att.for) || "").split(":").pop();
+  const detail = stripMd(String((q && (q.question || q.text)) || (att && att.reason) || "")).slice(0, 220);
+  if (sl.act)
+    return { rank: 0, label: "needs you", h: 70, act: true,
+             text: detail ? `Waiting on your answer: ${detail}` : sl.text,
+             next: sl.next || "" };
+  if (att || q)
+    return { rank: 1, label: `blocked ${when}`, h: 45, act: false,
+             text: detail ? `Blocked — waiting on ${who || "an agent"}: ${detail}` : sl.text,
+             next: sl.next || NEXT_BY_RANK[1] };
+  if (gate && !ext._claim)
+    return { rank: 0, label: "on you", h: 300, act: true, text: `Waiting on you — ${gate}.`, next: "" };
+  if (ext._claim)
+    return { rank: 3, label: "running", h: 150, act: false, text: sl.text, next: "" };
+  if (col.category === "done" || col.category === "canceled")
+    return { rank: 7, label: col.category === "done" ? "done" : "won't do",
+             h: col.category === "done" ? 150 : 25, act: false, text: "", next: "" };
+  /* "Stalled" is a MECHANICAL smell (started lane, no claim, a day of silence) — but a card
+     whose own report tells a real story (plan complete, verified, checks failed) is NOT stalled,
+     it is finished-and-parked, and "re-dispatch it" would be wrong advice (LETU-347 was parked
+     on purpose, waiting on the customer, while this line demanded a re-dispatch). The lane's
+     silence only wins when the report says nothing; otherwise the report speaks and the parking
+     is confessed beside it. */
+  const idle = col.category === "started" && idleMs > 24 * 3600 * 1000;
+  if (idle && sl.h === 260)
+    return { rank: 2, label: `stalled ${when}`, h: 25, act: false,
+             text: `Stalled — parked in "${col.name || "?"}" for ${when} with nobody on it.`,
+             next: "re-dispatch it, or move it back to ready" };
+  const rank = sl.h === 15 ? 2 : sl.h === 200 ? 3 : sl.h === 150 ? 6 : sl.h === 70 ? 4 : 5;
+  const label = { 2: "needs fix", 3: "in progress", 4: "unverified", 5: "waiting", 6: "verified" }[rank];
+  // a drafted outward reply sitting in the handoff IS the next human step, wherever ranks land
+  const ho = ((ext.work_report || {}).handoff) || {};
+  const draft = ho.proposed_comment && ho.proposed_comment.state === "draft"
+    ? "a drafted customer reply waits on the card — review & send it, then advance" : "";
+  return { rank, label: idle ? `${label} · ${when}` : label, h: sl.h, act: false,
+           text: idle ? `${sl.text} Parked in "${col.name || "?"}" for ${when}.` : sl.text,
+           next: draft || sl.next || NEXT_BY_RANK[rank] || "" };
+}
+
+function rollupHtml(children) {
+  return `<span class="tRoll">` + children.map(k => {
+    const kc = cardColumn(k);
+    return `<i style="--seg-h:${kc ? laneHue(kc) : 260}" title="${esc(k.title)} — ${esc((kc || {}).name || "?")}"></i>`;
+  }).join("") + `</span>`;
+}
+
+/* The family header IS the task: identity once, the verdict, how far along the pieces are.
+   Everything below it is detail. */
+function famHeader(p, kids, f) {
+  const card = p.top, v = p.loud, ext = card.ext || {}, kin = ext._kin || {};
+  const el = document.createElement("div");
+  el.className = "tRow tHead";
+  el.dataset.id = card.id;
+  if (f.stale === "dim" && isStale(card)) el.classList.add("stale");
+  const children = kids.get(card.id) || [];
+  const far = (kin.children_total || 0) - (kin.children || 0);
+  const mr = cardMrLink(card);
+  el.innerHTML = `
+    ${(children.length || far > 0) ? `<span class="tCaret" title="fold this task">▾</span>` : ""}
+    <span class="tVerdict" style="--v-h:${v.h}">${esc(v.label)}</span>
+    <span class="tTitle" title="${esc(card.title)}">${esc(card.title)}</span>
+    ${kin.parent && !kin.parent_on_board ? `<span class="chip kinSub" title="This is a piece of a card on another board."><span class="cdot"></span>↳ part of another board's card</span>` : ""}
+    ${children.length ? rollupHtml(children) : ""}
+    ${far > 0 ? `<button type="button" class="tMore" title="this task has ${far} subcard${far === 1 ? "" : "s"} on another board — click to show them">+${far} elsewhere</button>` : ""}
+    ${mr ? `<a class="mrTile${isCreateForm(mr) ? " isForm" : ""}" href="${esc(mr)}" target="_blank" rel="noopener">${mrLabel(mr)}</a>` : ""}
+    <button type="button" class="tChatBtn${(ext["verde.chat"] || {}).session ? " has" : ""}" title="${(ext["verde.chat"] || {}).session ? "open this card's chat with verde" : "start a chat with verde about this task"}">💬</button>
+    <button type="button" class="copy" title="Copy card id">copy id</button>
+    <span class="tWhen">${age(card.updated_at || card.created_at)}</span>`;
+  wireCopyId(el, card.id);
+  const chatB = el.querySelector(".tChatBtn");
+  if (chatB) chatB.addEventListener("click", ev => {
+    ev.stopPropagation();
+    openChatDock(card.id, shortRef(card.title) || card.id.slice(0, 8));
+  });
+  el.addEventListener("click", () => openUnlessSelecting(card.id));
+  const caret = el.querySelector(".tCaret");
+  if (caret) caret.addEventListener("click", ev => {
+    ev.stopPropagation();
+    el.closest(".tFam").classList.toggle("folded", toggleStored(TASK_FOLD_KEY, card.id).has(card.id));
+  });
+  const mrEl = el.querySelector(".mrTile");
+  if (mrEl) mrEl.addEventListener("click", ev => ev.stopPropagation());
+  const more = el.querySelector(".tMore");
+  if (more) more.addEventListener("click", ev => {
+    ev.stopPropagation();
+    farOpen.add(card.id);
+    more.remove();
+    expandFar(card, el, 0);
+  });
+  // the live re-render rebuilds every row; a family you expanded stays expanded
+  if (far > 0 && farOpen.has(card.id)) { if (more) more.remove(); expandFar(card, el, 0); }
+  return el;
+}
+
+/* Status sentence + the move, one line under the header. The loudest member speaks; the
+   handoff's own "next" is appended only when the sentence doesn't already contain it. */
+function famNext(v, rootId) {
+  const line = [v.text, v.next && !(v.text || "").includes(v.next) ? `→ ${v.next}` : ""]
+    .filter(Boolean).join("  ");
+  if (!line) return null;
+  const el = document.createElement("div");
+  el.className = "tNext" + (v.act ? " onYou" : "");
+  el.textContent = line;
+  el.addEventListener("click", () => openUnlessSelecting(rootId));
+  return el;
+}
+
+function taskRow(card, depth, p, f) {
+  const el = document.createElement("div");
+  const ext = card.ext || {};
+  el.className = "tRow sub";
+  el.dataset.id = card.id;
+  el.style.setProperty("--depth", depth);
+  if (f.stale === "dim" && isStale(card)) el.classList.add("stale");
+  const col = cardColumn(card);
+  const chips = [];
+  if (ext["kanban_pro.attention"]) {
+    const sev = ext["kanban_pro.attention"].severity || "block";
+    chips.push(`<span class="chip attn"><span class="cdot"></span>${esc(sev)}</span>`);
+  }
+  if (ext._claim) chips.push(`<span class="chip live"><span class="cdot"></span>▶ ${esc(String(ext._claim.owner).split(":").pop())}</span>`);
+  const mr = cardMrLink(card);
+  el.innerHTML = `
+    <span class="tLane" style="--lane-h:${col ? laneHue(col) : 260}">${esc((col || {}).name || "?")}</span>
+    <span class="tTitle" title="${esc(card.title)}">${esc(dedupeTitle(card.title, p.top.title))}</span>
+    ${chips.join("")}
+    ${mr ? `<a class="mrTile" href="${esc(mr)}" target="_blank" rel="noopener">${mrLabel(mr)}</a>` : ""}
+    <button type="button" class="copy" title="Copy card id">copy id</button>
+    <span class="tWhen">${age(card.updated_at || card.created_at)}</span>`;
+  wireCopyId(el, card.id);
+  el.addEventListener("click", () => openUnlessSelecting(card.id));
+  const mrEl = el.querySelector(".mrTile");
+  if (mrEl) mrEl.addEventListener("click", ev => ev.stopPropagation());
+  return el;
+}
+
+/* A single card is a family of one: verdict pill, title, and the status+move inline. */
+function singleRow(card, v, f) {
+  const el = document.createElement("div");
+  const ext = card.ext || {};
+  el.className = "tRow tSingle";
+  el.style.setProperty("--v-h", v.h);   // each single row wears its own verdict edge
+  el.dataset.id = card.id;
+  if (f.stale === "dim" && isStale(card)) el.classList.add("stale");
+  const mr = cardMrLink(card);
+  const line = [v.text, v.next && !(v.text || "").includes(v.next) ? `→ ${v.next}` : ""]
+    .filter(Boolean).join("  ");
+  el.innerHTML = `
+    <span class="tVerdict" style="--v-h:${v.h}">${esc(v.label)}</span>
+    <span class="tTitle" title="${esc(card.title)}">${esc(card.title)}</span>
+    ${line ? `<span class="tNextI${v.act ? " onYou" : ""}" title="${esc(line)}">${esc(line)}</span>` : ""}
+    ${mr ? `<a class="mrTile" href="${esc(mr)}" target="_blank" rel="noopener">${mrLabel(mr)}</a>` : ""}
+    <button type="button" class="tChatBtn${(ext["verde.chat"] || {}).session ? " has" : ""}" title="${(ext["verde.chat"] || {}).session ? "open this card's chat with verde" : "start a chat with verde about this card"}">💬</button>
+    <button type="button" class="copy" title="Copy card id">copy id</button>
+    <span class="tWhen">${age(card.updated_at || card.created_at)}</span>`;
+  const chatB = el.querySelector(".tChatBtn");
+  if (chatB) chatB.addEventListener("click", ev => {
+    ev.stopPropagation();
+    openChatDock(card.id, shortRef(card.title) || card.id.slice(0, 8));
+  });
+  wireCopyId(el, card.id);
+  el.addEventListener("click", () => openUnlessSelecting(card.id));
+  const mrEl = el.querySelector(".mrTile");
+  if (mrEl) mrEl.addEventListener("click", ev => ev.stopPropagation());
+  return el;
+}
+
+/* --- chat with verde --------------------------------------------------------------------
+   One persistent opencode session per card (the server mints it and pins the id on the card),
+   plus a board-wide thread. deep-chat (CDN web component) renders the conversation; this code
+   only mounts it, routes turns through /api/verde/chat/{key}, and remembers the dock state.
+   The dock belongs to the tasks view; the card dialog carries the same chat as its Chat tab. */
+const CHAT_DOCK_KEY = "kanban-pro-chat-dock";
+let chatTarget = { key: "board", label: "board" };
+let chatOpen = false;
+
+function chatElement(key) {
+  const dc = document.createElement("deep-chat");
+  dc.connect = { handler: async (body, signals) => {
+    const text = (((body || {}).messages || [])[0] || {}).text || "";
+    try {
+      const r = await api(`/api/verde/chat/${encodeURIComponent(key)}`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      signals.onResponse({ text: r.reply });
+    } catch (e) { signals.onResponse({ error: e.message || "chat failed" }); }
+  } };
+  dc.chatStyle = { width: "100%", height: "100%", border: "none",
+                   backgroundColor: "transparent", fontFamily: "inherit" };
+  // deep-chat's default bubbles cap at ~60% width — in a 560px dock that is a canyon of
+  // dead margin beside every reply. Let text have the room it earns.
+  dc.messageStyles = { default: {
+    shared: { bubble: { color: "#e2e6ee", fontSize: "13px", maxWidth: "94%" } },
+    ai:     { bubble: { backgroundColor: "#252b36", maxWidth: "97%" } },
+    user:   { bubble: { backgroundColor: "#2e4569" } },
+  } };
+  dc.textInput = {
+    styles: { container: { backgroundColor: "#1a1f28", border: "1px solid #333c4a",
+                           boxShadow: "none", color: "#e2e6ee" } },
+    placeholder: { text: "message verde…", style: { color: "#67707f" } },
+  };
+  dc.introMessage = { text: key === "board"
+    ? "Board-wide thread with verde — it stays."
+    : "This thread is pinned to this card and stays with it." };
+  return dc;
+}
+
+async function mountChat(host, key) {
+  host.innerHTML = "";
+  // the component arrives via a deferred CDN script; give it a moment before declaring it gone
+  for (let i = 0; i < 20 && !customElements.get("deep-chat"); i++) {
+    await new Promise(r => setTimeout(r, 250));
+  }
+  if (!customElements.get("deep-chat")) {
+    // name only what is KNOWN: the element never registered. The first version of this message
+    // guessed "CDN unreachable" and sent the debugging at the network while the real fault was
+    // a missing type="module" on the script tag. An error message must not invent its cause.
+    host.innerHTML = `<div class="cdErr">chat component did not register —
+      check /vendor/deep-chat.js loads, and that its &lt;script&gt; tag says type="module"</div>`;
+    return;
+  }
+  const dc = chatElement(key);
+  try {
+    const h = await api(`/api/verde/chat/${encodeURIComponent(key)}`);
+    if ((h.messages || []).length) dc.history = h.messages;
+  } catch {}   // no history is a fine way to start a conversation
+  host.appendChild(dc);
+}
+
+function syncChatDock() {
+  const inTasks = viewMode === "tasks";
+  $("chatDock").hidden = !(inTasks && chatOpen);
+  $("chatRail").hidden = !(inTasks && !chatOpen);
+  document.body.classList.toggle("chatOpen", inTasks && chatOpen);
+  syncChatHighlight();
+}
+
+/* The open chat points back at its task: the family (or lone row) being talked about is lit
+   in the chat's green. Re-applied after every re-render, since the rows are rebuilt live. */
+function syncChatHighlight() {
+  for (const lit of document.querySelectorAll(".chatLit")) lit.classList.remove("chatLit");
+  if (!(chatOpen && viewMode === "tasks" && chatTarget.key !== "board")) return;
+  const row = document.querySelector(`#board .tRow[data-id="${CSS.escape(chatTarget.key)}"]`);
+  if (!row) return;
+  (row.classList.contains("tHead") ? row.closest(".tFam") : row).classList.add("chatLit");
+}
+
+function setChatOpen(open) {
+  chatOpen = open;
+  localStorage.setItem(CHAT_DOCK_KEY, JSON.stringify({ open, ...chatTarget }));
+  syncChatDock();
+}
+
+function openChatDock(key, label) {
+  chatTarget = { key, label };
+  $("chatTargetLbl").textContent = label;
+  setChatOpen(true);
+  mountChat($("chatHost"), key);
+}
+
+function initChatDock() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(CHAT_DOCK_KEY)) || {}; } catch {}
+  chatTarget = { key: saved.key || "board", label: saved.label || "board" };
+  chatOpen = !!saved.open;
+  $("chatTargetLbl").textContent = chatTarget.label;
+  $("chatHide").onclick = () => setChatOpen(false);
+  $("chatRail").onclick = () => { setChatOpen(true); mountChat($("chatHost"), chatTarget.key); };
+  $("chatBoardBtn").onclick = () => openChatDock("board", "board");
+  syncChatDock();
+  if (chatOpen) mountChat($("chatHost"), chatTarget.key);
+}
+
+//: which card the dialog's Chat tab is mounted for — live re-renders must not remount it
+//: under a draft being typed, so only a DIFFERENT card triggers a fresh mount
+let dlgChatFor = null;
+function mountDialogChat(cardId) {
+  if (dlgChatFor === cardId) return;
+  dlgChatFor = cardId;
+  mountChat($("dlgChatHost"), cardId);
+}
+
+/* Off-board children exist in `_kin` only as a count; their identity comes from the card's own
+   relations, fetched on demand. They render as `.far` rows — reachable, but not of this board. */
+async function expandFar(card, afterEl, depth) {
+  let d;
+  try { d = await api(`/api/cards/${card.id}`); } catch { return; }
+  const here = new Set((dashCards || []).map(c => c.id));
+  // land after the parent's whole on-board subtree, not between the parent and its first child
+  let anchor = afterEl;
+  while (anchor.nextElementSibling
+         && +(anchor.nextElementSibling.style.getPropertyValue("--depth") || 0) > depth) {
+    anchor = anchor.nextElementSibling;
+  }
+  for (const r of d.relations || []) {
+    if (relLabel(r, card.id) !== "subcard" || here.has(r.other_id)) continue;
+    if (!afterEl.parentElement
+        || afterEl.parentElement.querySelector(`.tRow.far[data-id="${CSS.escape(r.other_id)}"]`)) continue;
+    const row = document.createElement("div");
+    row.className = "tRow sub far";
+    row.dataset.id = r.other_id;
+    row.style.setProperty("--depth", depth + 1);
+    const chk = renderRelChecks(r.other_checks, true);
+    row.innerHTML = `<span class="lanePill tPill">elsewhere</span>
+                     <span class="tTitle" title="${esc(r.other_title)}">${esc(r.other_title)}</span>
+                     ${chk ? `<span class="relChks">${chk}</span>` : ""}
+                     <button type="button" class="copy" title="Copy card id">copy id</button>`;
+    wireCopyId(row, r.other_id);
+    row.addEventListener("click", () => openUnlessSelecting(r.other_id));
+    anchor.after(row); anchor = row;
+  }
 }
 
 function scheduleRefresh() {           /* debounce bursts of pushed events */
@@ -2388,13 +3267,8 @@ const REPORT_SECTION_LABELS = {
    card you open — the point is to hide a section you don't care to read, and that preference
    is about the section, not about one card. */
 const REPORT_COLLAPSE_KEY = "kanban-pro-report-collapsed";
-function collapsedSections() {
-  try { return new Set(JSON.parse(localStorage.getItem(REPORT_COLLAPSE_KEY)) || []); } catch { return new Set(); }
-}
 function toggleReportSection(kind) {
-  const collapsed = collapsedSections();
-  collapsed.has(kind) ? collapsed.delete(kind) : collapsed.add(kind);
-  localStorage.setItem(REPORT_COLLAPSE_KEY, JSON.stringify([...collapsed]));
+  const collapsed = toggleStored(REPORT_COLLAPSE_KEY, kind);
   for (const el of document.querySelectorAll(`.reportSec[data-sec="${CSS.escape(kind)}"]`)) {
     el.classList.toggle("collapsed", collapsed.has(kind));
   }
@@ -2406,7 +3280,7 @@ function toggleReportSection(kind) {
 const SINGLETON_SECS = new Set(["about", "handoff", "verdict"]);
 function reportSection(kind, title, body) {
   const key = kind || "unknown";
-  const isCollapsed = collapsedSections().has(key);  // applied at render time, so no flash on open
+  const isCollapsed = storedSet(REPORT_COLLAPSE_KEY).has(key);  // applied at render time, so no flash on open
   return `<section class="reportSec${isCollapsed ? " collapsed" : ""}" data-sec="${esc(key)}">`
     + `<h4 class="hdr-${esc(key)}" onclick="toggleReportSection('${esc(key)}')" title="click to collapse">`
     + `<span class="secCaret">▾</span>${esc(title)}`
@@ -3357,7 +4231,7 @@ function renderFactsStrip(card, ext, activity, sessions, claim) {
   // time is counted separately and is not in this number.
   // HUMAN time, from worklog-pro's CONFIRMED days — beside agent time and never added to it.
   // An agent may work three cards at once, a person may not, so the two are different quantities
-  // at different rates; a single blended "spent" is what made a day's work read as 33 minutes.
+  // at different rates and a single blended "spent" is what made a day's work read as 33 minutes.
   // Keyed by the ticket in the card title, which is where the key reliably lives on this board.
   const tkey = (card.title || "").match(/\b([A-Z][A-Z0-9]+-\d+)\b/);
   const human = tkey ? humanMinutesByTicket[tkey[1]] : null;
@@ -3775,6 +4649,8 @@ function writeRoute() {
     if (activeTab === "session" && sessionRole) p.set("role", sessionRole);
   } else if ($("dashDlg").open) {
     p.set("view", "dash");
+  } else if (viewMode === "tasks") {
+    p.set("view", "tasks");
   }
   const next = "#" + p.toString();
   if (next !== location.hash) history.replaceState(null, "", next);
@@ -3786,6 +4662,8 @@ async function applyRoute() {
   routing = true;
   try {
     if (p.get("view") === "dash" && !card) { renderDash(); if (!$("dashDlg").open) $("dashDlg").showModal(); }
+    // a shared #view=tasks link lands on the tasks layout; the stored preference otherwise wins
+    if (p.get("view") === "tasks" && viewMode !== "tasks") setViewMode("tasks");
     if (card && card !== openCardId) {
       if ($("dashDlg").open) $("dashDlg").close();
       await openCard(card, { tab: p.get("tab"), role: p.get("role") });
@@ -4279,6 +5157,7 @@ async function openCard(id, opts = {}) {
     claimed: !!d.claim,
     comments: d.comments.length,
     activity: activity.length,
+    chat: true,          // a thread with verde can always be started
   });
 
   const dlg = $("cardDlg");
@@ -5080,9 +5959,9 @@ async function renderActiveRuns() {
                  onclick="$('dashDlg').close();openCard('${esc(c.id)}',{tab:'session',role:'worker'})">
       <span class="agentAnim" data-actor="${esc(owner)}" hidden></span>
       <div class="rtBody">
-        <div class="rtWho">${esc(who)}${run.model ? ` <span class="runModel">${esc(run.model)}</span>` : ""} <span class="rtVerb" data-actor="${esc(owner)}"></span>
-          <span class="rtLease">lease ${esc(leaseLeft(c.ext._claim.expires_at))}</span></div>
+        <div class="rtWho">${esc(who)}${run.model ? ` <span class="runModel">${esc(run.model)}</span>` : ""} <span class="rtVerb" data-actor="${esc(owner)}"></span></div>
         <div class="rtTitle">${esc(c.title)}</div>
+        <div class="rtLease">lease ${esc(leaseLeft(c.ext._claim.expires_at))}</div>
       </div>
     </div>`;
   }).join("");
@@ -5117,6 +5996,7 @@ const TABS = [
   { id: "session",  pane: "paneSession",  label: "Session log", hue: 150 },
   { id: "comments", pane: "paneComments", label: "Comments",    hue: 175 },
   { id: "activity", pane: "paneActivity", label: "Activity",    hue: 70 },
+  { id: "chat",     pane: "paneChat",     label: "Chat",        hue: 150 },
 ];
 /* Unseen activity: a tab you are NOT looking at should say when it gained something. The card
    re-renders on every change-feed event, so we remember the counts as of the last time each tab
@@ -5192,6 +6072,7 @@ function showTab(cardId) {
   if (activeTab === "session") tailSessionInto(cardId);   // only tail while the tab is open
   // a hidden pane has no height, so the scroll renderComments asked for was a no-op until now
   if (activeTab === "comments") scrollCommentsToEnd();
+  if (activeTab === "chat") mountDialogChat(cardId);      // lazy; survives live re-renders
 }
 
 /* --- session-log viewer: tail an agent's log; live-poll while its claim is held ---
@@ -5476,6 +6357,131 @@ $("commentForm").addEventListener("submit", async ev => {
   } catch (e) { toast(e.message); }
 });
 
+
+/* --- cross-board search ----------------------------------------------------------------
+   One field over every board this connection can see. The server ranks (id/key beats title
+   beats spec) rather than filters, so the top row is nearly always the one you meant — which
+   is why Enter opens it without you touching the arrows.
+
+   `searchSeq` exists because keystrokes race: type "AIR-29" and the request for "AIR-2" may
+   land after it. Without the guard the panel would settle on the OLDER query's results and
+   look like the search is simply wrong. */
+let searchRows = [], searchAt = -1, searchTimer = null, searchSeq = 0;
+
+function closeSearch() { $("sPanel").hidden = true; searchRows = []; searchAt = -1; }
+
+async function runSearch() {
+  const q = $("q").value.trim();
+  if (!q) { closeSearch(); return; }
+  const seq = ++searchSeq;
+  let d;
+  try { d = await api(`/api/search?q=${encodeURIComponent(q)}`); }
+  catch (e) { toast(e.message); return; }
+  if (seq !== searchSeq) return;               // a newer query already answered — drop this one
+  searchRows = d.rows || [];
+  searchAt = searchRows.length ? 0 : -1;
+  renderSearch(d);
+}
+
+function searchRowHtml(r, i) {
+  const where = `${esc(r.board)}${r.lane ? " › " + esc(r.lane) : ""}`;
+  return `<div class="sRow${i === searchAt ? " on" : ""}" data-i="${i}">
+    <div class="sTop"><span class="sKey">${esc(r.key || shortId(r.id))}</span>
+      <span class="sTtl">${esc(r.title)}</span></div>
+    <div class="sMeta"><b>${where}</b>
+      ${r.assignees && r.assignees.length ? `<span>${esc(r.assignees.join(", "))}</span>` : ""}
+      ${r.claim ? `<span class="sLive">● ${esc(r.claim)}</span>` : ""}
+      ${r.archived ? `<span class="sArch">archived</span>` : ""}
+      ${r.updated_at ? `<span>${age(r.updated_at)}</span>` : ""}</div>
+    ${r.snippet ? `<div class="sSnip">${esc(r.snippet)}</div>` : ""}
+  </div>`;
+}
+
+function renderSearch(d) {
+  const p = $("sPanel");
+  if (!searchRows.length) {
+    // Say what was actually looked at. "No results" over a scoped connection is ambiguous —
+    // it can mean the card isn't there OR that this connection cannot see its board.
+    p.innerHTML = `<div class="sNote">nothing matches “${esc(d.query)}” —
+      searched ${d.scanned} card${d.scanned === 1 ? "" : "s"} on ${d.boards} board${d.boards === 1 ? "" : "s"}</div>`;
+  } else {
+    const note = d.archived_only
+      ? `<div class="sNote">no live card matches — these are <b>archived</b></div>` : "";
+    p.innerHTML = note + searchRows.map(searchRowHtml).join("");
+  }
+  p.hidden = false;
+}
+
+/* A hit on another board opens ON that board: the detail panel's legal moves are board-scoped
+   (`/transitions?board_id=`), so opening a foreign card over the current board would offer the
+   wrong flow — or none. Switching first costs one refresh and leaves you somewhere coherent
+   when you close the panel. */
+async function openResult(r) {
+  closeSearch();
+  $("q").blur();
+  if (r.board_id && r.board_id !== boardId) {
+    boardId = r.board_id;
+    $("boardSel").value = boardId;
+    writeRoute();
+    await refresh();
+  }
+  await openCard(r.id);
+}
+
+function moveSearch(step) {
+  if (!searchRows.length) return;
+  searchAt = (searchAt + step + searchRows.length) % searchRows.length;
+  const p = $("sPanel");
+  [...p.querySelectorAll(".sRow")].forEach((el, i) => el.classList.toggle("on", i === searchAt));
+  const on = p.querySelector(".sRow.on");
+  if (on) on.scrollIntoView({ block: "nearest" });
+}
+
+$("q").addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(runSearch, 140);   // a full scan is ~30ms; this is for the network
+});
+$("q").addEventListener("focus", () => { if ($("q").value.trim()) runSearch(); });
+$("q").addEventListener("keydown", ev => {
+  if (ev.key === "ArrowDown") { ev.preventDefault(); moveSearch(1); }
+  else if (ev.key === "ArrowUp") { ev.preventDefault(); moveSearch(-1); }
+  else if (ev.key === "Enter") {
+    ev.preventDefault();
+    clearTimeout(searchTimer);
+    if (searchAt >= 0 && searchRows[searchAt]) openResult(searchRows[searchAt]);
+    else runSearch();                          // Enter before the debounce fired: search now
+  } else if (ev.key === "Escape") {
+    ev.preventDefault();                       // ...or Esc would bubble and close the board's dialogs
+    if ($("sPanel").hidden) { $("q").value = ""; $("q").blur(); } else closeSearch();
+  }
+});
+// mousedown, not click: the input's blur handler closes the panel, and blur wins the race
+$("sPanel").addEventListener("mousedown", ev => {
+  const row = ev.target.closest(".sRow");
+  if (!row) return;
+  ev.preventDefault();
+  openResult(searchRows[+row.dataset.i]);
+});
+$("q").addEventListener("blur", () => setTimeout(closeSearch, 0));
+
+/* `/` is the reflex on anything list-shaped; Ctrl/⌘-K is the one people bring from every other
+   tool. Ctrl-K also works over an open card — it closes it, because "find me another card" is
+   exactly what you mean when you press it while reading one. */
+document.addEventListener("keydown", ev => {
+  const tag = (document.activeElement || {}).tagName;
+  const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") {
+    ev.preventDefault();
+    if ($("cardDlg").open && !editing) $("cardDlg").close();
+    if ($("dashDlg").open) $("dashDlg").close();
+    $("q").focus(); $("q").select();
+  } else if (ev.key === "/" && !typing && !ev.ctrlKey && !ev.metaKey && !ev.altKey
+             && !$("cardDlg").open && !$("dashDlg").open) {
+    ev.preventDefault();
+    $("q").focus(); $("q").select();
+  }
+});
+
 /* Heal a stale board after the common freeze triggers — a backgrounded tab or a
    laptop that slept often kills the EventSource without a clean onerror. On regaining
    focus / connectivity, refresh() re-fetches the snapshot and (via connect()) revives
@@ -5486,6 +6492,8 @@ window.addEventListener("online", refresh);
 (async () => {
   try {
     initFilters();
+    initViewSeg();
+    initChatDock();
     initIconTheme();
     // a board named in the URL must win over the first board in the list — otherwise a refresh on
     // a second board silently snaps you back to the first one

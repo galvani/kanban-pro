@@ -539,6 +539,9 @@ class AugmentingBackend:
     async def list_relations(self, card_id: str) -> list[Relation]:
         return await self._route(Capability.RELATIONS).list_relations(card_id)
 
+    async def list_relations_for_board(self, board_id: str) -> list[Relation]:
+        return await self._route(Capability.RELATIONS).list_relations_for_board(board_id)
+
     async def add_relation(self, relation: Relation) -> Relation:
         return await self._route(Capability.RELATIONS).add_relation(relation)
 
