@@ -306,6 +306,8 @@
   .tRow.far { opacity: 0.8; }   /* a child living on another board: reachable, not of this board */
   .tCaret { flex: none; width: 15px; text-align: center; color: oklch(0.58 0.01 260);
             font-size: 10px; transition: transform .15s; }
+  /* childless rows carry an empty caret slot so every badge starts at the same x */
+  .tCaret.pad { visibility: hidden; }
   .tFam.folded .tCaret { transform: rotate(-90deg); }
   .tFam.folded .tRow.sub { display: none; }
   /* the working animal — the same creature as ACTIVE RUNS. Motion = an agent is truly on it.
@@ -2776,7 +2778,7 @@ function famHeader(p, kids, f) {
   const far = (kin.children_total || 0) - (kin.children || 0);
   const mr = cardMrLink(card);
   el.innerHTML = `
-    ${(children.length || far > 0) ? `<span class="tCaret" title="fold this task">▾</span>` : ""}
+    ${(children.length || far > 0) ? `<span class="tCaret" title="fold this task">▾</span>` : `<span class="tCaret pad"></span>`}
     <span class="tVerdict" style="--v-h:${v.h}">${esc(v.label)}</span>
     <span class="tTitle" title="${esc(card.title)}">${esc(card.title)}</span>
     ${kin.parent && !kin.parent_on_board ? `<span class="chip kinSub" title="This is a piece of a card on another board."><span class="cdot"></span>↳ part of another board's card</span>` : ""}
@@ -2793,7 +2795,7 @@ function famHeader(p, kids, f) {
     openChatDock(card.id, shortRef(card.title) || card.id.slice(0, 8));
   });
   el.addEventListener("click", () => openUnlessSelecting(card.id));
-  const caret = el.querySelector(".tCaret");
+  const caret = el.querySelector(".tCaret:not(.pad)");
   if (caret) caret.addEventListener("click", ev => {
     ev.stopPropagation();
     el.closest(".tFam").classList.toggle("folded", toggleStored(TASK_FOLD_KEY, card.id).has(card.id));
