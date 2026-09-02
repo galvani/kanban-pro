@@ -156,9 +156,14 @@ def _validate_report(report: Mapping[str, Any]) -> None:
             raise Conflict(
                 f"unknown work_report section {section!r}; expected one of {sorted(VALID_SECTIONS)}"
             )
+        # `str` is allowed because WORK_REPORT_SCHEMA has always advertised the singletons as
+        # "object|string" and the dashboard renders both — this validator was the only thing
+        # that disagreed, and a refusal contradicting the published shape is unactionable.
         if section in SINGLETON_SECTIONS:
-            if not isinstance(value, Mapping):
-                raise Conflict(f"work_report section {section!r} is a singleton — pass an object")
+            if not isinstance(value, Mapping | str):
+                raise Conflict(
+                    f"work_report section {section!r} is a singleton — pass an object or a string"
+                )
         elif not isinstance(value, list):
             raise Conflict(f"work_report section {section!r} is a list — pass a list of items")
 

@@ -22,6 +22,8 @@ exported. Convention for every kanban-pro-owned namespace:
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
@@ -110,7 +112,10 @@ WORK_REPORT_SCHEMA: dict[str, object] = {
     },
     "write_rules": [
         "Use record_work_report; never rewrite the whole ext.work_report blob by hand.",
-        "List sections are upserted by stable item id.",
+        "List sections are upserted by stable item id. An item with no id gets one derived "
+        "from its content — supply your own only when you mean to revise that item later.",
+        "A list item may be a plain string; it is stored as {text: <it>}. Prefer the shape "
+        "you can emit correctly over the richest one you can nearly emit.",
         "Singleton sections are replaced as current state.",
         "Every successful write emits a work_report.updated changelog event.",
         "Use raise_attention only as the signal; put actual questions in questions[].",
@@ -147,16 +152,44 @@ def _migrate_report(report: dict[str, Any]) -> dict[str, Any]:
     return report
 
 
+def _normalise_item(item: Mapping[str, object] | str) -> dict[str, Any]:
+    """One report item in whichever shape the caller could actually produce.
+
+    A bare string becomes `{"text": <it>}`. That exists because the depth of a section
+    item is what small models fail on: asked for `[{"id": …, "text": …}]` they emit
+    mangled JSON (keys re-quoted inside their own values) and then retry the identical
+    broken call forever, because a malformed argument reads the same as a rejected one.
+    A list of sentences is a shape they can hit, and the UI renders `text` already.
+    """
+    if isinstance(item, str):
+        if not item.strip():
+            raise Conflict("work_report item is an empty string — there is nothing to record")
+        return {"text": item.strip()}
+    if isinstance(item, Mapping):
+        return dict(item)
+    raise Conflict("work_report item must be an object or a string")
+
+
 def _item_id(item: Mapping[str, object]) -> str:
+    """The upsert key for a list item, DERIVED from its content when the caller gave none.
+
+    Derived rather than random so the operation stays idempotent: the same finding sent
+    twice updates one row instead of appending a second. The cost is that an item whose
+    text later changes lands as a new row — an author who needs to revise one by id must
+    supply that id, exactly as before. Refusing instead (which is what this did) cost a
+    signals worker 210 identical retries and lost the analysis it was carrying.
+    """
     raw = item.get("id")
-    if not isinstance(raw, str) or not raw.strip():
-        raise Conflict("work_report list items require a non-empty string id")
-    return raw.strip()
+    if isinstance(raw, str) and raw.strip():
+        return raw.strip()
+    seed = json.dumps({k: v for k, v in item.items() if k != "id"}, sort_keys=True, default=str)
+    return "auto-" + hashlib.sha1(seed.encode()).hexdigest()[:10]
 
 
 def _merge_section(
-    report: dict[str, Any], section: str, op: str, item: Mapping[str, object]
+    report: dict[str, Any], section: str, op: str, item: Mapping[str, object] | str
 ) -> tuple[dict[str, Any], str | None]:
+    item = _normalise_item(item)
     if section.startswith("_"):
         raise Conflict(f"work_report section {section!r} is reserved (underscore = metadata)")
     if section not in VALID_SECTIONS:
@@ -173,6 +206,10 @@ def _merge_section(
         return merged, None
 
     item_id = _item_id(item)
+    # The id is STAMPED onto the row, not just used to find it: a derived id that never
+    # reached storage made every re-send append a second copy, because the next lookup
+    # had nothing to match on.
+    item = {**deepcopy(dict(item)), "id": item_id}
     current = merged.get(section)
     rows = deepcopy(current) if isinstance(current, list) else []
     idx = next(
@@ -183,10 +220,10 @@ def _merge_section(
         if idx is not None:
             rows.pop(idx)
     elif idx is None:
-        rows.append(deepcopy(dict(item)))
+        rows.append(item)
     else:
         old = rows[idx] if isinstance(rows[idx], dict) else {}
-        rows[idx] = {**old, **deepcopy(dict(item))}
+        rows[idx] = {**old, **item}
     merged[section] = rows
     return merged, item_id
 
@@ -195,14 +232,13 @@ async def record_work_report(
     backend: KanbanBackend,
     card_id: str,
     section: str,
-    item: Mapping[str, object],
+    item: Mapping[str, object] | str,
     *,
     op: str = "upsert",
     idempotency_key: str | None = None,
 ) -> Card:
     """Update one work_report section/item and record a dedicated audit event."""
-    if not isinstance(item, Mapping):
-        raise Conflict("work_report item must be an object")
+    item = _normalise_item(item)
     rec = unwrap(backend, RecordingBackend)
     if rec and idempotency_key:
         if hit := await rec.dedupe.get("work_report", idempotency_key):

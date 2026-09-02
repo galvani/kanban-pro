@@ -1,5 +1,38 @@
 # kanban-pro — Journal
 
+## 2026-09-02 — The second shape nobody could emit: report items, 210 identical retries
+
+Found while fixing `add_comment` below, in a run that was live at the time: a signals worker
+had made **210 `finish_card` calls in twelve minutes**, every one refused with *"work_report
+list items require a non-empty string id"*, every one byte-identical. It was emitting
+
+    "report": {"findings": [{"\"id\"": "f1\",\"text\":\"Signal is an update to…"}]}
+
+— keys re-quoted inside their own values. Not a missing id: a serializer coming apart under
+nesting depth. Same family as `add_comment`, different tool, and the reason it loops is that
+from inside the model there is no difference between *my argument was malformed* and *the
+server rejected my argument*; both are one error string, so retrying looks rational forever.
+
+**You cannot validate your way out of this, so the shallow shape has to be legal.** A list
+item may now be a bare string, stored as `{"text": …}`, and an item with no `id` gets one
+derived from its content. Derived rather than random so the write stays idempotent: the same
+finding sent twice updates one row instead of appending a second. The cost is real and
+documented — an item whose text later changes lands as a new row, so an author who intends to
+revise one must still supply its id. Refusing was the more principled option and it cost the
+analysis the worker was carrying.
+
+**The id is now stamped onto the stored row, which is a bug the tests caught immediately.**
+`_merge_section` computed an item id and then appended the caller's dict unchanged — fine
+while every id was explicit and inside the item already, silently wrong the moment one was
+derived: the next lookup had nothing to match on and appended a duplicate.
+
+**And a third instance of the same disease, found on the way past.** `WORK_REPORT_SCHEMA` has
+always advertised the singleton sections as `object|string`, and the dashboard renders both —
+`finish_card`'s validator alone refused a string with "pass an object". Published shape versus
+enforced shape, disagreeing, exactly like the `add_comment` docstring. It now accepts what the
+schema promises. That is three in one morning; the tell is always a validator that nobody
+checked against the prose the agent is reading.
+
 ## 2026-09-02 — A tool whose description contradicted its own schema, for 123 calls
 
 Verde flagged a signals worker that ran 15 minutes on LETU-345, formed a real bug write-up,

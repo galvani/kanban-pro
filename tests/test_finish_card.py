@@ -544,3 +544,93 @@ def test_a_retried_finish_is_deduped() -> None:
         assert moves == moves_after_first, "a dedupe hit must emit no second event"
 
     asyncio.run(go())
+
+
+# --------------------------------------------------------------------------- #
+# the shapes a small model can actually emit                                   #
+# --------------------------------------------------------------------------- #
+def test_report_takes_bare_strings_and_derives_missing_item_ids() -> None:
+    """An on-box model asked for `findings: [{id, text}]` emitted JSON whose keys were
+    re-quoted inside their own values, was refused with "list items require a non-empty
+    string id", and retried the identical broken call 210 times before it was killed —
+    a malformed argument is indistinguishable, from inside, from a rejected one. So the
+    shallowest shape has to work: a list of sentences, and ids derived when absent."""
+
+    async def go() -> None:
+        be, _ = _stack()
+        board, card = await _seed(be)
+
+        done = await finish_card(
+            be,
+            card.id,
+            "done",
+            report={
+                "findings": [
+                    "the signal is an update to an existing ticket",
+                    {"text": "no action"},
+                ],
+                "verdict": "already handled elsewhere",
+            },
+        )
+        assert _lane(board, done) == "done"
+
+        report = done.ext["work_report"]
+        rows = report["findings"]
+        assert [r["text"] for r in rows] == [
+            "the signal is an update to an existing ticket",
+            "no action",
+        ]
+        assert all(r["id"].startswith("auto-") for r in rows)
+        assert rows[0]["id"] != rows[1]["id"]
+        # A string singleton is what WORK_REPORT_SCHEMA has always advertised.
+        assert report["verdict"] == {"text": "already handled elsewhere"}
+
+    asyncio.run(go())
+
+
+def test_a_derived_id_is_content_addressed_so_the_same_item_upserts() -> None:
+    """Derived, not random: a worker that re-sends its findings must update its rows,
+    not append a second copy of each."""
+
+    async def go() -> None:
+        be, _ = _stack()
+        _, card = await _seed(be)
+
+        await finish_card(be, card.id, "done", report={"findings": ["same sentence"]})
+        first = (await be.get_card(card.id)).ext["work_report"]["findings"]
+
+        await finish_card(be, card.id, "done", report={"findings": ["same sentence"]})
+        second = (await be.get_card(card.id)).ext["work_report"]["findings"]
+
+        assert len(second) == 1 and second[0]["id"] == first[0]["id"]
+
+    asyncio.run(go())
+
+
+def test_an_explicit_id_still_wins_and_still_upserts_by_it() -> None:
+    async def go() -> None:
+        be, _ = _stack()
+        _, card = await _seed(be)
+
+        await finish_card(be, card.id, "done", report={"findings": [{"id": "f1", "text": "first"}]})
+        await finish_card(
+            be, card.id, "done", report={"findings": [{"id": "f1", "text": "revised"}]}
+        )
+
+        rows = (await be.get_card(card.id)).ext["work_report"]["findings"]
+        assert rows == [{"id": "f1", "text": "revised"}]
+
+    asyncio.run(go())
+
+
+def test_an_empty_string_item_is_still_refused() -> None:
+    """Shallower shapes are accepted; content-free ones are not — an empty finding reads
+    as a report that was filed, which is worse than one that visibly was not."""
+
+    async def go() -> None:
+        be, _ = _stack()
+        _, card = await _seed(be)
+        with pytest.raises(Conflict, match="nothing to record"):
+            await finish_card(be, card.id, "done", report={"findings": ["   "]})
+
+    asyncio.run(go())

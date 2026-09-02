@@ -598,7 +598,7 @@ async def update_card(card_id: str, patch: CardPatch) -> Card:
 async def record_work_report(
     card_id: str,
     section: str,
-    item: dict[str, object],
+    item: dict[str, object] | str,
     op: str = "upsert",
     idempotency_key: str | None = None,
 ) -> Card:
@@ -606,8 +606,12 @@ async def record_work_report(
 
     Current state lives in card.ext["work_report"]; every successful call also emits a
     work_report.updated changelog event. Use this instead of rewriting the whole ext
-    blob. List sections require item.id and are upserted by that id; singleton
-    sections are replaced.
+    blob. List sections are upserted by `item.id`; singleton sections are replaced.
+
+    A list item may be a plain string — it is stored as `{"text": <it>}` — and an item
+    with no `id` gets one derived from its content, so sending the same item twice
+    updates one row rather than appending a second. Supply your own `id` when you intend
+    to revise an item later: a derived id changes when the text does.
     """
     return await _call(
         _record_work_report(
@@ -752,8 +756,10 @@ async def finish_card(
 
     `report` is the whole work_report at once: `{"findings": [...], "verdict": {...}}` — list
     sections take a list (upserted by item id), singletons (`about`, `handoff`, `verdict`) take
-    one object. `checks` is `[{"key", "status", "evidence"}]`, each against a key someone already
-    declared; evidence is mandatory, exactly as in `record_check_result`.
+    one object. A list item may be a plain string (`{"findings": ["...", "..."]}`) and an item
+    with no `id` gets one derived from its content, so prefer the shape you can emit correctly
+    over the richest one you can nearly emit. `checks` is `[{"key", "status", "evidence"}]`, each
+    against a key someone already declared; evidence is mandatory, as in `record_check_result`.
 
     If the card carries a report contract (the dispatcher stamps `ext.work.report_required`), a
     `handoff` or `done` missing any required section is refused. When that contract includes

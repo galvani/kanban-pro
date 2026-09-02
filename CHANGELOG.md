@@ -55,6 +55,15 @@ you need stability.
   connection's actor, a plain string in `comment` is read as the body, and passing both shapes
   at once is refused rather than silently resolved. **The wrapped form still works** — no
   caller needs changing.
+- **A work_report list item may be a plain string, and no longer needs an id you invented.**
+  `{"findings": ["…", "…"]}` is accepted and stored as `{"id": …, "text": "…"}`; an item with
+  no `id` gets one derived from its content, so re-sending the same item updates its row
+  instead of appending a copy. Supply your own `id` when you mean to revise an item later.
+  Singleton sections (`about`, `verdict`, `handoff`, `reproduction`) now really do accept a
+  plain string, which `WORK_REPORT_SCHEMA` has advertised all along and `finish_card` alone
+  refused. Deep argument shapes are where smaller models fail hardest: one worker emitted
+  JSON whose keys were re-quoted inside their own values, was refused for a missing item id,
+  and retried the identical broken call 210 times before it was killed.
 
 ## [0.11.1] - 2026-08-06
 
