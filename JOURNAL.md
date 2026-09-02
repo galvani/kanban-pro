@@ -1,5 +1,43 @@
 # kanban-pro — Journal
 
+## 2026-09-02 — A tool whose description contradicted its own schema, for 123 calls
+
+Verde flagged a signals worker that ran 15 minutes on LETU-345, formed a real bug write-up,
+and recorded nothing: every `add_comment` was refused with a Pydantic validation error.
+
+**The tool took one wrapped object; its description named three flat fields.** The signature
+was `add_comment(comment: Comment, idempotency_key)`, and the docstring above it read *"Add a
+comment to a card (`card_id`, `author` = User id, `body`)"* — which is what an agent reads
+first and what every one of verde's role prompts had copied (`add_comment(card_id=card_id,
+author="verde:reviewer", body="…")`). So the two things describing this tool disagreed, and the
+one that was wrong is the one a model believes.
+
+**The count nobody had, because a refusal only ever reached a run log:** 123 refused calls
+across every verde session ever recorded — 100 sent `comment=<a bare string>`, 9 sent the flat
+fields the docstring promised. By role, signals **95 refused / 147 accepted, 39%**; reviewer,
+prepare, scribe, builder-architect and rebaser all sit at 10–15%. Signals is worst because it
+runs on `model-pro/estes`, an on-box model that never recovers from a `$ref`-nested argument:
+its 13 retries varied the *text* and the idempotency key, never the shape. No dashboard counted
+any of this. The failure was visible only to whoever opened the right `.log.events` file.
+
+**Flat fields added, wrapped form kept.** `card_id`/`body`/`author` are now first-class, with
+`author` defaulting to the connection's actor — the docstring became true rather than the
+prompts becoming wrong. The wrapped form still works and had to: verde's watchers send it from
+ten call sites in `verde-mr-watch`, `verde-wake` and `board-trace`, and breaking those to tidy
+a signature would have traded one silent failure for another.
+
+**A bare string in `comment` is read as the body, which is not blessing the shape but disarming
+it.** While `comment` was Comment-only, a string was rejected by FastMCP's argument validator
+*before* the function ran — so no error message written inside the tool could ever have reached
+the caller who needed it. The union is what makes the helpful refusal reachable at all. Sending
+two shapes at once is refused rather than silently resolved.
+
+The other half of verde's report — `finish_card(outcome="question")` refused with "no column
+named 'blocked'" — was already fixed 24 minutes after that run died, by setting the signals
+board's `ext["kanban_pro.outcome_lanes"]`. Worth noting only because both defects landed in one
+heads-up and only one was still real.
+
+
 ## 2026-08-25 — One field over every board, because nine boards is past what you can read
 
 Jan: "i need a search field accross boards, it is difficult to find a atask". The board view

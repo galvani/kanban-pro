@@ -1114,11 +1114,55 @@ async def list_comments(card_id: str) -> list[Comment]:
 
 
 @mcp.tool(annotations=_WRITE)
-async def add_comment(comment: Comment, idempotency_key: str | None = None) -> Comment:
-    """Add a comment to a card (`card_id`, `author` = User id, `body`).
+async def add_comment(
+    card_id: str | None = None,
+    body: str | None = None,
+    author: str | None = None,
+    comment: Comment | str | None = None,
+    idempotency_key: str | None = None,
+) -> Comment:
+    """Add a comment to a card: pass `card_id` and `body`. `author` (a User id) defaults
+    to this connection's actor. `comment={card_id, author, body}` is the older wrapped
+    form and still works — pass that OR the flat fields, never both.
     idempotency_key (reused on retry) prevents duplicate comments."""
+    # Flat fields exist because the wrapped-object-only signature was a documented trap:
+    # this docstring named card_id/author/body, so callers sent them flat and were refused,
+    # and weaker models degraded to `comment="<the text>"` — a bare string, no card named.
+    # 123 refused calls across verde's session logs (100 of them that bare string) before
+    # anyone noticed, because a refusal only ever reached the run log. The wrapped form is
+    # kept working: verde's own watchers call this tool with it from ten call sites.
+    #
+    # `comment` also takes a plain string (the text, with `card_id` alongside) — not to
+    # bless the shape but to disarm it: as a Comment-only field the string arrived at
+    # FastMCP's validator, which answers "Input should be a valid dictionary" and never
+    # reaches this function, so no message written here could have reached the caller.
     backend = await _get_backend()
-    if idempotency_key and core.unwrap(backend, core.RecordingBackend):
+    recording = core.unwrap(backend, core.RecordingBackend)
+    if isinstance(comment, str):
+        if body:
+            raise ToolError(
+                "invalid: the comment text arrived twice, as `body` and as `comment` — "
+                "send it once, in `body`"
+            )
+        body, comment = comment, None
+    if comment is None:
+        if not card_id or not body:
+            raise ToolError(
+                "invalid: add_comment needs `card_id` and `body` (author defaults to this "
+                "connection's actor). The wrapped form `comment={card_id, author, body}` "
+                "also works, but `comment` must be an object — a bare string names no card."
+            )
+        comment = Comment(
+            card_id=card_id,
+            author=author or (recording.actor if recording else None) or "unknown",
+            body=body,
+        )
+    elif card_id or body or author:
+        raise ToolError(
+            "invalid: pass either `comment` (the wrapped form) or the flat "
+            "`card_id`/`body`/`author` — not both, so there is no question which one wins"
+        )
+    if idempotency_key and recording:
         return await _call(backend.add_comment(comment, idempotency_key=idempotency_key))
     return await _call(backend.add_comment(comment))
 

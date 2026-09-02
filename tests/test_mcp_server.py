@@ -18,7 +18,7 @@ from kanban_pro.adapters.memory import MemoryBackend
 from kanban_pro.core import AugmentingBackend, ChangeLog, RecordingBackend
 from kanban_pro.core.protected import internal_write
 from kanban_pro.core.work_report import WORK_REPORT_VERSION
-from kanban_pro.domain import Board, Card, CardPatch, CheckStatus, Column, Placement
+from kanban_pro.domain import Board, Card, CardPatch, CheckStatus, Column, Comment, Placement
 
 
 @pytest.fixture(autouse=True)
@@ -431,3 +431,62 @@ def test_http_accepts_the_actor_from_the_environment(monkeypatch: pytest.MonkeyP
 
     kmcp.main()
     assert ran == {"t": "streamable-http"}
+
+
+async def _add_comment_accepts_flat_fields_and_the_wrapped_form() -> None:
+    """The signature was wrapped-object-only while its own docstring named card_id/author/
+    body, so callers sent them flat and were refused — 123 times across verde's logs, 100
+    of those degraded to `comment="<the text>"`. Every shape below must land a comment."""
+    _, card = await _make_board_with_card()
+
+    flat = await kmcp.add_comment(card_id=card.id, body="flat")
+    assert (flat.body, flat.author) == ("flat", "agent:test")  # author = connection actor
+
+    named = await kmcp.add_comment(card_id=card.id, body="named", author="human:jan")
+    assert named.author == "human:jan"
+
+    # The wrapped form is what verde's watchers send from ten call sites — it keeps working.
+    wrapped = await kmcp.add_comment(
+        comment=Comment(card_id=card.id, author="agent:verde", body="wrapped")
+    )
+    assert wrapped.body == "wrapped"
+
+    # The bare string never reached this function before: FastMCP's validator refused it
+    # with "Input should be a valid dictionary" and the text died in a run log.
+    loose = await kmcp.add_comment(card_id=card.id, comment="loose")
+    assert (loose.body, loose.author) == ("loose", "agent:test")
+
+    bodies = {c.body for c in await kmcp.list_comments(card.id)}
+    assert bodies == {"flat", "named", "wrapped", "loose"}
+
+
+def test_add_comment_accepts_flat_fields_and_the_wrapped_form() -> None:
+    asyncio.run(_add_comment_accepts_flat_fields_and_the_wrapped_form())
+
+
+async def _add_comment_refuses_an_ambiguous_or_cardless_call() -> None:
+    _, card = await _make_board_with_card()
+
+    # No card named — the exact shape the signals worker retried 13 times.
+    with pytest.raises(ToolError, match="needs `card_id` and `body`"):
+        await kmcp.add_comment(body="text with no card")
+
+    with pytest.raises(ToolError, match="needs `card_id` and `body`"):
+        await kmcp.add_comment(card_id=card.id)
+
+    # Two shapes at once: refuse rather than silently pick one.
+    with pytest.raises(ToolError, match="not both"):
+        await kmcp.add_comment(
+            card_id=card.id,
+            body="flat",
+            comment=Comment(card_id=card.id, author="a", body="wrapped"),
+        )
+
+    with pytest.raises(ToolError, match="send it once"):
+        await kmcp.add_comment(card_id=card.id, body="flat", comment="loose")
+
+    assert await kmcp.list_comments(card.id) == []
+
+
+def test_add_comment_refuses_an_ambiguous_or_cardless_call() -> None:
+    asyncio.run(_add_comment_refuses_an_ambiguous_or_cardless_call())

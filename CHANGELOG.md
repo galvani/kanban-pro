@@ -44,6 +44,18 @@ you need stability.
   boards were actually searched. A board-scoped connection searches only its own boards.
   New endpoint: `GET /api/search?q=…`.
 
+### Fixed
+
+- **`add_comment` takes `card_id` and `body` directly.** It used to accept only a wrapped
+  `comment={card_id, author, body}` object while its own description named the three fields
+  flat — so a caller that believed the description was refused, and a smaller model reading
+  the schema fell back to `comment="<the text>"`, a bare string naming no card. Across verde's
+  session logs that cost **123 refused calls**, 100 of them that string; one signals worker
+  retried 13 times and its bug write-up never reached the board. `author` now defaults to the
+  connection's actor, a plain string in `comment` is read as the body, and passing both shapes
+  at once is refused rather than silently resolved. **The wrapped form still works** — no
+  caller needs changing.
+
 ## [0.11.1] - 2026-08-06
 
 ### Fixed
