@@ -18,6 +18,7 @@ import logging
 import os
 import re
 import tempfile
+import urllib.error
 import urllib.request
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from datetime import UTC, datetime
@@ -1136,7 +1137,7 @@ def create_app(
         / "verde-board-chat.json"
     )
 
-    def _verde_raw(path: str, data: dict[str, Any] | None = None) -> Any:
+    def _verde_raw(path: str, data: dict[str, Any] | None = None, timeout: int = 300) -> Any:
         body = json.dumps(data).encode() if data is not None else None
         req = urllib.request.Request(
             f"{verde_url}{path}",
@@ -1144,14 +1145,16 @@ def create_app(
             headers={"Content-Type": "application/json"},
             method="POST" if data is not None else "GET",
         )
-        # a chat turn runs a real agent and can legitimately take minutes
-        with urllib.request.urlopen(req, timeout=300) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             raw = r.read().decode()
         return json.loads(raw) if raw.strip() else None
 
-    async def _verde(path: str, data: dict[str, Any] | None = None) -> Any:
-        # urllib blocks; a 300s chat turn must not stall every other request on the loop
-        return await asyncio.to_thread(_verde_raw, path, data)
+    async def _verde(path: str, data: dict[str, Any] | None = None, timeout: int = 300) -> Any:
+        # urllib blocks; a long chat turn must not stall every other request on the loop.
+        # Only a message SEND earns the 300s budget — reads and session bookkeeping fail in
+        # seconds, so a wedged opencode yields an honest error instead of a silent hang
+        # (the chat pane rendered NOTHING for as long as a history call sat on a dead port).
+        return await asyncio.to_thread(_verde_raw, path, data, timeout)
 
     def _chat_text(message: Any) -> str:
         """The readable text of an opencode message, whatever shape it arrived in."""
@@ -1178,13 +1181,20 @@ def create_app(
             sid = (card.ext.get("verde.chat") or {}).get("session")
         if sid:
             try:
-                await _verde(f"/session/{sid}")
-            except Exception:
-                sid = None
+                await _verde(f"/session/{sid}", timeout=8)
+            except urllib.error.HTTPError as e:
+                # ONLY a definite 404 clears the pointer (a wiped opencode database). An
+                # UNREACHABLE opencode must propagate instead: treating a timeout as "the
+                # session is gone" would mint a fresh thread over the old one the moment
+                # the outage ends — silently orphaning the whole conversation.
+                if e.code == 404:
+                    sid = None
+                else:
+                    raise
         if sid or not create:
             return sid, card, False
         title = "kanban board chat" if card is None else f"kanban {key} — {card.title[:60]}"
-        made = await _verde("/session", {"agent": verde_agent, "title": title})
+        made = await _verde("/session", {"agent": verde_agent, "title": title}, timeout=15)
         sid = made["id"]
         if card is None:
             board_chat_file.parent.mkdir(parents=True, exist_ok=True)
@@ -1203,7 +1213,7 @@ def create_app(
         if not sid:
             return {"session": None, "messages": []}
         try:
-            raw = await _verde(f"/session/{sid}/message") or []
+            raw = await _verde(f"/session/{sid}/message", timeout=10) or []
         except OSError:
             raw = []
         messages = []
@@ -1235,7 +1245,7 @@ def create_app(
             # a failed FIRST send would leave the session existing but pinless forever —
             # so the pin rides the first message that actually lands, not session creation
             try:
-                fresh = not (await _verde(f"/session/{sid}/message") or [])
+                fresh = not (await _verde(f"/session/{sid}/message", timeout=10) or [])
             except OSError:
                 pass
         if fresh and card is not None:
