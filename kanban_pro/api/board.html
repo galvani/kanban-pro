@@ -231,6 +231,25 @@
               display: flex; align-items: center; gap: 12px; }
   .tSection::after { content: ""; flex: 1; height: 1px;
                      background: linear-gradient(90deg, oklch(0.34 0.01 260), transparent); }
+  /* the "is there anything to do?" line — plain, quiet, answered before a single row is read */
+  .tSummary { max-width: 1180px; margin: 0 auto 18px; font-size: 12.5px; font-weight: 600;
+              color: oklch(0.68 0.02 260); }
+  /* DENSITY: a quiet family — no sentence, tighter padding, so 14 "waiting" rows read as a
+     list you can scan in one glance instead of 14 copies of the same generic weight. */
+  .tFam.quiet .tRow.tHead { padding: 8px 16px; }
+  .tFam.quiet { margin-bottom: 6px; }
+  /* the collapsed done/won't-do tail */
+  .tDoneTail { max-width: 1180px; margin: 18px auto 0; }
+  .tDoneTailHead { display: flex; align-items: center; gap: 10px; padding: 10px 16px;
+                   border-radius: 12px; cursor: pointer; font-size: 12.5px; font-weight: 700;
+                   color: oklch(0.7 0.02 260); background: oklch(0.205 0.012 260);
+                   border: 1px solid oklch(0.3 0.01 260); }
+  .tDoneTailHead:hover { border-color: oklch(0.42 0.02 260); color: var(--text); }
+  .tDoneTailHead .tCaret { transition: transform .15s; }
+  .tDoneTailHead .tCaret.folded90 { transform: rotate(-90deg); }
+  .tDoneTail.open .tDoneTailHead { border-radius: 12px 12px 0 0; border-bottom: 0; }
+  .tDoneTailBody { padding-top: 6px; }
+  .tDoneTailBody .tFam { margin-bottom: 6px; }
   .tFam { max-width: 1180px; margin: 0 auto 16px; border-radius: 14px; overflow: hidden;
           position: relative;
           background: linear-gradient(175deg, oklch(0.245 0.014 265) 0%, oklch(0.21 0.012 260) 55%);
@@ -264,7 +283,8 @@
   .tRow.tHead .tTitle { font-size: 14.5px; font-weight: 750; letter-spacing: -0.01em;
                         color: oklch(0.96 0.004 260); }
   /* the verdict pill: status compressed to a word and an age, glowing in its own weather */
-  .tVerdict { flex: none; min-width: 92px; display: inline-flex; justify-content: center;
+  .tVerdict { flex: none; width: 104px; display: inline-flex; justify-content: center;
+              overflow: hidden; text-overflow: ellipsis;
               padding: 3px 11px; border-radius: 20px; font-size: 10.5px; font-weight: 800;
               text-transform: uppercase; letter-spacing: .06em; white-space: nowrap;
               background: oklch(0.36 0.1 var(--v-h, 260) / 0.55);
@@ -281,13 +301,9 @@
                  background: linear-gradient(90deg, oklch(0.34 0.08 70 / 0.28), oklch(0.34 0.08 70 / 0.08));
                  border: 1px solid oklch(0.5 0.1 70 / 0.3); }
   /* the child row's lane: a quiet label, not a pill — position is detail here, not state */
-  .tLane { flex: none; min-width: 66px; font-size: 9.5px; font-weight: 800; letter-spacing: .07em;
+  .tLane { flex: none; width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+           font-size: 9.5px; font-weight: 800; letter-spacing: .07em;
            text-transform: uppercase; color: oklch(0.68 0.1 var(--lane-h, 260)); }
-  .tNextI { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis;
-            white-space: nowrap; font-size: 11.5px; color: oklch(0.68 0.01 260); }
-  .tNextI.onYou { color: oklch(0.87 0.13 70); font-weight: 600; }
-  /* singles wear their verdict on their own edge — the box holds many weathers at once */
-  .tRow.tSingle { box-shadow: inset 3px 0 0 oklch(0.6 0.14 var(--v-h, 260) / 0.75); }
   .tRow .copy { flex: none; margin-left: auto; }
   .tRow .copy + .tWhen { margin-left: 0; }
   .tRow .tWhen { margin-left: auto; flex: none; font-size: 11px; font-weight: 600;
@@ -1460,6 +1476,197 @@
              padding: 8px; overflow-x: auto; margin: 8px 0; }
   .md-code code { font-family: ui-monospace, monospace; font-size: 12px; white-space: pre; }
   .desc a, .comment a { color: var(--accent); }
+
+  /* ================================================================================
+     Situation Room (sp-*) — one full page per card, composed of blocks, replacing the
+     tasks-view list in place. Namespaced entirely under sp-/spPage to avoid collisions.
+     Reuses the app's own hue idiom (a hue number driving oklch chroma/lightness, same as
+     .tVerdict/.lanePill/.chip above) rather than inventing a second palette. ================ */
+  #spPage[hidden] { display: none; }
+  body.spOpen #board { display: none; }
+  #spPage.spPage { flex: 1; overflow-x: hidden; overflow-y: auto; padding: 22px 26px 60px;
+    background: radial-gradient(1100px 500px at 30% -10%, oklch(0.22 0.025 280 / 0.55), transparent 70%),
+                var(--bg); }
+  body.chatOpen #spPage.spPage { padding-right: calc(var(--chat-w) + 34px); }
+  .sp-wrap { max-width: 1000px; margin: 0 auto; }
+  .sp-top { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .sp-back, .sp-reset { padding: 5px 12px; border-radius: 8px; font-size: 12px; font-weight: 700;
+    cursor: pointer; border: 1px solid oklch(0.36 0.01 260); background: oklch(0.24 0.012 260);
+    color: oklch(0.78 0.01 260); }
+  .sp-back:hover, .sp-reset:hover { border-color: var(--accent); color: var(--text); }
+  .sp-reset { color: oklch(0.7 0.1 70); border-color: oklch(0.4 0.08 70 / 0.5); }
+  /* --- masthead --- */
+  .sp-mast { background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+             padding: 18px 22px; margin-bottom: 16px; }
+  .sp-mastTop { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .sp-kind { font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase;
+             color: oklch(0.6 0.01 260); }
+  .sp-ticket { font-family: var(--mono); font-size: 12.5px; font-weight: 700; color: var(--accent); }
+  .sp-verdict { flex: none; padding: 3px 11px; border-radius: 20px; font-size: 10.5px; font-weight: 800;
+    text-transform: uppercase; letter-spacing: .06em;
+    background: oklch(0.36 0.1 var(--v-h, 260) / 0.55); color: oklch(0.88 0.14 var(--v-h, 260));
+    border: 1px solid oklch(0.58 0.12 var(--v-h, 260) / 0.55); }
+  .sp-mastSpacer { flex: 1; }
+  .sp-detailBtn { padding: 5px 12px; border-radius: 8px; font-size: 12px; font-weight: 700;
+    cursor: pointer; border: 1px solid oklch(0.36 0.01 260); background: oklch(0.24 0.012 260);
+    color: oklch(0.78 0.01 260); }
+  .sp-detailBtn:hover { border-color: var(--accent); color: var(--text); }
+  .sp-title { font-size: 21px; font-weight: 800; line-height: 1.25; margin: 10px 0 12px;
+              color: var(--text); }
+  .sp-facts { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12px; color: var(--dim); }
+  .sp-facts b { color: oklch(0.78 0.01 260); font-weight: 600; }
+  /* --- blocks: fixed hue+glyph identity everywhere (--sp-h drives every hue below) --- */
+  .sp-blocks { display: flex; flex-direction: column; }
+  .sp-blockWrap { position: relative; }
+  .sp-blockWrap.sp-dragging { opacity: .4; }
+  .sp-dropline { height: 3px; margin: 4px 0; border-radius: 2px;
+    background: var(--accent); box-shadow: 0 0 8px oklch(0.72 0.14 250 / 0.7); }
+  .sp-block { background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+              padding: 16px 20px; margin-bottom: 14px; }
+  .sp-lead { border-color: oklch(0.5 0.14 var(--sp-h, 260) / 0.55);
+             background: linear-gradient(175deg, oklch(0.26 0.03 var(--sp-h, 260) / 0.4),
+                                          oklch(0.22 0.014 260) 60%); }
+  .sp-blocker { border-color: oklch(0.55 0.16 25 / 0.6); }
+  .sp-ondesk { border-color: oklch(0.55 0.16 45 / 0.6);
+    background: linear-gradient(175deg, oklch(0.26 0.05 45 / 0.35), oklch(0.22 0.014 260) 60%); }
+  .sp-deskItem { padding: 10px 0; border-top: 1px solid var(--border); }
+  .sp-deskItem:first-of-type { border-top: none; padding-top: 0; }
+  .sp-blockHead { display: flex; align-items: center; gap: 9px; padding-bottom: 9px; margin-bottom: 13px;
+    border-bottom: 2px solid oklch(0.5 0.12 var(--sp-h, 260) / 0.45); cursor: grab; user-select: none; }
+  .sp-blockHead:active { cursor: grabbing; }
+  .sp-chip { flex: none; display: inline-flex; align-items: center; justify-content: center;
+    width: 21px; height: 21px; border-radius: 6px; font-family: var(--mono); font-size: 12px;
+    color: oklch(0.14 0.01 260); background: oklch(0.72 0.16 var(--sp-h, 260)); font-weight: 700; }
+  .sp-blockTitle { font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase;
+    color: oklch(0.86 0.1 var(--sp-h, 260)); }
+  .sp-blockSub { font-size: 11px; color: var(--dim); font-weight: 500; text-transform: none;
+    letter-spacing: 0; }
+  .sp-cols { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 8px 24px; align-items: start; }
+  .sp-side { border-left: 1px solid var(--border); padding-left: 18px;
+             display: flex; flex-direction: column; gap: 10px; }
+  .sp-sideBtn { display: block; width: 100%; text-align: left; padding: 7px 12px; border-radius: 8px;
+    font-size: 12.5px; font-weight: 600; cursor: pointer; border: 1px solid var(--border-hi);
+    background: oklch(0.24 0.012 260); color: var(--text); }
+  .sp-sideBtn:hover { border-color: var(--accent); background: oklch(0.27 0.02 250 / 0.4); }
+  .sp-miniLbl { font-size: 10.5px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--dim); }
+  .sp-miniVal { font-size: 13px; margin-top: 2px; }
+  /* --- action consequence lines: one dim sentence under every state-changing control, and the
+     confirm() dialog repeats it verbatim (see spConseq / data-conseq) --- */
+  .sp-actionGroup { display: flex; flex-direction: column; gap: 3px; }
+  .sp-conseq { font-size: 11px; color: var(--dim); line-height: 1.35; padding: 0 2px; }
+  /* --- context panel (Blocker / Decision leads) --- */
+  .sp-context { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .sp-ctxLbl { font-size: 10.5px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--dim); margin-bottom: 6px; }
+  .sp-ctxMeta { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; margin-bottom: 10px; }
+  .sp-ctxMeta b { color: oklch(0.78 0.01 260); font-weight: 600; }
+  .sp-lastComment { border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; margin-bottom: 10px;
+    background: oklch(0.22 0.012 260); }
+  .sp-clamp { max-height: 8.4em; overflow-y: auto; }
+  .sp-timeline { margin-top: 4px; }
+  .sp-tlRow { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); gap: 10px;
+    font-size: 12px; padding: 4px 0; border-bottom: 1px solid var(--border); color: var(--dim); }
+  .sp-tlRow:last-child { border-bottom: none; }
+  .sp-tlRow span:nth-child(2) { color: oklch(0.78 0.01 260); font-weight: 600; }
+  /* --- blocker: the synthesized conclusion (stale-flag framing) leads, above the raw flag --- */
+  .sp-conclusion { font-size: 14px; font-weight: 600; margin-bottom: 10px; color: var(--text); }
+  .sp-needDim { opacity: .5; }
+  /* --- decision --- */
+  .sp-attnReason { margin-bottom: 10px; }
+  .sp-q { border-top: 1px solid var(--border); padding: 12px 0 2px; }
+  .sp-q:first-of-type { border-top: none; padding-top: 0; }
+  .sp-qid { font-family: var(--mono); font-weight: 700; color: oklch(0.8 0.12 var(--sp-h, 45));
+            margin-right: 8px; }
+  .sp-qText { margin-bottom: 8px; }
+  .sp-qOpts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+  .sp-optBtn { font-size: 12.5px; font-weight: 600; padding: 6px 12px; border-radius: 8px; cursor: pointer;
+    border: 1.5px solid oklch(0.6 0.14 45 / 0.6); color: oklch(0.85 0.14 45); background: oklch(0.24 0.03 45 / 0.25); }
+  .sp-optBtn:hover { background: oklch(0.5 0.12 45); color: oklch(0.14 0.02 45); }
+  .sp-qAnswer { display: flex; gap: 8px; margin-bottom: 4px; }
+  .sp-qAnswer textarea { flex: 1; font: inherit; font-size: 12.5px; padding: 7px 9px; border-radius: 8px;
+    border: 1px solid var(--border-hi); background: oklch(0.19 0.01 260); color: var(--text); resize: vertical; }
+  .sp-answerBtn { flex: none; align-self: flex-start; padding: 7px 12px; border-radius: 8px;
+    font-size: 12px; font-weight: 700; cursor: pointer; border: 0; background: var(--accent); color: #fff; }
+  .sp-refs { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 10px; }
+  .sp-refs h5 { font-size: 10.5px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--dim); margin: 0 0 8px; }
+  .sp-refs dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px;
+    font-size: 12.5px; margin: 0; }
+  .sp-refs dt { font-family: var(--mono); font-size: 11.5px; color: oklch(0.75 0.1 45); white-space: nowrap; }
+  .sp-refs dd { margin: 0; color: var(--dim); }
+  /* --- brief / prose --- */
+  .sp-lede { color: var(--text); }
+  .sp-desc { color: oklch(0.87 0.006 260); line-height: 1.6; }
+  /* --- numbers --- */
+  .sp-nums { display: flex; flex-wrap: wrap; gap: 0; border: 1px solid var(--border); border-radius: 10px;
+             overflow: hidden; }
+  .sp-numCell { flex: 1 1 200px; padding: 12px 16px; border-right: 1px solid var(--border); }
+  .sp-numCell:last-child { border-right: none; }
+  .sp-numLbl { font-size: 10.5px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--dim); }
+  .sp-numVal { font-family: var(--mono); font-size: 19px; margin: 5px 0 2px; }
+  .sp-numVal.dim { color: var(--dim); font-size: 15px; }
+  .sp-numSub { font-size: 11.5px; color: var(--dim); }
+  .sp-numCell details { margin-top: 8px; }
+  .sp-numCell summary { cursor: pointer; font-size: 11px; font-weight: 700; letter-spacing: .05em;
+    text-transform: uppercase; color: var(--accent); }
+  .sp-detFoot { font-size: 11.5px; color: var(--dim); margin-top: 6px; }
+  /* --- generic tables / lists shared by verification / work / record / trail --- */
+  .sp-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; margin: 6px 0; }
+  .sp-tbl td, .sp-tbl th { padding: 5px 8px 5px 0; border-bottom: 1px solid var(--border);
+    text-align: left; vertical-align: top; }
+  .sp-chk { display: flex; gap: 10px; align-items: baseline; padding: 6px 0;
+            border-bottom: 1px solid var(--border); font-size: 13px; }
+  .sp-chkTxt { flex: 1; }
+  .sp-chkEv { color: var(--dim); font-size: 11.5px; }
+  .sp-plan { padding-left: 22px; margin: 6px 0; }
+  .sp-plan li { margin-bottom: 6px; font-size: 13px; }
+  .sp-plan .sp-done { color: var(--dim); }
+  .sp-plan .sp-doing { color: oklch(0.8 0.1 220); }
+  .sp-plan .sp-blocked { color: oklch(0.82 0.14 25); }
+  .sp-log { padding-left: 20px; margin: 4px 0; font-size: 12.5px; color: var(--dim); }
+  .sp-events { padding-left: 20px; margin: 4px 0; font-size: 12px; color: var(--dim); }
+  .sp-path { font-size: 12px; color: var(--dim); margin-bottom: 8px; }
+  .sp-logtail { background: #14161a; color: oklch(0.8 0.02 150); font-family: var(--mono);
+    font-size: 11.5px; padding: 10px 12px; border-radius: 8px; overflow-x: auto;
+    white-space: pre-wrap; line-height: 1.5; margin-top: 8px; }
+  /* --- family --- */
+  .sp-famRow { display: flex; align-items: center; gap: 10px; padding: 7px 0;
+               border-bottom: 1px solid var(--border); font-size: 13px; }
+  .sp-famRow:last-child { border-bottom: none; }
+  .sp-famLabel { flex: none; color: var(--dim); font-size: 11px; text-transform: uppercase;
+                 letter-spacing: .04em; }
+  .sp-openFam { color: var(--accent); cursor: pointer; flex: 1; min-width: 0; }
+  .sp-famChks { flex: none; }
+  .sp-openFamModal { flex: none; padding: 2px 7px; border-radius: 6px; font-size: 11px; cursor: pointer;
+    border: 1px solid var(--border-hi); background: oklch(0.24 0.012 260); color: var(--dim); }
+  /* --- comments --- */
+  .sp-comment { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }
+  .sp-commentHead { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 6px; }
+  .sp-commentBox { display: flex; gap: 8px; margin-top: 10px; }
+  .sp-commentBox textarea { flex: 1; font: inherit; font-size: 12.5px; padding: 7px 9px; border-radius: 8px;
+    border: 1px solid var(--border-hi); background: oklch(0.19 0.01 260); color: var(--text); resize: vertical; }
+  /* --- footer --- */
+  .sp-footer { display: flex; flex-wrap: wrap; gap: 6px 20px; font-family: var(--mono); font-size: 11px;
+    color: var(--dim); background: transparent; border: none; padding: 10px 4px 30px; }
+  .sp-copyId { cursor: pointer; }
+  .sp-copyId:hover { color: var(--text); }
+  /* --- the tasks-view row's own ⧉ modal-detail icon (famHeader / taskRow) --- */
+  .sp-detailIcon { flex: none; padding: 2px 7px; border-radius: 6px; font-size: 11px; cursor: pointer;
+    border: 1px solid oklch(0.4 0.01 260); background: oklch(0.27 0.012 260); color: oklch(0.75 0.01 260); }
+  .sp-detailIcon:hover { border-color: oklch(0.55 0.01 260); color: var(--text); }
+  /* --- print: the page alone, full-width, chrome hidden, breakdowns forced open --- */
+  @media print {
+    header, #chatDock, #chatRail, .sp-top, .sp-detailBtn, .sp-sideBtn, .sp-optBtn, .sp-answerBtn,
+    .sp-qAnswer, .sp-commentBox, .sp-openFamModal, .sp-detailIcon { display: none !important; }
+    body { background: #fff; color: #111; }
+    #spPage.spPage { padding: 0; background: #fff; overflow: visible; }
+    .sp-wrap { max-width: 100%; }
+    .sp-block, .sp-mast { break-inside: avoid; border-color: #ccc; background: #fff; }
+    .sp-numCell details:not([open]) summary::after { content: " (see breakdown)"; }
+    .sp-numCell details > * { display: block !important; }
+  }
 </style>
 </head>
 <body>
@@ -1502,6 +1709,10 @@
   </div>
 </header>
 <div id="board"></div>
+<!-- Situation Room: one full page per card, composed of blocks, replacing the task list in place.
+     Sibling of #board (not a child) so refresh()'s `root.innerHTML = ""` never wipes it — visibility
+     is pure CSS (body.spOpen), and the tasks list keeps rebuilding underneath, hidden. -->
+<div id="spPage" class="spPage" hidden></div>
 
 <!-- Chat with verde. The dock lives beside the TASKS view; the card dialog carries the same
      chat as a tab. One opencode session per card (pointer in ext["verde.chat"], minted by the
@@ -1702,6 +1913,10 @@
 <script>
 /* Push-fed board: one snapshot per board switch, then SSE deltas. No polling timers. */
 let boardId = null, lastBoard = null, activeTab = 'report', lastHas = null, cursor = 0, es = null, refreshTimer = null, reconnectTimer = null, detailRefreshTimer = null, openCardId = null, knownAssignees = [], reportRequiredByAssignee = {}, reportSectionOrder = [], humanMinutesByTicket = {}, maxRetries = 5, dragging = false, pendingRefresh = false;
+//: the Situation Room — the card whose full page currently replaces the tasks-view list, its
+//: fetched data (rebuilt whole on every open/refresh, mirroring `reportTimes`' single-active-card
+//: convention), and the debounce timer for live SSE refreshes. null/null = the task list is showing.
+let pageCardId = null, spData = null, spPageRefreshTimer = null;
 
 const A = (paths) => `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg> `;
 const ASSIGNEE_GLYPHS = {
@@ -2104,7 +2319,17 @@ async function loadBoards() {
   for (const b of boards) sel.add(new Option(b.name, b.id));
   if (boards.length && !boardId) boardId = boards[0].id;
   sel.value = boardId;
-  sel.onchange = () => { boardId = sel.value; writeRoute(); refresh(); };
+  sel.onchange = () => {
+    boardId = sel.value;
+    // a chat pinned to a card from the PREVIOUS board must not ride along — close the
+    // dock and forget the target; the rail stays for starting fresh on this board
+    chatTarget = { key: "board", label: "board" };
+    $("chatTargetLbl").textContent = "board";
+    setChatOpen(false);
+    if (pageCardId) closeSituationPage();   // the situation room belongs to ONE board's card
+    writeRoute();
+    refresh();
+  };
 }
 
 function age(ts) {
@@ -2158,6 +2383,7 @@ function initFilters() {
 const VIEW_KEY = "kanban-pro-view";
 let viewMode = localStorage.getItem(VIEW_KEY) === "tasks" ? "tasks" : "lanes";
 function setViewMode(mode) {
+  if (mode !== "tasks" && pageCardId) closeSituationPage();   // the page only lives inside the tasks view
   viewMode = mode;
   localStorage.setItem(VIEW_KEY, mode);
   for (const b of $("viewSeg").children) b.classList.toggle("on", b.dataset.view === mode);
@@ -2177,6 +2403,12 @@ function initViewSeg() {
 function openUnlessSelecting(id) {
   if (String(getSelection() || "").length) return;
   openCard(id);
+}
+
+//: same drag-select guard as openUnlessSelecting, but for the tasks-view row → Situation Room click
+function openUnlessSelectingPage(id) {
+  if (String(getSelection() || "").length) return;
+  openSituationPage(id);
 }
 
 /* One id-copy affordance for tiles and rows: hover-revealed, stops the row's own click,
@@ -2590,12 +2822,12 @@ function renderTasks(root, snap, f) {
   });
 
   const terminal = c => ["done", "canceled"].includes((cardColumn(c) || {}).category);
-  const families = [], singles = [];
-  for (const c of snap.cards) {
+  /* ONE stream, no "with subcards" / "single cards" split — a single card is a family of one,
+     and what orders the page is URGENCY, not whether a task happened to be decomposed. */
+  const roots = snap.cards.filter(c => {
     const kin = (c.ext || {})._kin;
-    if (kin && kin.parent && byId.has(kin.parent)) continue;   // rendered under its parent
-    (kin ? families : singles).push(c);
-  }
+    return !(kin && kin.parent && byId.has(kin.parent));   // children render under their parent
+  });
 
   // depth-first flatten, cycle-proof: a bad relation edge must cost a row, never the board
   const flatten = top => {
@@ -2613,7 +2845,7 @@ function renderTasks(root, snap, f) {
   /* A family is filtered as a WHOLE: done-children of a live task stay visible — they are the
      progress — and only a task finished end-to-end disappears under the done filter. The family
      SORTS and SPEAKS by its loudest member's verdict (rank 0 = a human must act). */
-  const packs = families.map(top => {
+  const packs = roots.map(top => {
     const rows = flatten(top);
     const loud = rows.map(([c]) => taskVerdict(c)).sort((a, b) => a.rank - b.rank)[0];
     return {
@@ -2624,21 +2856,17 @@ function renderTasks(root, snap, f) {
     if (f.done && p.rows.every(([c]) => terminal(c))) return false;
     if (f.stale === "hide" && p.rows.every(([c]) => isStale(c))) return false;
     return true;
-  }).sort((a, b) => (a.loud.rank - b.loud.rank) || (b.ts - a.ts));
+  }).sort((a, b) => {
+    /* Jan's order: what NEEDS someone comes first, what is RUNNING second, and everything
+       else purely by last activity — the verdict ladder decides the two front groups only,
+       not the whole tail. */
+    const g = p => p.loud.rank <= 1 ? 0
+                 : p.rows.some(([c]) => (c.ext || {})._claim) ? 1 : 2;
+    return (g(a) - g(b)) || (b.ts - a.ts);
+  });
 
-  let flat = singles.map(c => ({ c, v: taskVerdict(c) }));
-  if (f.done) flat = flat.filter(x => !terminal(x.c));
-  if (f.stale === "hide") flat = flat.filter(x => !isStale(x.c));
-  flat.sort((a, b) => (a.v.rank - b.v.rank)
-    || String(b.c.updated_at ?? "").localeCompare(String(a.c.updated_at ?? "")));
-
-  const section = label => {
-    const h = document.createElement("div");
-    h.className = "tSection"; h.textContent = label;
-    root.appendChild(h);
-  };
   const folded = storedSet(TASK_FOLD_KEY);
-  if (!packs.length && !flat.length) {
+  if (!packs.length) {
     // an empty view must say WHY it is empty — the filters hiding everything looks identical
     const note = document.createElement("div");
     note.className = "tSection";
@@ -2648,16 +2876,30 @@ function renderTasks(root, snap, f) {
     root.appendChild(note);
     return;
   }
-  if (packs.length && flat.length) section("tasks with subcards");
-  for (const p of packs) {
+  root.appendChild(taskSummaryLine(packs));
+
+  /* DENSITY: a family whose loudest member is terminal (rank 7 — the whole family is done or
+     won't-do, since a live member anywhere would have outranked it) does not earn a full-height
+     row of its own — 9 done + 1 won't-do read as 10 near-identical rows for zero actionable
+     content (Jan: "looks so full while there is almost no work to do"). They collapse into one
+     folded strip at the very end of the list; the live/quiet stream above renders exactly as
+     before, just without the terminal packs mixed in. */
+  const donePacks = packs.filter(p => p.loud.rank === 7);
+  const livePacks = packs.filter(p => p.loud.rank !== 7);
+
+  for (const p of livePacks) {
     const fam = document.createElement("div");
-    fam.className = "tFam" + (folded.has(p.top.id) ? " folded" : "");
+    // quiet: the generic "nothing needed from you" bucket gets a tighter row and no sentence —
+    // see taskVerdict's `quiet` flag for the exact (mechanical, not text-matched) condition
+    fam.className = "tFam" + (folded.has(p.top.id) ? " folded" : "") + (p.loud.quiet ? " quiet" : "");
     // the card wears its verdict: left edge + glow take the loudest member's hue, so the page
     // reads as a heat map of "where am I needed" before a single word is read
     fam.style.setProperty("--v-h", p.loud.h);
     fam.appendChild(famHeader(p, kids, f));
-    const next = famNext(p.loud, p.top.id);
-    if (next) fam.appendChild(next);
+    if (!p.loud.quiet) {
+      const next = famNext(p.loud, p.top.id);
+      if (next) fam.appendChild(next);
+    }
     /* the working animal spans the header + status rows at the card's right edge — big enough
        to be company; the rows reserve its corner via .hasAnim so text never runs under it.
        ANY member's live claim promotes here (root first by row order); with several claims the
@@ -2674,14 +2916,70 @@ function renderTasks(root, snap, f) {
     for (const [c, depth] of p.rows) if (depth) fam.appendChild(taskRow(c, depth, p, f));
     root.appendChild(fam);
   }
-  if (packs.length && flat.length) section("single cards");
-  if (flat.length) {
-    const box = document.createElement("div");
-    box.className = "tFam";
-    for (const x of flat) box.appendChild(singleRow(x.c, x.v, f));
-    root.appendChild(box);
-  }
+
+  if (donePacks.length) root.appendChild(doneTailStrip(donePacks, kids, folded, f));
   syncChatHighlight();   // rows were just rebuilt; re-point the chat's light at its task
+}
+
+/* One quiet line above the list: counts by the same rank groups the sort already uses, so
+   "is there anything to do?" answers itself before a single row is read. rank<=1 = needs a
+   human; rank 3 = a live claim; rank 7 = terminal; everything else (answered/stalled/needs-fix/
+   in-progress/unverified/verified/waiting) reads as one "waiting" bucket — a card sitting in a
+   resting lane isn't work, whatever its sub-label says. */
+function taskSummaryLine(packs) {
+  let need = 0, running = 0, waiting = 0, done = 0;
+  for (const p of packs) {
+    const r = p.loud.rank;
+    if (r <= 1) need++;
+    else if (r === 3) running++;
+    else if (r === 7) done++;
+    else waiting++;
+  }
+  const parts = [];
+  if (need) parts.push(`${need} ${need === 1 ? "needs" : "need"} someone`);
+  if (running) parts.push(`${running} running`);
+  if (waiting) parts.push(`${waiting} waiting`);
+  if (done) parts.push(`${done} done`);
+  const el = document.createElement("div");
+  el.className = "tSummary";
+  el.textContent = parts.join(" · ") || "nothing on this board";
+  return el;
+}
+
+//: survives re-renders (an SSE tick must not slam the strip shut on someone reading it) but not
+//: reloads — the spec calls for no persistence, just "don't fight the person looking at it"
+let doneTailOpen = false;
+
+/* The collapsed done/won't-do strip. Expanding it reuses famHeader verbatim — a terminal pack's
+   verdict already carries text:"" (see taskVerdict), so famNext already renders nothing for it;
+   the only thing this saves over the old per-family loop is the ROW ITSELF when collapsed. */
+function doneTailStrip(donePacks, kids, folded, f) {
+  const counts = new Map();   // insertion order = first-seen order ("done" before "won't do" in practice)
+  for (const p of donePacks) counts.set(p.loud.label, (counts.get(p.loud.label) || 0) + 1);
+  const glyph = { done: "✓", "won't do": "✕" };
+  const summary = [...counts].map(([label, n]) => `${glyph[label] || "•"} ${n} ${label}`).join(" · ");
+
+  const wrap = document.createElement("div");
+  wrap.className = "tDoneTail" + (doneTailOpen ? " open" : "");
+  const head = document.createElement("div");
+  head.className = "tDoneTailHead";
+  head.innerHTML = `<span class="tCaret${doneTailOpen ? "" : " folded90"}">▾</span><span>${esc(summary)}</span>`;
+  head.addEventListener("click", () => { doneTailOpen = !doneTailOpen; refresh(); });
+  wrap.appendChild(head);
+  if (doneTailOpen) {
+    const body = document.createElement("div");
+    body.className = "tDoneTailBody";
+    for (const p of donePacks) {
+      const fam = document.createElement("div");
+      fam.className = "tFam quiet" + (folded.has(p.top.id) ? " folded" : "");
+      fam.style.setProperty("--v-h", p.loud.h);
+      fam.appendChild(famHeader(p, kids, f));
+      for (const [c, depth] of p.rows) if (depth) fam.appendChild(taskRow(c, depth, p, f));
+      body.appendChild(fam);
+    }
+    wrap.appendChild(body);
+  }
+  return wrap;
 }
 
 /* Titles inside a family are near-duplicates of the root's ("[BUILD] <root title>"), so a child
@@ -2709,6 +3007,40 @@ const NEXT_BY_RANK = {
    started lane with no live claim and a day of silence is "stalled", whatever the lane's name
    promises (LETU-348 sat four days in `running` wearing a BLOCK flag). Rank 0 is loudest; a
    family speaks with its loudest member's voice. */
+/* THE single source of "what makes this card actionable by a human" — an open question, a
+   block-severity attention flag, a drafted reply still awaiting send, an open need, or an
+   unclaimed human-gate lane. taskVerdict's rank-0 labels ("needs you" / "on you") and the
+   situation page's "On your desk" block both read this SAME list.
+   Before this, taskVerdict counted a drafted handoff.proposed_comment and an open need
+   toward "you must act" ONLY in the "next" text of a lower rank — never toward the rank/act
+   decision itself — while no block on the situation page ever showed either. The pill said
+   NEEDS YOU and the page said nothing about why (2kjra9s7, Jan). The invariant this buys:
+   a rank-0 label may appear ONLY when this list is non-empty, and — since taskVerdict's own
+   rank-0 branches are now themselves the direct producers of the draft/need items — the
+   converse holds too: draft or an open need ⇒ rank 0.
+   `state !== "draft"` (discarded/posted/ordered) and a RESOLVED need are deliberately NOT
+   actionable — a canceled question, a resolved need and a discarded draft are exactly as
+   settled as an answered one; only genuinely open items count. */
+function spActionables(card, board) {
+  const ext = card.ext || {};
+  const wr = ext.work_report || {};
+  const items = [];
+  for (const q of (wr.questions || [])) if (isOpenQuestion(q)) items.push({ type: "question", q });
+  const att = ext["kanban_pro.attention"];
+  if (att && (att.severity || "block") === "block") items.push({ type: "attention", att });
+  const ho = wr.handoff && typeof wr.handoff === "object" ? wr.handoff : {};
+  const pc = ho.proposed_comment;
+  if (pc && typeof pc === "object" && String(pc.state || "draft").toLowerCase() === "draft" && pc.text)
+    items.push({ type: "draft", pc });
+  for (const n of (wr.needs || [])) if (isOpenNeed(n)) items.push({ type: "need", n });
+  // an unclaimed human-gate lane is also squarely "on you" — folded in so rank 0 ⇒ non-empty
+  // holds for EVERY rank-0 path taskVerdict has, not just the four item types above
+  const col = cardColumn(card);
+  const gate = col && humanGateFor(col, ((board || lastBoard || {}).ext || {}).human_gates);
+  if (gate && !ext._claim) items.push({ type: "gate", gate, lane: col.name });
+  return items;
+}
+
 function taskVerdict(card) {
   const ext = card.ext || {};
   const col = cardColumn(card) || {};
@@ -2719,24 +3051,55 @@ function taskVerdict(card) {
   // lead with the QUESTION/REASON itself, not the fact that there is one — the generic sentence
   // (or the dialog's "answer it above") makes you open the card to learn what this line could say
   const q = (((ext.work_report || {}).questions) || []).find(isOpenQuestion);
+  const need = (((ext.work_report || {}).needs) || []).find(isOpenNeed);
   const att = ext["kanban_pro.attention"];
-  const who = String((q && q.for_actor) || (att && att.for) || "").split(":").pop();
+  const who = String((q && q.for_actor) || (need && need.for_actor)
+                     || (att && att.for) || "").split(":").pop();
   const detail = stripMd(String((q && (q.question || q.text)) || (att && att.reason) || "")).slice(0, 220);
   if (sl.act)
-    return { rank: 0, label: "needs you", h: 70, act: true,
+    return { rank: 0, label: "needs you", h: 70, act: true, quiet: false,
              text: detail ? `Waiting on your answer: ${detail}` : sl.text,
              next: sl.next || "" };
   if (att || q)
-    return { rank: 1, label: `blocked ${when}`, h: 45, act: false,
+    return { rank: 1, label: "blocked", h: 45, act: false, quiet: false,
              text: detail ? `Blocked — waiting on ${who || "an agent"}: ${detail}` : sl.text,
              next: sl.next || NEXT_BY_RANK[1] };
+  /* A LANE GATE IS NOT A CLAIM ABOUT A PERSON once the card's own record closes the ask.
+     `triage`, `waiting-for-mr` and `estimate` ARE the gate — nothing else records them, so
+     the lane speaking for them is right. `blocked` is different: its label points at a
+     question or a flag, and by here we know neither exists. A card whose questions are all
+     ANSWERED and whose needs are all closed is not waiting on him — it is waiting on
+     somebody to move it, and saying "Waiting on you — your answer" sends him to open a card
+     with nothing in it (Jan, 2026-08-31: "says blocked on question, i see no question when i
+     open"). Rank 2, because a card stuck one lane behind its own answer is real work. */
+  const wr = ext.work_report || {};
+  const settled = ((wr.questions || []).length || (wr.needs || []).length)
+    && !(wr.questions || []).some(isOpenQuestion) && !(wr.needs || []).some(isOpenNeed);
+  if (gate && !ext._claim && settled)
+    return { rank: 2, label: "answered", h: 60, act: false, quiet: false,
+             text: "Answered — nothing is open on this card and nothing moved it out of "
+                   + `${col.name || "this lane"}.`,
+             next: "route it, or say what it is still waiting for" };
   if (gate && !ext._claim)
-    return { rank: 0, label: "on you", h: 300, act: true, text: `Waiting on you — ${gate}.`, next: "" };
+    return { rank: 0, label: "on you", h: 300, act: true, quiet: false, text: `Waiting on you — ${gate}.`, next: "" };
   if (ext._claim)
-    return { rank: 3, label: "running", h: 150, act: false, text: sl.text, next: "" };
+    return { rank: 3, label: "running", h: 150, act: false, quiet: false, text: sl.text, next: "" };
   if (col.category === "done" || col.category === "canceled")
     return { rank: 7, label: col.category === "done" ? "done" : "won't do",
-             h: col.category === "done" ? 150 : 25, act: false, text: "", next: "" };
+             h: col.category === "done" ? 150 : 25, act: false, quiet: false, text: "", next: "" };
+  /* A DRAFTED REPLY or an OPEN NEED is exactly as much "you must act" as an open question or a
+     flag — see spActionables. Only reached once question/attention/gate/claim/terminal are all
+     ruled out, so what's left here (if anything) is a bare draft and/or open need. */
+  const bare = spActionables(card).filter(a => a.type === "draft" || a.type === "need");
+  if (bare.length) {
+    const draftItem = bare.find(a => a.type === "draft");
+    const needCount = bare.filter(a => a.type === "need").length;
+    return { rank: 0, label: "needs you", h: 70, act: true, quiet: false,
+             text: draftItem
+               ? "A drafted reply is waiting on your send — review it on the card."
+               : `${needCount} open need${needCount > 1 ? "s" : ""} — something only you can supply.`,
+             next: "" };
+  }
   /* "Stalled" is a MECHANICAL smell (started lane, no claim, a day of silence) — but a card
      whose own report tells a real story (plan complete, verified, checks failed) is NOT stalled,
      it is finished-and-parked, and "re-dispatch it" would be wrong advice (LETU-347 was parked
@@ -2745,18 +3108,21 @@ function taskVerdict(card) {
      is confessed beside it. */
   const idle = col.category === "started" && idleMs > 24 * 3600 * 1000;
   if (idle && sl.h === 260)
-    return { rank: 2, label: `stalled ${when}`, h: 25, act: false,
+    return { rank: 2, label: "stalled", h: 25, act: false, quiet: false,
              text: `Stalled — parked in "${col.name || "?"}" for ${when} with nobody on it.`,
              next: "re-dispatch it, or move it back to ready" };
   const rank = sl.h === 15 ? 2 : sl.h === 200 ? 3 : sl.h === 150 ? 6 : sl.h === 70 ? 4 : 5;
   const label = { 2: "needs fix", 3: "in progress", 4: "unverified", 5: "waiting", 6: "verified" }[rank];
-  // a drafted outward reply sitting in the handoff IS the next human step, wherever ranks land
-  const ho = ((ext.work_report || {}).handoff) || {};
-  const draft = ho.proposed_comment && ho.proposed_comment.state === "draft"
-    ? "a drafted customer reply waits on the card — review & send it, then advance" : "";
-  return { rank, label: idle ? `${label} · ${when}` : label, h: sl.h, act: false,
+  /* DENSITY (Jan, "looks so full while there is almost no work to do"): the ONLY sentence-less,
+     one-line-row case is the truly generic fallback — rank 5, statusLine's own "waits for
+     dispatch, nothing needed from you" bucket. Every other rank (needs fix / in progress /
+     unverified / verified) still carries information a one-line row would hide, so it keeps its
+     sentence. A drafted reply or open need no longer reaches this far — see the bare-actionables
+     branch above, which now claims rank 0 for both instead of merely riding along as "next" text. */
+  const quiet = rank === 5;
+  return { rank, label, h: sl.h, act: false, quiet,
            text: idle ? `${sl.text} Parked in "${col.name || "?"}" for ${when}.` : sl.text,
-           next: draft || sl.next || NEXT_BY_RANK[rank] || "" };
+           next: sl.next || NEXT_BY_RANK[rank] || "" };
 }
 
 function rollupHtml(children) {
@@ -2777,24 +3143,33 @@ function famHeader(p, kids, f) {
   const children = kids.get(card.id) || [];
   const far = (kin.children_total || 0) - (kin.children || 0);
   const mr = cardMrLink(card);
+  // a family of one has no rollup segments to convey its lane — without this the row read as
+  // "WAITING · <title>" with no column anywhere on it. Families WITH children keep the rollup as
+  // their lane signal (it already shows every child's lane); a single card gets its own lane pill.
+  const col = children.length ? null : cardColumn(card);
   el.innerHTML = `
     ${(children.length || far > 0) ? `<span class="tCaret" title="fold this task">▾</span>` : `<span class="tCaret pad"></span>`}
     <span class="tVerdict" style="--v-h:${v.h}">${esc(v.label)}</span>
+    ${col ? `<span class="tLane" style="--lane-h:${laneHue(col)}">${esc(col.name || "?")}</span>` : ""}
     <span class="tTitle" title="${esc(card.title)}">${esc(card.title)}</span>
     ${kin.parent && !kin.parent_on_board ? `<span class="chip kinSub" title="This is a piece of a card on another board."><span class="cdot"></span>↳ part of another board's card</span>` : ""}
     ${children.length ? rollupHtml(children) : ""}
     ${far > 0 ? `<button type="button" class="tMore" title="this task has ${far} subcard${far === 1 ? "" : "s"} on another board — click to show them">+${far} elsewhere</button>` : ""}
     ${mr ? `<a class="mrTile${isCreateForm(mr) ? " isForm" : ""}" href="${esc(mr)}" target="_blank" rel="noopener">${mrLabel(mr)}</a>` : ""}
     <button type="button" class="tChatBtn${(ext["verde.chat"] || {}).session ? " has" : ""}" title="${(ext["verde.chat"] || {}).session ? "open this card's chat with verde" : "start a chat with verde about this task"}">💬</button>
+    <button type="button" class="sp-detailIcon" title="open the card-detail modal">⧉</button>
     <button type="button" class="copy" title="Copy card id">copy id</button>
-    <span class="tWhen">${age(card.updated_at || card.created_at)}</span>`;
+    <span class="tWhen" title="created ${esc(new Date(card.created_at).toLocaleString())} · last activity ${esc(new Date(card.updated_at || card.created_at).toLocaleString())}">${age(card.created_at)} old · idle ${age(card.updated_at || card.created_at)}</span>`;
   wireCopyId(el, card.id);
   const chatB = el.querySelector(".tChatBtn");
   if (chatB) chatB.addEventListener("click", ev => {
     ev.stopPropagation();
     openChatDock(card.id, shortRef(card.title) || card.id.slice(0, 8));
   });
-  el.addEventListener("click", () => openUnlessSelecting(card.id));
+  const detailB = el.querySelector(".sp-detailIcon");
+  if (detailB) detailB.addEventListener("click", ev => { ev.stopPropagation(); openCard(card.id); });
+  // the Situation Room replaces the task list in place; the modal stays one click away via ⧉
+  el.addEventListener("click", () => openUnlessSelectingPage(card.id));
   const caret = el.querySelector(".tCaret:not(.pad)");
   if (caret) caret.addEventListener("click", ev => {
     ev.stopPropagation();
@@ -2847,41 +3222,13 @@ function taskRow(card, depth, p, f) {
     <span class="tTitle" title="${esc(card.title)}">${esc(dedupeTitle(card.title, p.top.title))}</span>
     ${chips.join("")}
     ${mr ? `<a class="mrTile" href="${esc(mr)}" target="_blank" rel="noopener">${mrLabel(mr)}</a>` : ""}
+    <button type="button" class="sp-detailIcon" title="open the card-detail modal">⧉</button>
     <button type="button" class="copy" title="Copy card id">copy id</button>
     <span class="tWhen">${age(card.updated_at || card.created_at)}</span>`;
   wireCopyId(el, card.id);
-  el.addEventListener("click", () => openUnlessSelecting(card.id));
-  const mrEl = el.querySelector(".mrTile");
-  if (mrEl) mrEl.addEventListener("click", ev => ev.stopPropagation());
-  return el;
-}
-
-/* A single card is a family of one: verdict pill, title, and the status+move inline. */
-function singleRow(card, v, f) {
-  const el = document.createElement("div");
-  const ext = card.ext || {};
-  el.className = "tRow tSingle";
-  el.style.setProperty("--v-h", v.h);   // each single row wears its own verdict edge
-  el.dataset.id = card.id;
-  if (f.stale === "dim" && isStale(card)) el.classList.add("stale");
-  const mr = cardMrLink(card);
-  const line = [v.text, v.next && !(v.text || "").includes(v.next) ? `→ ${v.next}` : ""]
-    .filter(Boolean).join("  ");
-  el.innerHTML = `
-    <span class="tVerdict" style="--v-h:${v.h}">${esc(v.label)}</span>
-    <span class="tTitle" title="${esc(card.title)}">${esc(card.title)}</span>
-    ${line ? `<span class="tNextI${v.act ? " onYou" : ""}" title="${esc(line)}">${esc(line)}</span>` : ""}
-    ${mr ? `<a class="mrTile" href="${esc(mr)}" target="_blank" rel="noopener">${mrLabel(mr)}</a>` : ""}
-    <button type="button" class="tChatBtn${(ext["verde.chat"] || {}).session ? " has" : ""}" title="${(ext["verde.chat"] || {}).session ? "open this card's chat with verde" : "start a chat with verde about this card"}">💬</button>
-    <button type="button" class="copy" title="Copy card id">copy id</button>
-    <span class="tWhen">${age(card.updated_at || card.created_at)}</span>`;
-  const chatB = el.querySelector(".tChatBtn");
-  if (chatB) chatB.addEventListener("click", ev => {
-    ev.stopPropagation();
-    openChatDock(card.id, shortRef(card.title) || card.id.slice(0, 8));
-  });
-  wireCopyId(el, card.id);
-  el.addEventListener("click", () => openUnlessSelecting(card.id));
+  const detailB = el.querySelector(".sp-detailIcon");
+  if (detailB) detailB.addEventListener("click", ev => { ev.stopPropagation(); openCard(card.id); });
+  el.addEventListener("click", () => openUnlessSelectingPage(card.id));
   const mrEl = el.querySelector(".mrTile");
   if (mrEl) mrEl.addEventListener("click", ev => ev.stopPropagation());
   return el;
@@ -2955,6 +3302,7 @@ async function mountChat(host, key) {
   const dc = chatElement(key, () => { if (host.dataset.chatKey === key) mountChat(host, key); });
   try {
     const h = await api(`/api/verde/chat/${encodeURIComponent(key)}`);
+    if (h.offline) dc.introMessage = { text: "⚠ verde's opencode is unreachable right now — this thread and its history return once it is back." };
     if ((h.messages || []).length) dc.history = h.messages;
   } catch {}   // no history is a fine way to start a conversation
   host.appendChild(dc);
@@ -3135,6 +3483,7 @@ function connect() {
     if (relevant) {
       scheduleRefresh();
       scheduleOpenCardRefresh();
+      scheduleSituationPageRefresh();
     }
     /* agent let go of the card we're tailing -> its session is done, stop live polling */
     if (logCardId && ev.entity_id === logCardId && ev.op === "released") stopLogPolling();
@@ -3354,6 +3703,17 @@ const QUESTION_CLOSED = new Set(["none", "answered", "canceled", "cancelled", "r
 const isOpenQuestion = q => !!q && !q.answer
   && !QUESTION_CLOSED.has(String(q.status || "").toLowerCase())
   && !!(q.question || q.text);
+
+/* A NEED is an ask on a human that no question row carries: something the run could not get
+   for itself — prod DB access, a credential, a decision somebody else owns. It closes the
+   same way a question does, so it uses the same vocabulary. LETU-361 is why this exists:
+   q1 was ANSWERED ("fold into the edit") while n1 stayed open ("Production DB check — needs
+   prod DB access, not answerable on any dev DB") and the attention flag had been cleared, so
+   every reader here saw a card with nothing open and fell through to the lane's own label —
+   "Waiting on you — your answer" on the one question he had already answered. */
+const isOpenNeed = n => !!n && !n.answer
+  && !QUESTION_CLOSED.has(String(n.status || "").toLowerCase())
+  && !!(n.need || n.text);
 
 /* A question's `options` used to be bare strings only — a decision with no word on what
    happens after you pick one. Each entry is NOW either a str (unchanged) or an object
@@ -4659,6 +5019,9 @@ function writeRoute() {
     p.set("card", openCardId);
     p.set("tab", activeTab);
     if (activeTab === "session" && sessionRole) p.set("role", sessionRole);
+  } else if (pageCardId) {
+    p.set("view", "tasks");
+    p.set("page", pageCardId);
   } else if ($("dashDlg").open) {
     p.set("view", "dash");
   } else if (viewMode === "tasks") {
@@ -4671,6 +5034,7 @@ function writeRoute() {
 async function applyRoute() {
   const p = new URLSearchParams(location.hash.slice(1));
   const card = p.get("card");
+  const page = p.get("page");
   routing = true;
   try {
     if (p.get("view") === "dash" && !card) { renderDash(); if (!$("dashDlg").open) $("dashDlg").showModal(); }
@@ -4681,6 +5045,12 @@ async function applyRoute() {
       await openCard(card, { tab: p.get("tab"), role: p.get("role") });
     } else if (!card && openCardId) {
       $("cardDlg").close();
+    }
+    // the situation room is independent of the modal — both can name a card in the route
+    if (!card && page && page !== pageCardId) {
+      await openSituationPage(page);
+    } else if (!page && pageCardId) {
+      closeSituationPage();
     }
   } finally { routing = false; }
 }
@@ -6491,6 +6861,20 @@ document.addEventListener("keydown", ev => {
              && !$("cardDlg").open && !$("dashDlg").open) {
     ev.preventDefault();
     $("q").focus(); $("q").select();
+  } else if (ev.key === "Escape" && pageCardId) {
+    /* The Situation Room has no visible close control other than "← board" — Esc is the
+       expected way out. Precedence: (a) the card-detail <dialog> owns Esc while it's open (its
+       native cancel-close already fires on its own; we must not also close the page underneath
+       it — or, worse, fight the dialog by preventDefault-ing its own Escape); (b) a focused
+       input/textarea/contenteditable INSIDE the page eats the first Esc as a plain blur, so a
+       half-typed answer/comment survives — the SECOND Esc (activeElement no longer inside
+       #spPage) then closes the page, since there's nothing left to preserve. */
+    if ($("cardDlg").open) return;
+    const active = document.activeElement;
+    const inField = active && $("spPage").contains(active)
+      && active.matches("input, textarea, [contenteditable=''], [contenteditable=true]");
+    if (inField) active.blur();
+    else closeSituationPage();
   }
 });
 
@@ -6500,6 +6884,957 @@ document.addEventListener("keydown", ev => {
    a dead stream, so the board can't silently sit frozen on old lanes. */
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 window.addEventListener("online", refresh);
+
+/* ================================================================================================
+   SITUATION ROOM — one full page per card, composed of blocks, rendered into #spPage in place of
+   the tasks-view list. Pure client-side composition of endpoints openCard() already calls; no new
+   route, no server change. See the design note at the top of this file's CLAUDE-authored spec for
+   the block inventory / template registry / interrupt+promotion rules this implements verbatim.
+   ================================================================================================ */
+
+/* --- situation derivation: precedence order, exactly as taskVerdict()/statusLine() already
+   synthesize for the tasks view, but reduced to ONE label that picks a template. --- */
+function spDeriveSituation(card, ext, claim) {
+  const wr = ext.work_report || {};
+  if ((wr.questions || []).some(isOpenQuestion)) return "question";
+  const att = ext["kanban_pro.attention"];
+  if (att && (att.severity || "block") === "block") return "blocked";
+  if (claim) return "running";
+  const col = cardColumn(card) || {};
+  if (col.category === "triage") return "triage";
+  if (col.category === "done") return "done";
+  if (col.category === "canceled") return "wontdo";
+  if (col.category === "started") {
+    const gates = ((lastBoard || {}).ext || {}).human_gates;
+    const gate = humanGateFor(col, gates);
+    if (gate || /review|waiting-for-mr|estimate/i.test(col.name || "")) return "review";
+  }
+  return "backlog";
+}
+
+const SP_SPINE = ["brief", "numbers", "verification", "work", "record", "family", "trail", "comments", "footer"];
+const SP_TEMPLATES = {
+  question: { lead: "decision" }, triage: { lead: "disposition" }, backlog: { lead: null },
+  running: { lead: "live" }, blocked: { lead: "blocker" }, review: { lead: "signoff" },
+  done: { lead: "outcome" }, wontdo: { lead: "outcome" },
+};
+// fixed hue + glyph per block, forever — the payoff is habit: you scan for "the green section"
+const SP_BID = {
+  decision: [45, "?"], brief: [30, "¶"], numbers: [220, "#"], verification: [150, "✓"],
+  work: [20, "⚑"], record: [175, "§"], family: [290, "⋔"], trail: [260, "⟲"], comments: [330, "✎"],
+  ondesk: [45, "☞"],   // same amber family as decision — both mean "yours to act on"
+};
+
+/* --- per-situation block order, persisted (localStorage, one order per SITUATION — shared across
+   cards, since a per-card order would be noise). Every read/write is wrapped: an artifact must
+   render fine with nothing stored, and this key is no different. --- */
+const spOrderKey = sit => `kanban_pro.sp_order.${sit}`;
+function spLoadOrder(sit) {
+  try { const v = JSON.parse(localStorage.getItem(spOrderKey(sit))); return Array.isArray(v) && v.length ? v : null; }
+  catch { return null; }
+}
+function spSaveOrder(sit, order) {
+  try { localStorage.setItem(spOrderKey(sit), JSON.stringify(order)); } catch {}
+}
+function spClearOrder(sit) {
+  try { localStorage.removeItem(spOrderKey(sit)); } catch {}
+}
+
+/* --- open/close: the page is a SIBLING of #board (see the markup), shown/hidden purely via the
+   body.spOpen CSS class, so refresh()'s wholesale rebuild of #board never has to know the page
+   exists. --- */
+async function openSituationPage(cardId) {
+  pageCardId = cardId;
+  if (viewMode !== "tasks") setViewMode("tasks");   // setViewMode() would otherwise close the page it just opened — order matters: pageCardId is already set above
+  document.body.classList.add("spOpen");
+  $("spPage").hidden = false;   // the static `hidden` attribute in the markup must be lifted explicitly — body.spOpen alone never touches it
+  writeRoute();
+  // target the chat dock at this card WITHOUT forcing it open — same rule the 💬 button follows,
+  // minus the setChatOpen(true) call. An already-open dock retargets in place.
+  const label = shortRef(cardTitleById(cardId)) || cardId.slice(0, 8);
+  chatTarget = { key: cardId, label };
+  $("chatTargetLbl").textContent = label;
+  try { localStorage.setItem(CHAT_DOCK_KEY, JSON.stringify({ open: chatOpen, ...chatTarget })); } catch {}
+  if (chatOpen) mountChat($("chatHost"), cardId);
+  await fetchAndRenderSituationPage(cardId);
+}
+
+function closeSituationPage() {
+  pageCardId = null;
+  spData = null;
+  document.body.classList.remove("spOpen");
+  $("spPage").hidden = true;
+  writeRoute();
+}
+
+function scheduleSituationPageRefresh() {
+  if (!pageCardId) return;
+  clearTimeout(spPageRefreshTimer);
+  spPageRefreshTimer = setTimeout(() => {
+    if (pageCardId && !typingIn($("spPage"))) fetchAndRenderSituationPage(pageCardId);
+  }, 150);
+}
+//: after any action (answer/move/clear/retry/comment) — the spec's "re-fetch and re-render in place"
+function spRefresh() { if (pageCardId) fetchAndRenderSituationPage(pageCardId); }
+
+/* Fetches exactly the 5 requests openCard() already fires, plus (only when the derived situation
+   is "running") a session-log tail for the Live block — a static snapshot, no polling, per spec. */
+async function fetchAndRenderSituationPage(cardId) {
+  const host = $("spPage");
+  if (host && !spData) host.innerHTML = `<div class="sp-wrap"><p class="sp-numSub" style="padding:40px 0">loading…</p></div>`;
+  let d, trans, activity, times, sessions;
+  try {
+    [d, trans, activity, times, sessions] = await Promise.all([
+      api(`/api/cards/${cardId}`),
+      api(`/api/cards/${cardId}/transitions?board_id=${encodeURIComponent(boardId)}`).catch(() => null),
+      api(`/api/cards/${cardId}/activity`).catch(() => []),
+      api(`/api/cards/${cardId}/report-times`).catch(() => ({})),
+      api(`/api/cards/${cardId}/sessions`).catch(() => []),
+    ]);
+  } catch (e) {
+    if (pageCardId === cardId && host)
+      host.innerHTML = `<div class="sp-wrap"><p class="sp-numSub" style="padding:40px 0">could not load card — ${esc(e.message)}</p></div>`;
+    return;
+  }
+  if (pageCardId !== cardId) return;              // navigated away while this was in flight
+  reportTimes = new Map(Object.entries(times || {}));   // see the note on this module var at its declaration
+  const card = d.card, ext = card.ext || {}, claim = d.claim || ext._claim;
+  let logTail = [];
+  if (spDeriveSituation(card, ext, claim) === "running") {
+    try {
+      const log = await api(`/api/cards/${cardId}/session-log?after=-1`);
+      logTail = (log.entries || []).slice(-8).map(e => `${e.role ? e.role + ": " : ""}${String(e.text || "").split("\n")[0]}`);
+    } catch {}   // the log tail is a nicety — its absence must not sink the whole page
+  }
+  if (pageCardId !== cardId) return;
+  spData = { card, claim, trans, activity: activity || [], sessions: sessions || [],
+             relations: d.relations || [], comments: d.comments || [], logTail };
+  renderSituationPage();
+}
+
+/* Scans open-question text+options for known token shapes, then resolves each uniquely against
+   findings/plan/needs/questions (by id), description `## <token>`/`### <token>` headings or a
+   `**<token>**` line (first sentence after), and relations (other_title containing the token).
+   A ticket-shaped token that IS this card's own ext.jira key resolves to "linked". Everything
+   else renders "unresolved" in the panel — visibly, by design (a badly-referenced question is
+   the asking agent's defect, not the reader's puzzle to solve). */
+function spScanTokens(text) {
+  return [...new Set((String(text || "").match(/\b(D-\d+|[A-Za-z]+-\d+|q\d+|n\d+|[0-9a-f]{7,12})\b/g) || []))];
+}
+function spResolveToken(ctx, token) {
+  const { wr, card, ext, relations } = ctx;
+  const byId = (arr, textFields) => {
+    const hit = (arr || []).find(x => String(x.id) === token);
+    if (!hit) return null;
+    for (const f of textFields) if (hit[f]) return String(hit[f]);
+    return "";
+  };
+  let v = byId(wr.findings, ["title", "summary", "text", "detail", "details"]); if (v != null) return v;
+  v = byId(wr.plan, ["text", "summary"]); if (v != null) return v;
+  v = byId(wr.needs, ["need", "text"]); if (v != null) return v;
+  v = byId(wr.questions, ["question", "text"]); if (v != null) return v;
+  const desc = String(card.description || "").replace(/\r\n?/g, "\n").split("\n");
+  for (let i = 0; i < desc.length; i++) {
+    const h = desc[i].match(/^#{2,3}\s+(.*)$/);
+    if (h && h[1].trim() === token) {
+      for (let j = i + 1; j < desc.length; j++) {
+        if (desc[j].trim()) return stripMd(desc[j]).split(/(?<=[.!?])\s/)[0];
+      }
+    }
+    const b = desc[i].match(/^\*\*(.+?)\*\*[:\s-]*(.*)$/);
+    if (b && b[1].trim() === token) return stripMd(b[2] || desc[i]);
+  }
+  const rel = (relations || []).find(r => String(r.other_title || "").includes(token));
+  if (rel) return rel.other_title;
+  if (ext.jira && ext.jira.key === token) return "linked — this card's own ticket";
+  return null;
+}
+function spReferencesPanel(ctx, questions) {
+  const tokens = [...new Set(questions.flatMap(q =>
+    spScanTokens((q.question || q.text || "") + " " + (q.options || []).map(o => typeof o === "string" ? o : (o && o.label) || "").join(" "))))];
+  if (!tokens.length) return "";
+  const rows = tokens.map(t => {
+    const v = spResolveToken(ctx, t);
+    return `<dt>${esc(t)}</dt><dd>${v ? esc(String(v)).slice(0, 220) : "<i>unresolved</i>"}</dd>`;
+  }).join("");
+  return `<div class="sp-refs"><h5>References — what the codes mean</h5><dl>${rows}</dl></div>`;
+}
+
+//: one dim line under an action button, and the exact same sentence in its confirm() dialog —
+//: Jan's complaint was literally "i do not know what to push here and what the consequences are"
+const spConseq = text => `<div class="sp-conseq">${esc(text)}</div>`;
+
+/* The attention flag object itself carries NO timestamp (core/recording.py raise_attention writes
+   only {reason, raised_by, for, severity}) — the "at" has to come from the change-log's own
+   attention.raised event. Most recent one wins (a flag can be raised more than once). */
+function spAttentionMeta(ctx) {
+  const { ext, activity } = ctx;
+  const att = ext["kanban_pro.attention"];
+  if (!att) return null;
+  const raised = (activity || [])
+    .filter(e => e.entity === "attention" && e.op === "raised")
+    .slice().sort((a, b) => new Date(b.ts) - new Date(a.ts))[0];
+  return {
+    reason: att.reason || "", raisedBy: att.raised_by || (raised && raised.actor) || "",
+    forActor: att.for || "", severity: att.severity || "block", at: raised ? raised.ts : null,
+  };
+}
+
+/* The "Context" sub-panel — added under the Blocker and Decision leads. LETU-347's flag said
+   "Lukáš Chadraba answered…" and the page never showed what he said, or when, relative to the
+   move that supposedly needed answering. Three parts: the flag's own who/when (never guessed —
+   see spAttentionMeta), the LAST comment verbatim (comments are the answer, most of the time),
+   and a short before/after timeline built from activity + comment timestamps. */
+function spContextPanel(ctx) {
+  const { activity, comments } = ctx;
+  const meta = spAttentionMeta(ctx);
+  const metaHtml = meta ? `<div class="sp-ctxMeta">
+    <span><b>raised by</b> ${esc(meta.raisedBy ? String(meta.raisedBy).split(":").pop() : "?")}</span>
+    <span><b>at</b> ${meta.at ? esc(new Date(meta.at).toLocaleString()) : "unknown — no attention.raised event on record"}</span>
+    <span><b>for</b> ${esc(meta.forActor ? String(meta.forActor).split(":").pop() : "?")}</span>
+    <span><b>severity</b> ${esc(meta.severity)}</span>
+  </div>` : "";
+
+  const lastComment = (comments || []).slice().sort((a, b) => new Date(a.created_at || 0) - new Date(b.created_at || 0)).pop();
+  const commentHtml = lastComment ? `<div class="sp-lastComment">
+    <div class="sp-ctxLbl">Last comment — likely the answer the flag refers to</div>
+    <div class="sp-commentHead"><b>${esc(lastComment.author || "?")}</b><span class="sp-numSub">${esc(lastComment.created_at ? new Date(lastComment.created_at).toLocaleString() : "")}</span></div>
+    <div class="sp-clamp">${md(lastComment.body || "")}</div>
+  </div>` : "";
+
+  // comment references: `comment 12`-style tokens in the flag reason. Matched by exact id
+  // equality ONLY — comment ids are opaque, not ordinals, so a number that doesn't equal a real
+  // id is left unresolved rather than guessed at (never assume "comment 3" means the 3rd comment).
+  const reason = meta ? meta.reason : "";
+  const commentTokens = [...new Set((String(reason || "").match(/\bcomment\s+\d+\b/gi) || []))];
+  const resolvedRefs = commentTokens.map(t => {
+    const num = t.match(/\d+/)[0];
+    const hit = (comments || []).find(c => String(c.id) === num);
+    return hit ? `<div class="sp-lastComment"><div class="sp-ctxLbl">${esc(t)}</div>
+      <div class="sp-commentHead"><b>${esc(hit.author || "?")}</b><span class="sp-numSub">${esc(hit.created_at ? new Date(hit.created_at).toLocaleString() : "")}</span></div>
+      <div class="sp-clamp">${md(hit.body || "")}</div></div>` : "";
+  }).filter(Boolean).join("");
+
+  // mini-timeline: lane moves, the flag being raised, and every comment — sorted, capped to the
+  // most recent 6 so a before/after question (was the comment before or after the move?) reads
+  // off the page instead of requiring the Activity tab.
+  const colsById = new Map((lastBoard ? lastBoard.columns : []).map(c => [c.id, c]));
+  const rows = [];
+  for (const e of activity || []) {
+    if (e.entity === "card" && e.op === "moved") {
+      const col = colsById.get((e.data || {}).column_id);
+      rows.push({ ts: e.ts, actor: e.actor, what: `moved to "${col ? col.name : "?"}"` });
+    } else if (e.entity === "attention" && e.op === "raised") {
+      rows.push({ ts: e.ts, actor: e.actor, what: `raised attention — ${stripMd(String((e.data || {}).reason || "")).slice(0, 80)}` });
+    }
+  }
+  for (const c of comments || []) {
+    if (c.created_at) rows.push({ ts: c.created_at, actor: c.author, what: `commented: "${stripMd(String(c.body || "")).slice(0, 80)}"` });
+  }
+  rows.sort((a, b) => new Date(a.ts) - new Date(b.ts));
+  const tlRows = rows.slice(-6).map(r =>
+    `<div class="sp-tlRow"><span class="mono">${esc(new Date(r.ts).toLocaleString())}</span><span>${esc(r.actor ? String(r.actor).split(":").pop() : "?")}</span><span>${esc(r.what)}</span></div>`).join("");
+  const timelineHtml = tlRows ? `<div class="sp-timeline"><div class="sp-ctxLbl">Timeline</div>${tlRows}</div>` : "";
+
+  if (!metaHtml && !commentHtml && !resolvedRefs && !timelineHtml) return "";
+  return `<div class="sp-context">
+    <div class="sp-ctxLbl">Context</div>
+    ${metaHtml}${resolvedRefs}${commentHtml}${timelineHtml}
+  </div>`;
+}
+
+function spHeader(id, title, sub) {
+  const bid = SP_BID[id] || [260, "•"];
+  return `<div class="sp-blockHead" style="--sp-h:${bid[0]}">
+    <span class="sp-chip">${bid[1]}</span><span class="sp-blockTitle">${esc(title)}</span>
+    ${sub ? `<span class="sp-blockSub">${esc(sub)}</span>` : ""}
+  </div>`;
+}
+
+function spQuestionHtml(q, condensed) {
+  const opts = Array.isArray(q.options) ? q.options : [];
+  // answer_work_report_question (work_report.py): posts the answer, mirrors it as a comment, and
+  // retracts the flag ONLY when it was addressed to a person — verbatim, not a guess
+  const conseq = `posts this as the answer to ${q.id || "the question"} · adds it as a comment · clears the flag if it was waiting on you`;
+  const optBtns = opts.map(o => {
+    const label = typeof o === "string" ? o : String((o && o.label) ?? "");
+    return `<button type="button" class="sp-optBtn" data-qid="${esc(q.id)}" data-opt="${esc(label)}" data-conseq="${esc(conseq)}">${esc(label)}</button>`;
+  }).join("");
+  return `<div class="sp-q">
+    <div class="sp-qText"><span class="sp-qid mono">${esc(q.id || "")}</span>${md(q.question || q.text || "")}</div>
+    ${optBtns ? `<div class="sp-qOpts">${optBtns}</div>` : ""}
+    ${condensed ? "" : `${spConseq(conseq)}<div class="sp-qAnswer">
+      <textarea id="spAns-${esc(q.id)}" rows="2" placeholder="or answer in your own words… (⌘/Ctrl+Enter to send)"></textarea>
+      <button type="button" class="sp-answerBtn" data-qid="${esc(q.id)}" data-conseq="${esc(conseq)}">Answer ${esc(q.id || "")}</button>
+    </div>`}
+  </div>`;
+}
+
+/* --- lead / interrupt blocks --- */
+function spDecision(ctx, condensed) {
+  const { card, wr, ext } = ctx;
+  const openQs = (wr.questions || []).filter(isOpenQuestion);
+  if (!openQs.length) return "";
+  const att = ext["kanban_pro.attention"];
+  const shown = condensed ? openQs.slice(0, 1) : openQs;
+  const qHtml = shown.map(q => spQuestionHtml(q, condensed)).join("");
+  return `<div class="sp-block sp-lead sp-decision">
+    ${spHeader("decision",
+      condensed ? "Decision — a question opened" : `Decision — ${openQs.length} open question${openQs.length > 1 ? "s" : ""}`,
+      condensed ? "" : "answers post to the card and clear the flag")}
+    ${att && att.reason ? `<div class="sp-attnReason">${md(att.reason)}</div>` : ""}
+    ${condensed ? "" : spContextPanel(ctx)}
+    ${qHtml}
+    ${condensed ? "" : spReferencesPanel(ctx, openQs)}
+  </div>`;
+}
+
+// board.ext["kanban_pro.check_gated_columns"] — the same set renderLaneFlow already reads to mark
+// a NEXT lane ⛿; a move button here names it too, so "gated by checks" is never a surprise refusal
+function spLegalMoveButtons(trans) {
+  const colsById = new Map((lastBoard ? lastBoard.columns : []).map(c => [c.id, c]));
+  const gated = new Set(((lastBoard || {}).ext || {})["kanban_pro.check_gated_columns"] || []);
+  return (trans ? trans.options || [] : []).map(o => {
+    const c = colsById.get(o.column_id);
+    if (!c) return "";
+    const conseq = `moves to "${c.name}"${gated.has(o.column_id) ? " · gated by checks — refused until they pass" : ""}`;
+    return `<div class="sp-actionGroup">
+      <button type="button" class="sp-sideBtn sp-moveBtn" data-col-id="${esc(o.column_id)}" data-conseq="${esc(conseq)}">→ ${esc(c.name)}</button>
+      ${spConseq(conseq)}
+    </div>`;
+  }).join("");
+}
+
+function spDisposition(ctx) {
+  const { wr, trans } = ctx;
+  const about = isReportSectionEmpty(wr.about) ? "" : stripMd(reportText(wr.about));
+  const est = wr.estimate && typeof wr.estimate === "object" ? wr.estimate : null;
+  const { totalMin } = estimateEffortMinutes(wr.estimate);
+  const estLine = est ? [est.size, totalMin != null ? `~${fmtMinutes(totalMin)}` : "",
+    est.confidence ? `confidence ${est.confidence}` : ""].filter(Boolean).join(" · ") : "";
+  return `<div class="sp-block sp-lead">
+    ${spHeader("disposition", "Disposition", "what it is, where it goes")}
+    <div class="sp-cols">
+      <div>${about ? `<p>${esc(about)}</p>` : `<p class="sp-numSub">no summary recorded yet</p>`}
+        <p class="sp-numSub">buttons are the card's legal moves — nothing illegal is offered</p></div>
+      <div class="sp-side">
+        ${estLine ? `<div><div class="sp-miniLbl">Estimate</div><div class="sp-miniVal">${esc(estLine)}</div></div>` : ""}
+        ${spLegalMoveButtons(trans)}
+      </div>
+    </div>
+  </div>`;
+}
+
+function spLive(ctx) {
+  const { card, wr, ext, claim, logTail } = ctx;
+  const plan = planRows(wr.plan || []);
+  const doing = plan.find(p => p.status === "doing");
+  const nowLine = doing ? (doing.text || doing.summary || "") : statusLine(card, ext, claim, []).text;
+  const tail = logTail || [];
+  return `<div class="sp-block sp-lead">
+    ${spHeader("live", "Live")}
+    <div class="sp-cols">
+      <div><p><b>NOW:</b> ${esc(nowLine)}</p>
+        ${tail.length ? `<div class="sp-logtail">${esc(tail.join("\n"))}</div>` : ""}</div>
+      <div class="sp-side">
+        ${claim ? `<div><div class="sp-miniLbl">Claim</div><div class="sp-miniVal">${esc(String(claim.owner).split(":").pop())}${
+          claim.expires_at ? ` · expires ${esc(age(claim.expires_at))}` : ""}</div></div>` : ""}
+        <button type="button" class="sp-sideBtn" id="spSessionLogBtn">session log ⧉</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function spBlocker(ctx) {
+  const { card, ext, wr, claim, situation } = ctx;
+  const att = ext["kanban_pro.attention"];
+  const sev = att ? (att.severity || "block") : "block";
+  const reason = att && att.reason ? md(att.reason) : `<p class="sp-numSub">no reason recorded</p>`;
+
+  // STALE-FLAG HONESTY: a flag with no open question left is not a live demand — it is a state
+  // that was true when it was raised and may no longer be. Lead with the synthesized conclusion
+  // (statusLine's own "waits in staging for…" style sentence), not the raw flag, when that's true.
+  const hasOpenQ = (wr.questions || []).some(isOpenQuestion);
+  const stale = !hasOpenQ;
+  const sl = statusLine(card, ext, claim, []);
+  const conclusion = stale
+    ? `<div class="sp-conclusion">${esc(sl.text)}${sl.next ? ` <b>→ ${esc(sl.next)}</b>` : ""}</div>`
+    : "";
+
+  // ALL needs render — open ones bold, everything else (resolved/external) dimmed. status is the
+  // only signal used for that (never inferred from the text), per work_report.py's own status:
+  // open|resolved contract.
+  const needs = wr.needs || [];
+  const needsHtml = needs.length ? `<table class="sp-tbl">${needs.map(n => {
+    const isOpen = String(n.status || "open").toLowerCase() === "open" || (isOpenNeed(n) && !n.status);
+    return `<tr class="${isOpen ? "" : "sp-needDim"}"><td class="mono">${esc(n.id || "")}</td>
+      <td>${isOpen ? "needs" : esc(n.status || "")} ${esc(n.for_actor || n.needed_from ? String(n.for_actor || n.needed_from).split(":").pop() : "someone")}</td>
+      <td>${esc(n.need || n.text || "")}${!isOpen && n.resolution ? ` — <i>${esc(n.resolution)}</i>` : ""}</td></tr>`;
+  }).join("")}</table>` : "";
+
+  const resolveConseq = `clears the flag · closes any open questions · card stays in its current lane — nothing is dispatched`;
+  const retryConseq = `cancels open questions, clears the flag, resets retry attempts, moves to ready — a dispatcher may then pick it up`;
+
+  return `<div class="sp-block sp-lead sp-blocker">
+    ${spHeader("blocker", stale ? "Flag — possibly stale" : `Blocked — ${esc(sev)}`,
+      stale ? "the question it raised is settled" : (att && att.for ? `waiting on ${esc(String(att.for).split(":").pop())}` : ""))}
+    <div class="sp-cols">
+      <div>${conclusion}${reason}${spContextPanel(ctx)}${needsHtml}</div>
+      <div class="sp-side">
+        <div class="sp-actionGroup"><button type="button" class="sp-sideBtn" id="spResolveFlag" data-conseq="${esc(resolveConseq)}">Resolve flag</button>${spConseq(resolveConseq)}</div>
+        <div class="sp-actionGroup"><button type="button" class="sp-sideBtn" id="spRetryBtn" data-conseq="${esc(retryConseq)}">Retry (→ ready)</button>${spConseq(retryConseq)}</div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function spSignoff(ctx) {
+  const { card, wr, trans } = ctx;
+  const { status, summary } = verdictParts(wr.verdict);
+  const ho = wr.handoff && typeof wr.handoff === "object" ? wr.handoff : {};
+  const draft = ho.proposed_comment && ho.proposed_comment.text ? ho.proposed_comment.text : "";
+  const { mrLink, mrIid, mrState } = deriveMrInfo(ho, card);
+  return `<div class="sp-block sp-lead">
+    ${spHeader("signoff", "Sign-off", status ? esc(status) : "")}
+    <div class="sp-cols">
+      <div>${summary ? md(summary) : `<p class="sp-numSub">no verdict recorded</p>`}
+        ${draft ? `<div class="sp-attnReason"><b>Proposed message</b><div>${esc(draft)}</div></div>` : ""}</div>
+      <div class="sp-side">
+        ${mrLink && !isCreateForm(mrLink) ? `<a class="sp-sideBtn" href="${esc(mrLink)}" target="_blank" rel="noopener">Open MR${mrIid ? ` !${esc(String(mrIid))}` : ""}${mrState ? ` (${esc(String(mrState))})` : ""}</a>` : ""}
+        ${spLegalMoveButtons(trans)}
+      </div>
+    </div>
+  </div>`;
+}
+
+function spOutcome(ctx) {
+  const { card, wr, sessions } = ctx;
+  const ho = wr.handoff && typeof wr.handoff === "object" ? wr.handoff : {};
+  const { status, summary } = verdictParts(wr.verdict);
+  const { mrLink, mrIid } = deriveMrInfo(ho, card);
+  const { totalMin } = estimateEffortMinutes(wr.estimate);
+  const agent = deriveAgentTime(sessions);
+  const tkey = (card.title || "").match(/\b([A-Z][A-Z0-9]+-\d+)\b/);
+  const human = tkey ? humanMinutesByTicket[tkey[1]] : null;
+  const line = [totalMin != null ? `est ${fmtMinutes(totalMin)}` : "", agent ? `agent ${fmtDuration(agent.ms)}` : "",
+    human ? `human ${fmtDuration(human * 60000)}` : ""].filter(Boolean).join(" · ");
+  return `<div class="sp-block sp-lead">
+    ${spHeader("outcome", "Outcome", status ? esc(status) : "")}
+    <div class="sp-cols">
+      <div>${summary ? md(summary) : `<p class="sp-numSub">no verdict recorded</p>`}</div>
+      <div class="sp-side">
+        ${line ? `<div><div class="sp-miniLbl">Estimate vs actual — never summed</div><div class="sp-miniVal mono">${esc(line)}</div></div>` : ""}
+        ${mrLink && !isCreateForm(mrLink) ? `<a class="sp-sideBtn" href="${esc(mrLink)}" target="_blank" rel="noopener">MR${mrIid ? ` !${esc(String(mrIid))}` : ""} ⧉</a>` : ""}
+      </div>
+    </div>
+  </div>`;
+}
+
+/* --- spine blocks --- */
+function spBrief(ctx) {
+  const { card, wr, situation } = ctx;
+  const about = isReportSectionEmpty(wr.about) ? "" : reportText(wr.about);
+  const compact = situation === "done" || situation === "wontdo";
+  if (!about && !card.description) return "";
+  return `<div class="sp-block">
+    ${spHeader("brief", "Brief", compact ? "lede" : "about + full spec, inline")}
+    ${about ? `<p class="sp-lede"><i>${esc(stripMd(about))}</i></p>` : ""}
+    ${!compact && card.description ? `<div class="sp-desc">${md(card.description)}</div>` : ""}
+  </div>`;
+}
+
+function spNumbers(ctx) {
+  const { wr, sessions, promote, card } = ctx;
+  const promoted = promote.includes("numbers");
+  const cells = [];
+  if (!isReportSectionEmpty(wr.estimate)) {
+    const est = wr.estimate;
+    const eObj = typeof est === "object" ? est : null;
+    const { totalMin } = estimateEffortMinutes(est);
+    const head = eObj ? [eObj.size, totalMin != null ? `~${fmtMinutes(totalMin)}` : ""].filter(Boolean).join(" · ") : String(est);
+    const sub = eObj ? [effortPhrase(eObj.effort), eObj.confidence ? `confidence ${eObj.confidence}` : ""].filter(Boolean).join(" · ") : "";
+    let details = "";
+    if (eObj) {
+      const eff = eObj.effort && typeof eObj.effort === "object" ? eObj.effort : eObj;
+      const pick = (a, b) => (eff[a] != null ? eff[a] : (eObj[b] != null ? eObj[b] : null));
+      const prep = pick("prepare_min", "effort_prepare_min"), chain = pick("chain_min", "effort_chain_min"),
+            reserve = pick("reserve_min", "effort_reserve_min");
+      const rows = [];
+      if (prep != null) rows.push(["prepare", fmtMinutes(prep)]);
+      if (chain != null) rows.push(["chain", fmtMinutes(chain) + (eff.chain_runs ? ` × ${esc(String(eff.chain_runs))} runs` : "")]);
+      if (reserve != null) rows.push(["reserve", fmtMinutes(reserve) + (eff.reserve_pct ? ` (${esc(String(eff.reserve_pct))}%)` : "")]);
+      const foot = [eObj.working_set ? `working set: ${typeof eObj.working_set === "string" ? eObj.working_set : JSON.stringify(eObj.working_set)}` : "",
+        eObj.calibration ? `calibration: ${typeof eObj.calibration === "string" ? eObj.calibration : JSON.stringify(eObj.calibration)}` : "",
+        eObj.ticket_estimate ? `ticket estimate: ${typeof eObj.ticket_estimate === "string" ? eObj.ticket_estimate : JSON.stringify(eObj.ticket_estimate)}` : ""]
+        .filter(Boolean).join(" · ");
+      if (rows.length || foot) details = `<details${promoted ? " open" : ""}><summary>breakdown</summary>
+        ${rows.length ? `<table class="sp-tbl">${rows.map(r => `<tr><td>${esc(r[0])}</td><td class="mono">${esc(r[1])}</td></tr>`).join("")}</table>` : ""}
+        ${foot ? `<div class="sp-detFoot">${esc(foot)}</div>` : ""}</details>`;
+    }
+    cells.push(`<div class="sp-numCell"><div class="sp-numLbl">Estimate</div><div class="sp-numVal">${esc(head) || "—"}</div>${sub ? `<div class="sp-numSub">${esc(sub)}</div>` : ""}${details}</div>`);
+  } else {
+    cells.push(`<div class="sp-numCell"><div class="sp-numLbl">Estimate</div><div class="sp-numVal dim">—</div><div class="sp-numSub">no estimate filed</div></div>`);
+  }
+  const agent = deriveAgentTime(sessions);
+  if (agent) {
+    const rows = (sessions || []).filter(s => Number(s.seconds_total) > 0).map(s =>
+      `<tr><td>${esc(s.role || "")}</td><td class="mono">${esc(String(s.runs || ""))}</td><td class="mono">${esc(fmtDuration((s.seconds_total || 0) * 1000))}</td></tr>`).join("");
+    cells.push(`<div class="sp-numCell"><div class="sp-numLbl">Agent</div><div class="sp-numVal">${esc(fmtDuration(agent.ms))}</div>
+      <div class="sp-numSub">${agent.runs} run(s) · ${agent.roles} role(s)</div>
+      <details><summary>per run</summary><table class="sp-tbl"><tr><th>role</th><th>runs</th><th>time</th></tr>${rows}</table></details></div>`);
+  } else {
+    cells.push(`<div class="sp-numCell"><div class="sp-numLbl">Agent</div><div class="sp-numVal dim">—</div><div class="sp-numSub">no runs recorded</div></div>`);
+  }
+  const tkey = (card.title || "").match(/\b([A-Z][A-Z0-9]+-\d+)\b/);
+  const human = tkey ? humanMinutesByTicket[tkey[1]] : null;
+  cells.push(`<div class="sp-numCell"><div class="sp-numLbl">Human</div><div class="sp-numVal${human ? "" : " dim"}">${human ? esc(fmtDuration(human * 60000)) : "—"}</div>
+    <div class="sp-numSub">${human ? "confirmed · worklog-pro" : "no confirmed entries"}</div></div>`);
+  return `<div class="sp-block">
+    ${spHeader("numbers", "Numbers", promoted ? "promoted — never summed" : "three clocks, never summed")}
+    <div class="sp-nums">${cells.join("")}</div>
+  </div>`;
+}
+
+function spVerification(ctx) {
+  const { card, promote } = ctx;
+  const checks = Array.isArray(card.checks) ? card.checks : [];
+  const promoted = promote.includes("verification");
+  let body;
+  if (!checks.length) {
+    body = `<p class="sp-numSub">No contract declared — checks are declared by whoever specifies the work. Absence shown, never implied.</p>`;
+  } else {
+    body = checks.map(c => {
+      const status = String(c.status || "pending").toLowerCase();
+      const meta = OUTCOME[status] || { h: 70, label: status.toUpperCase() };
+      return `<div class="sp-chk">${pill(meta, status)}
+        ${c.key ? `<span class="mono">${esc(c.key)}</span>` : ""}
+        <span class="sp-chkTxt">${c.text ? esc(c.text) : ""}</span>
+        <span class="sp-chkEv">${c.evidence ? esc(stripMd(String(c.evidence)).slice(0, 200)) : "no evidence recorded"}</span>
+      </div>`;
+    }).join("");
+  }
+  const open = checks.filter(c => c.required !== false && !checkPassed(c.status)).length;
+  return `<div class="sp-block">
+    ${spHeader("verification", open ? `Verification — ${open} not passed` : "Verification — all passed", promoted ? "promoted — the ask is about this" : "")}
+    ${body}
+  </div>`;
+}
+
+function spWork(ctx) {
+  const { wr, situation } = ctx;
+  const rank = s => ({ high: 0, critical: 0, med: 1, medium: 1, low: 2, info: 2 }[normStatus(s)] ?? 3);
+  const findings = (wr.findings || []).slice().sort((a, b) => rank(a.severity || a.sev) - rank(b.severity || b.sev));
+  const cap = 8, shown = findings.slice(0, cap);
+  const findRows = shown.map(f => {
+    const sev = SEV[normStatus(f.severity || f.sev)];
+    const head = f.title || f.summary || "";
+    const body = f.detail || f.details || f.text || f.scenario || "";
+    return `<tr><td>${sev ? pill(sev, f.severity || f.sev) : ""}</td><td class="mono">${esc(f.id || "")}</td>
+      <td>${esc(head)}${body ? `<div class="sp-numSub">${esc(String(body).slice(0, 200))}</div>` : ""}</td></tr>`;
+  }).join("");
+  const more = findings.length > cap ? `<div class="sp-numSub">+${findings.length - cap} more</div>` : "";
+  const plan = planRows(wr.plan || []);
+  const planHtml = plan.length ? `<ol class="sp-plan">${plan.map(p => {
+    const st = p.status || "todo";
+    return `<li class="sp-${esc(st)}">${esc(p.text || p.summary || "")}${st === "blocked" ? " — <b>blocked</b>" : st === "doing" ? " — <b>doing</b>" : ""}</li>`;
+  }).join("")}</ol>` : "";
+  // the blocker lead already shows open needs — don't say it twice
+  const needs = situation !== "blocked" ? (wr.needs || []).filter(isOpenNeed) : [];
+  const needsHtml = needs.length ? `<table class="sp-tbl">${needs.map(n =>
+    `<tr><td class="mono">${esc(n.id || "")}</td><td>needs ${esc(n.for_actor ? String(n.for_actor).split(":").pop() : "someone")}</td><td>${esc(n.need || n.text || "")}</td></tr>`).join("")}</table>` : "";
+  if (!findRows && !planHtml && !needsHtml) return "";
+  return `<div class="sp-block">
+    ${spHeader("work", "Findings & plan", "severity first")}
+    ${findRows ? `<table class="sp-tbl">${findRows}</table>${more}` : ""}
+    ${planHtml}${needsHtml}
+  </div>`;
+}
+
+function spRecord(ctx) {
+  const { wr } = ctx;
+  const answeredQ = (wr.questions || []).filter(q => !isOpenQuestion(q) && q.answer);
+  const resolvedNeeds = (wr.needs || []).filter(n => !isOpenNeed(n) && n.resolution);
+  const log = wr.analysis_log || [];
+  if (!answeredQ.length && !resolvedNeeds.length && !log.length) return "";   // empty memory is omitted, never shown hollow
+  const rows = [
+    ...answeredQ.map(q => `<tr><td class="mono">${esc(q.id || "")}</td><td>answered${q.answered_by ? ` · ${esc(String(q.answered_by).split(":").pop())}` : ""}</td><td>${esc(String(q.answer).slice(0, 220))}</td></tr>`),
+    ...resolvedNeeds.map(n => `<tr><td class="mono">${esc(n.id || "")}</td><td>resolved</td><td>${esc(String(n.resolution).slice(0, 220))}</td></tr>`),
+  ].join("");
+  const logHtml = log.length ? `<ul class="sp-log">${log.map(l => `<li>${esc(typeof l === "string" ? l : (l.text || l.summary || JSON.stringify(l)))}</li>`).join("")}</ul>` : "";
+  return `<div class="sp-block">
+    ${spHeader("record", "Record", "decisions made, questions answered")}
+    ${rows ? `<table class="sp-tbl">${rows}</table>` : ""}
+    ${logHtml}
+  </div>`;
+}
+
+function spFamily(ctx) {
+  const { relations, card, wr } = ctx;
+  if (!relations.length) {
+    const mentionsSub = /create\s+(a\s+)?(sub\s?card|child)/i.test(JSON.stringify(wr.plan || ""));
+    return mentionsSub ? `<div class="sp-block">${spHeader("family", "Family")}<p class="sp-numSub">No subcards yet.</p></div>` : "";
+  }
+  const rows = relations.map(r => {
+    const label = relLabel(r, card.id);
+    const chk = renderRelChecks(r.other_checks, label === "subcard");
+    return `<div class="sp-famRow"><span class="sp-famLabel">${esc(label)}</span>
+      <a class="sp-openFam" data-id="${esc(r.other_id)}">${esc(r.other_title)}</a>
+      <span class="sp-famChks">${chk}</span>
+      <button type="button" class="sp-openFamModal" data-id="${esc(r.other_id)}" title="open in the card-detail modal">⧉</button>
+    </div>`;
+  }).join("");
+  return `<div class="sp-block">${spHeader("family", "Family")}${rows}</div>`;
+}
+
+function spTrail(ctx) {
+  const { card, trans, activity, sessions } = ctx;
+  const cols = lastBoard ? [...lastBoard.columns].sort((a, b) => a.order - b.order) : [];
+  const byId = new Map(cols.map(c => [c.id, c]));
+  const visits = [], seen = new Set();
+  for (const e of activity) {
+    if (e.entity !== "card" || e.op !== "moved") continue;
+    const col = (e.data || {}).column_id;
+    if (!col || !byId.has(col) || seen.has(col)) continue;
+    seen.add(col); visits.push(byId.get(col).name);
+  }
+  const nowId = trans && trans.current_column_id;
+  if (nowId && byId.has(nowId) && !seen.has(nowId)) visits.push(byId.get(nowId).name);
+  const path = visits.join(" › ");
+  const sessRows = (sessions || []).map(s =>
+    `<tr><td>${esc(s.role || "")}</td><td class="mono">${esc(s.model || "")}</td><td>${esc(s.where || "")}</td>
+     <td class="mono">${esc(s.runs != null ? String(s.runs) : "")}</td><td class="mono">${esc(fmtDuration((s.seconds_total || 0) * 1000))}</td></tr>`).join("");
+  const events = activity.slice(0, 6).map(e => `<li>${esc(e.op || "")} ${esc(e.entity || "")} · ${esc(age(e.ts))} ago</li>`).join("");
+  if (!path && !sessRows && !events) return "";
+  return `<div class="sp-block">
+    ${spHeader("trail", "Trail")}
+    ${path ? `<div class="mono sp-path">${esc(path)}</div>` : ""}
+    ${sessRows ? `<table class="sp-tbl"><tr><th>role</th><th>model</th><th>where</th><th>runs</th><th>time</th></tr>${sessRows}</table>` : ""}
+    ${events ? `<ul class="sp-events">${events}</ul>` : ""}
+  </div>`;
+}
+
+function spComments(ctx) {
+  const comments = (ctx.comments || []).slice(-5);
+  const rows = comments.map(c => `<div class="sp-comment">
+    <div class="sp-commentHead"><b>${esc(c.author || "?")}</b><span class="sp-numSub">${esc(age(c.created_at))} ago</span></div>
+    <div>${md(c.body || "")}</div></div>`).join("");
+  const conseq = "adds a comment to the card — does not move it or clear any flag";
+  return `<div class="sp-block">
+    ${spHeader("comments", "Comments")}
+    ${rows || `<p class="sp-numSub">no comments yet</p>`}
+    <div class="sp-commentBox"><textarea id="spCommentTa" rows="2" placeholder="Comment…"></textarea>
+    <button type="button" class="sp-sideBtn" id="spCommentBtn" style="width:auto" data-conseq="${esc(conseq)}">Comment</button></div>
+    ${spConseq(conseq)}
+  </div>`;
+}
+
+function spFooter(ctx) {
+  const { card, ext } = ctx;
+  const src = ext["kanban_pro.source"] || ((ext["kanban_pro.origin"] || {}).id) || "";
+  return `<div class="sp-block sp-footer">
+    <span class="sp-copyId" id="spFooterCopy" title="click to copy the card id">${esc(card.id.slice(0, 12))}</span>
+    ${src ? `<span>source: ${esc(src)}</span>` : ""}
+    <span>board: ${esc(boardId)}</span>
+    <span>generated ${esc(new Date().toLocaleString())}</span>
+  </div>`;
+}
+
+function spMasthead(ctx) {
+  const { card, ext, claim } = ctx;
+  const col = cardColumn(card) || {};
+  const v = taskVerdict(card);
+  const jira = ext.jira;
+  const kindTag = (card.title.match(/^\s*\[([A-Z][A-Z -]{1,14})\]/) || [])[1] || "";
+  const titleText = kindTag ? card.title.replace(/^\s*\[[A-Z][A-Z -]{1,14}\]\s*/, "") : card.title;
+  const ticketKey = jira && jira.key ? jira.key : (card.title.match(/\b([A-Z]{2,}-\d+)\b/) || [])[1] || "";
+  const created = card.created_at ? new Date(card.created_at).toLocaleDateString() : "";
+  const assignees = (card.assignees || []).join(", ");
+  return `<div class="sp-mast">
+    <div class="sp-mastTop">
+      ${kindTag ? `<span class="sp-kind">${esc(kindTag)}</span>` : ""}
+      ${ticketKey ? (jira && jira.url ? `<a href="${esc(jira.url)}" target="_blank" rel="noopener" class="sp-ticket">${esc(ticketKey)}</a>` : `<span class="sp-ticket">${esc(ticketKey)}</span>`) : ""}
+      <span class="lanePill" style="--lane-h:${laneHue(col)}">${esc(col.name || "?")}</span>
+      <span class="sp-verdict" style="--v-h:${v.h}">${esc(v.label)}</span>
+      ${card.priority != null && card.priority !== 0 ? `<span class="chip" style="--chip-h:${card.priority >= 7 ? 25 : 250}">p${esc(card.priority)}</span>` : ""}
+      <span class="sp-mastSpacer"></span>
+      <button type="button" class="sp-detailBtn" id="spChatBtn" title="chat about this card">💬</button>
+      <button type="button" class="sp-detailBtn" id="spDetailBtn">card detail ⧉</button>
+    </div>
+    <div class="sp-title">${esc(titleText)}</div>
+    <div class="sp-facts">
+      ${assignees ? `<span><b>assignees</b> ${esc(assignees)}</span>` : `<span>unassigned</span>`}
+      <span><b>created</b> ${esc(created)}</span>
+      <span><b>idle</b> ${esc(age(card.updated_at || card.created_at))}</span>
+      ${claim ? `<span><b>claim</b> ${esc(String(claim.owner).split(":").pop())}${claim.expires_at ? ` · until ${esc(new Date(claim.expires_at).toLocaleTimeString())}` : ""}</span>` : ""}
+    </div>
+  </div>`;
+}
+
+/* Which actionable TYPES each lead already renders in full — "On your desk" must show exactly
+   the rest, never duplicate what the reader can already see. `gate` is deliberately never listed
+   here: a human-gate lane's own lead (Disposition/Sign-off) already explains it contextually
+   (legal moves, verdict), so it never earns a dedicated desk item. */
+const SP_LEAD_COVERS = {
+  decision: new Set(["question", "attention"]),
+  blocker: new Set(["attention", "need"]),
+};
+
+/* "On your desk" — renders whenever the verdict says "needs you" for a reason the situation's own
+   lead does not already show. Fixes the exact defect Jan hit on 2kjra9s7: the masthead pill said
+   NEEDS YOU (a drafted reply + an open need — see spActionables/taskVerdict) while the page (a
+   `backlog`/`staging` situation, lead: null) showed neither anywhere. Each item renders CONCRETELY
+   — the draft in full, not a mention of it — and only genuinely open items ever appear: a
+   canceled question, a resolved need or a discarded draft is not actionable and spActionables
+   already excludes them (state !== "draft", status !== "open"). */
+function spOnDesk(ctx) {
+  const items = ctx.onDeskItems || [];
+  if (!items.length) return "";
+  const parts = items.map(a => {
+    if (a.type === "draft") {
+      const pc = a.pc;
+      const meta = [pc.target ? `target: ${pc.target}` : "", pc.created_at ? `drafted ${new Date(pc.created_at).toLocaleString()}` : ""]
+        .filter(Boolean).join(" · ");
+      // no send wiring exists client-side, and writing ext.work_report.handoff wholesale from
+      // here would risk clobbering the rest of the handoff section (ext merges are shallow per
+      // KEY, not deep) — so this renders the draft only, no button, exactly as specified
+      return `<div class="sp-deskItem"><div class="sp-ctxLbl">Drafted reply awaiting your send — this is why the card flags you</div>
+        ${meta ? `<div class="sp-numSub">${esc(meta)}</div>` : ""}
+        <div class="sp-lastComment"><div class="sp-clamp">${esc(pc.text)}</div></div></div>`;
+    }
+    if (a.type === "need") {
+      const n = a.n;
+      return `<div class="sp-deskItem"><span class="mono">${esc(n.id || "")}</span> needs ${esc(n.for_actor || n.needed_from ? String(n.for_actor || n.needed_from).split(":").pop() : "someone")} — ${esc(n.need || n.text || "")}</div>`;
+    }
+    if (a.type === "attention") return `<div class="sp-deskItem"><b>Flag</b> — ${md(a.att.reason || "")}</div>`;
+    if (a.type === "question") return spQuestionHtml(a.q, false);
+    return "";
+  }).join("");
+  return `<div class="sp-block sp-lead sp-ondesk">
+    ${spHeader("ondesk", "On your desk", "why the verdict says you're needed")}
+    ${parts}
+  </div>`;
+}
+
+const SP_BLOCKS = {
+  disposition: spDisposition, live: spLive, blocker: spBlocker, signoff: spSignoff, outcome: spOutcome,
+  brief: spBrief, numbers: spNumbers, verification: spVerification, work: spWork, record: spRecord,
+  family: spFamily, trail: spTrail, comments: spComments, footer: spFooter, ondesk: spOnDesk,
+};
+
+/* --- assembly: interrupt + promotion decide the DEFAULT order; a stored custom order (per
+   situation) then wins over that default outright — drag-and-drop persists exactly what the
+   reader chose, and promotion/interrupt only ever seed the FIRST render of a situation. --- */
+function spRenderOrder(situation, tmpl, interrupt, promote, needsOnDesk) {
+  const order = [];
+  if (tmpl.lead === "decision") order.push("decision");
+  else {
+    if (interrupt) order.push("decision-condensed");
+    if (tmpl.lead) order.push(tmpl.lead);
+  }
+  // right after the lead (or first, when the situation has none) — it explains the verdict,
+  // so it belongs beside whatever else is already claiming to explain the card
+  if (needsOnDesk) order.push("ondesk");
+  for (const k of promote) if (!order.includes(k)) order.push(k);
+  for (const k of SP_SPINE) if (!order.includes(k)) order.push(k);
+
+  const stored = spLoadOrder(situation);
+  if (!stored) return { order, custom: false };
+  const resolved = stored.filter(id => order.includes(id));       // unknown ids dropped
+  for (const id of order) if (!resolved.includes(id)) resolved.push(id);  // missing ids appended
+  return { order: resolved, custom: true };
+}
+
+function spBlockWrap(id, html) {
+  return `<div class="sp-blockWrap" data-block-id="${esc(id)}" draggable="true">${html}</div>`;
+}
+
+function renderSituationPage() {
+  if (!pageCardId || !spData) return;
+  const host = $("spPage");
+  const { card, claim, trans, activity, sessions, relations, comments, logTail } = spData;
+  const ext = card.ext || {};
+  const wr = ext.work_report || {};
+  const situation = spDeriveSituation(card, ext, claim);
+  const tmpl = SP_TEMPLATES[situation] || SP_TEMPLATES.backlog;
+  const openQs = (wr.questions || []).filter(isOpenQuestion);
+  const interrupt = openQs.length > 0 && tmpl.lead !== "decision";
+
+  let promote = [];
+  if (openQs.length) {
+    const qtext = openQs.map(q => String(q.question || q.text || "")).join(" ");
+    if (/estimat/i.test(qtext)) promote.push("numbers");
+    const keys = (card.checks || []).map(c => c.key).filter(Boolean);
+    if (keys.some(k => qtext.includes(k))) promote.push("verification");
+  }
+
+  // "On your desk": the concrete reason(s) the verdict says NEEDS YOU that this situation's own
+  // lead would not already show in full — see SP_LEAD_COVERS / spOnDesk.
+  // Gated on the verdict ACTUALLY being rank 0: a stray open need or leftover draft on a card
+  // that is otherwise done/running/claimed must not conjure this block back up when the pill
+  // itself correctly says something else — that would just be the SAME coherence bug, inverted
+  // (mxk2sp5a: a "done" card still carrying an old "confirm and close Jira" need would otherwise
+  // show "On your desk" under a DONE pill).
+  const leadKey = tmpl.lead === "decision" ? "decision" : tmpl.lead;
+  const covered = SP_LEAD_COVERS[leadKey] || new Set();
+  const onDeskItems = taskVerdict(card).rank === 0
+    ? spActionables(card, lastBoard).filter(a => a.type !== "gate" && !covered.has(a.type))
+    : [];
+
+  const ctx = { card, ext, wr, claim, trans, activity, sessions, relations, comments, logTail, situation, promote, onDeskItems };
+  const { order, custom } = spRenderOrder(situation, tmpl, interrupt, promote, onDeskItems.length > 0);
+
+  const blocks = order.map(id => {
+    let html = "";
+    if (id === "decision" || id === "decision-condensed") html = spDecision(ctx, id === "decision-condensed");
+    else if (SP_BLOCKS[id]) html = SP_BLOCKS[id](ctx);
+    return html ? spBlockWrap(id, html) : "";
+  }).filter(Boolean).join("");
+
+  host.innerHTML = `<div class="sp-wrap">
+    <div class="sp-top">
+      <button type="button" class="sp-back" id="spBack">← board</button>
+      ${custom ? `<button type="button" class="sp-reset" id="spResetOrder" title="clear the saved block order for this situation">reset layout</button>` : ""}
+    </div>
+    ${spMasthead(ctx)}
+    <div class="sp-blocks" id="spBlocks">${blocks}</div>
+  </div>`;
+
+  $("spBack").onclick = closeSituationPage;
+  const resetBtn = $("spResetOrder");
+  if (resetBtn) resetBtn.onclick = () => { spClearOrder(situation); renderSituationPage(); };
+  spWireBlockActions(ctx);
+  spWireDragDrop(situation);
+}
+
+function spWireBlockActions(ctx) {
+  const cardId = ctx.card.id;
+  // every confirm() repeats the SAME sentence the button's own dim consequence line already
+  // shows — Jan's complaint was not knowing what a press would do, so the two must never drift
+  document.querySelectorAll("#spBlocks .sp-optBtn").forEach(b => {
+    b.onclick = () => {
+      if (!confirm(`Answer ${b.dataset.qid} with "${b.dataset.opt}"? — ${b.dataset.conseq}`)) return;
+      spAnswerQuestion(cardId, b.dataset.qid, b.dataset.opt);
+    };
+  });
+  document.querySelectorAll("#spBlocks .sp-answerBtn").forEach(b => {
+    b.onclick = () => {
+      const ta = $("spAns-" + b.dataset.qid);
+      const text = ta ? ta.value.trim() : "";
+      if (!text) return toast("nothing to send");
+      spAnswerQuestion(cardId, b.dataset.qid, text);
+    };
+  });
+  document.querySelectorAll("#spBlocks .sp-moveBtn").forEach(b => {
+    b.onclick = () => {
+      if (!confirm(`${b.dataset.conseq}?`)) return;
+      spMoveCard(cardId, b.dataset.colId);
+    };
+  });
+  const resolveBtn = $("spResolveFlag");
+  if (resolveBtn) resolveBtn.onclick = async () => {
+    if (!confirm(`${resolveBtn.dataset.conseq}?`)) return;
+    try {
+      await api(`/api/cards/${cardId}/attention/clear`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      toast("attention cleared");
+      await refresh();
+      spRefresh();
+    } catch (e) { toast(e.message); }
+  };
+  const retryBtn = $("spRetryBtn");
+  if (retryBtn) retryBtn.onclick = () => { if (confirm(`${retryBtn.dataset.conseq}?`)) retryCard(cardId).then(spRefresh); };
+  const commentBtn = $("spCommentBtn");
+  if (commentBtn) commentBtn.onclick = async () => {
+    const ta = $("spCommentTa");
+    const text = ta ? ta.value.trim() : "";
+    if (!text) return toast("nothing to send");
+    try {
+      await api(`/api/cards/${cardId}/comments`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ body: text }) });
+      toast("comment added");
+      spRefresh();
+    } catch (e) { toast(e.message); }
+  };
+  document.querySelectorAll("#spBlocks .sp-openFam").forEach(b => { b.onclick = () => openSituationPage(b.dataset.id); });
+  document.querySelectorAll("#spBlocks .sp-openFamModal").forEach(b => { b.onclick = ev => { ev.stopPropagation(); openCard(b.dataset.id); }; });
+  const detailBtn = $("spDetailBtn");
+  if (detailBtn) detailBtn.onclick = () => openCard(cardId);
+  // same path the tasks-view row's 💬 button uses — opens the dock (or just re-mounts/focuses
+  // it if already open) targeted at THIS card, never forcing a target the reader didn't ask for
+  const chatBtn = $("spChatBtn");
+  if (chatBtn) chatBtn.onclick = () => openChatDock(cardId, shortRef(cardTitleById(cardId)) || cardId.slice(0, 8));
+  const sessBtn = $("spSessionLogBtn");
+  if (sessBtn) sessBtn.onclick = () => openCard(cardId, { tab: "session" });
+  const footerCopy = $("spFooterCopy");
+  if (footerCopy) footerCopy.onclick = () => copyText(footerCopy);
+}
+
+async function spAnswerQuestion(cardId, qid, answer) {
+  try {
+    await api(`/api/cards/${cardId}/work-report/questions/${encodeURIComponent(qid)}/answer`,
+      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ answer }) });
+    toast("answer recorded on the work report");
+    await refresh();
+    spRefresh();
+  } catch (e) { toast(e.message); }
+}
+async function spMoveCard(cardId, colId) {
+  try {
+    await api(`/api/cards/${cardId}/move`, { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ to_board_id: boardId, to_column_id: colId, position: 0 }) });
+    toast("moved");
+    await refresh();
+    spRefresh();
+  } catch (e) { toast(e.message); }
+}
+
+/* --- drag-and-drop reordering: dependency-free HTML5 DnD. The drag HANDLE is the block header
+   (cursor:grab, see .sp-blockHead), but the whole wrapper is draggable — dragging from the header
+   text still moves the block, only the cursor affordance is scoped narrower. --- */
+function spDragAfterElement(container, y) {
+  const els = [...container.querySelectorAll(".sp-blockWrap:not(.sp-dragging)")];
+  return els.reduce((closest, el) => {
+    const box = el.getBoundingClientRect();
+    const offset = y - box.top - box.height / 2;
+    return (offset < 0 && offset > closest.offset) ? { offset, el } : closest;
+  }, { offset: -Infinity, el: null }).el;
+}
+function spWireDragDrop(situation) {
+  const container = $("spBlocks");
+  if (!container) return;
+  let dragEl = null;
+  container.querySelectorAll(".sp-blockWrap").forEach(el => {
+    el.addEventListener("dragstart", ev => {
+      dragEl = el;
+      el.classList.add("sp-dragging");
+      ev.dataTransfer.effectAllowed = "move";
+      ev.dataTransfer.setData("text/plain", el.dataset.blockId);
+    });
+    el.addEventListener("dragend", () => {
+      el.classList.remove("sp-dragging");
+      container.querySelectorAll(".sp-dropline").forEach(l => l.remove());
+      dragEl = null;
+    });
+  });
+  container.addEventListener("dragover", ev => {
+    if (!dragEl) return;
+    ev.preventDefault();
+    ev.dataTransfer.dropEffect = "move";
+    const after = spDragAfterElement(container, ev.clientY);
+    container.querySelectorAll(".sp-dropline").forEach(l => l.remove());
+    const line = document.createElement("div");
+    line.className = "sp-dropline";
+    if (after == null) container.appendChild(line); else container.insertBefore(line, after);
+  });
+  container.addEventListener("drop", ev => {
+    ev.preventDefault();
+    if (!dragEl) return;
+    const after = spDragAfterElement(container, ev.clientY);
+    container.querySelectorAll(".sp-dropline").forEach(l => l.remove());
+    if (after == null) container.appendChild(dragEl); else container.insertBefore(dragEl, after);
+    const order = [...container.querySelectorAll(".sp-blockWrap")].map(el => el.dataset.blockId);
+    spSaveOrder(situation, order);
+    renderSituationPage();   // re-render: brings up the "reset layout" control and re-wires actions
+  });
+}
 
 (async () => {
   try {
