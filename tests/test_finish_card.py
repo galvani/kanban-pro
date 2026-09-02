@@ -634,3 +634,57 @@ def test_an_empty_string_item_is_still_refused() -> None:
             await finish_card(be, card.id, "done", report={"findings": ["   "]})
 
     asyncio.run(go())
+
+
+def test_a_section_name_carrying_its_own_quotes_is_understood() -> None:
+    """A model that cannot emit clean nested JSON puts the quotes inside the key, so the
+    section arrives as '"findings"' and the refusal names the right answer in its own
+    expected-list while the caller cannot see what differs. One signals run read that
+    message 189 times across 53m44s and re-sent the identical key every time."""
+
+    async def go() -> None:
+        be, _ = _stack()
+        board, card = await _seed(be)
+
+        done = await finish_card(
+            be,
+            card.id,
+            "done",
+            report={
+                '"findings"': ["the wizard consent check is still incomplete"],
+                "'verdict'": "needs a second pass",
+            },
+        )
+        assert _lane(board, done) == "done"
+        report = done.ext["work_report"]
+        assert [r["text"] for r in report["findings"]] == [
+            "the wizard consent check is still incomplete"
+        ]
+        assert report["verdict"] == {"text": "needs a second pass"}
+
+    asyncio.run(go())
+
+
+def test_a_genuinely_unknown_section_is_still_refused() -> None:
+    """Stripping quotes must not turn the vocabulary into a suggestion."""
+
+    async def go() -> None:
+        be, _ = _stack()
+        _, card = await _seed(be)
+        with pytest.raises(Conflict, match="unknown work_report section"):
+            await finish_card(be, card.id, "done", report={'"discoveries"': ["x"]})
+
+    asyncio.run(go())
+
+
+def test_an_underscore_section_stays_reserved_through_the_quotes() -> None:
+    """The reserved-metadata rule is checked AFTER stripping, so '"_v"' cannot smuggle
+    a write into the version key."""
+
+    async def go() -> None:
+        be, _ = _stack()
+        _, card = await _seed(be)
+        with pytest.raises(Conflict, match="reserved"):
+            await finish_card(be, card.id, "done", report={'"_v"': {"text": "9"}})
+
+    asyncio.run(go())

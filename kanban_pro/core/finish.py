@@ -52,6 +52,7 @@ from kanban_pro.core.work_report import (
     SINGLETON_SECTIONS,
     VALID_SECTIONS,
     WORK_REPORT_EXT_KEY,
+    normalise_section,
     record_work_report,
 )
 from kanban_pro.domain import Card, CardPatch, Column
@@ -183,7 +184,10 @@ async def finish_card(
     """End a worker's turn on a card: report + check results + routing, validated as one unit."""
     if outcome not in OUTCOMES:
         raise Conflict(f"unknown outcome {outcome!r}; expected one of {sorted(OUTCOMES)}")
-    report = dict(report or {})
+    # Keys first, before anything validates or applies them — see `normalise_section`. Done
+    # here rather than only in `_merge_section` because `_validate_report` below would
+    # otherwise refuse the report a few lines before the merge ever got to clean it.
+    report = {normalise_section(k): v for k, v in dict(report or {}).items()}
     results = [dict(c) for c in checks]
 
     rec = unwrap(backend, RecordingBackend)

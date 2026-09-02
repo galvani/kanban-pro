@@ -1,5 +1,25 @@
 # kanban-pro — Journal
 
+## 2026-09-02 — An error that names the right answer and still cannot be acted on
+
+`unknown work_report section '"findings"'; expected one of ['about', …, 'findings', …]`.
+
+The correct value is printed in the refusal, four words from the wrong one, and a signals run
+read that sentence 189 times over 53m44s and re-sent the identical key every time. The model
+had put the quotes INSIDE the key — `'"findings"'`, not `findings` — and nothing in the message
+distinguishes the two, because both render inside quotes when the error is formatted.
+
+Section names are stripped of their own quoting now, in `normalise_section`, applied at
+`finish_card`'s entry (before `_validate_report`, which would otherwise refuse the report a few
+lines before the merge could clean it) and in `_merge_section` for the direct
+`record_work_report` path. No real section name contains a quote, so it costs nothing. What it
+does not do is loosen the vocabulary: an unknown section is still refused, and `'"_v"'` is
+still caught as reserved, because the underscore rule runs after the strip rather than before.
+
+Third of the day in one family — a caller that cannot produce the shape a schema demands, and
+a refusal that cannot teach it. The other two were `add_comment`'s wrapped object and the
+report item's required id.
+
 ## 2026-09-02 — The second shape nobody could emit: report items, 210 identical retries
 
 Found while fixing `add_comment` below, in a run that was live at the time: a signals worker

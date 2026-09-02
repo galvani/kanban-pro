@@ -64,6 +64,12 @@ you need stability.
   refused. Deep argument shapes are where smaller models fail hardest: one worker emitted
   JSON whose keys were re-quoted inside their own values, was refused for a missing item id,
   and retried the identical broken call 210 times before it was killed.
+- **A work_report section name carrying its own quotes is understood.** The same models emit
+  the key as `'"findings"'`, which was refused with *unknown work_report section `'"findings"'`;
+  expected one of [..., `'findings'`, ...]* — an error naming the right answer in its own list
+  while the caller cannot see what differs. One run read that message 189 times across 53
+  minutes and re-sent the identical key every time. Quotes are stripped; a genuinely unknown
+  section is still refused, and `'"_v"'` is still reserved.
 
 ## [0.11.1] - 2026-08-06
 

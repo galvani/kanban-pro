@@ -186,10 +186,24 @@ def _item_id(item: Mapping[str, object]) -> str:
     return "auto-" + hashlib.sha1(seed.encode()).hexdigest()[:10]
 
 
+def normalise_section(section: str) -> str:
+    """A section name with its own quoting stripped off.
+
+    A model that cannot emit clean nested JSON puts the quotes INSIDE the key, so the
+    section arrives as `'"findings"'` and is refused with *unknown work_report section
+    '"findings"'; expected one of [..., 'findings', ...]* — an error that names the right
+    answer in its own list while the caller cannot see what differs. One signals run read
+    that message 189 times over 53 minutes and re-sent the identical key every time. No
+    real section name contains a quote, so taking them off costs nothing and ends the loop.
+    """
+    return str(section).strip().strip("\"'").strip()
+
+
 def _merge_section(
     report: dict[str, Any], section: str, op: str, item: Mapping[str, object] | str
 ) -> tuple[dict[str, Any], str | None]:
     item = _normalise_item(item)
+    section = normalise_section(section)
     if section.startswith("_"):
         raise Conflict(f"work_report section {section!r} is reserved (underscore = metadata)")
     if section not in VALID_SECTIONS:
