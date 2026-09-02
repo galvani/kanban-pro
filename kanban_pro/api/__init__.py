@@ -535,6 +535,7 @@ class ChatSendRequest(BaseModel):
 class AnswerQuestionRequest(BaseModel):
     answer: str
     author: str | None = None
+    hold_roles: list[str] | None = None  # make the answer binding: see ext["kanban_pro.hold"]
 
 
 class RetryRequest(BaseModel):
@@ -1269,6 +1270,7 @@ def create_app(
             question_id,
             body.answer,
             author=body.author or actor or "unknown",
+            hold_roles=body.hold_roles,
         )
 
     @app.post("/api/cards/{card_id}/attention/clear")

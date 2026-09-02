@@ -13,7 +13,7 @@ Payloads stay slim (ids + the changed bits) — consumers `get_*` for full state
 from __future__ import annotations
 
 from kanban_pro.core.changelog import ChangeEvent, ChangeLog
-from kanban_pro.core.protected import refuse_protected_fields
+from kanban_pro.core.protected import enforce_hold, refuse_held_role, refuse_protected_fields
 from kanban_pro.domain import (
     Board,
     BoardFlow,
@@ -126,8 +126,9 @@ class RecordingBackend:
     ) -> Claim:
         """Atomically lease a card for this actor (CAS; expired claims are takeable).
         `owner` overrides the default actor (claim on behalf of a worker)."""
-        await self._inner.get_card(card_id)  # not_found before claiming ghosts
+        card = await self._inner.get_card(card_id)  # not_found before claiming ghosts
         actor = owner or self.actor
+        refuse_held_role(card, actor, actor)  # a held role may not take the card, even by lease
         claim = await self.claims.claim(card_id, actor, ttl_seconds)
         await self._record(
             "card", card_id, "claimed", actor=actor, expires_at=claim.expires_at.isoformat()
@@ -440,6 +441,8 @@ class RecordingBackend:
         # walked around it (see core/protected.py)
         refuse_protected_fields(patch)
         old = await self._inner.get_card(card_id)
+        # the dispatch hold: a held role is not assignable by an agent, and only a human lifts it
+        patch = enforce_hold(old, patch, self.actor)
         updated = await self._inner.update_card(card_id, patch)
         fields = sorted(patch.model_dump(exclude_unset=True))
         # `ext` is a bag, and naming the bag tells a reader nothing — "updated ext" is the single

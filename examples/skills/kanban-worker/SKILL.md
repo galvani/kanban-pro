@@ -147,7 +147,7 @@ update_card(card_id, {"ext": {"session": {
 - `add_comment(card_id?, body?, author?, comment?, idempotency_key?)` — Add a comment to a card: pass `card_id` and `body`. `author` (a User id) defaults
 - `add_placement(card_id, placement)` — Put a card on an additional board (one placement per board; errors if already on it).
 - `add_relation(relation, idempotency_key?)` — Link two cards with a typed relation. Subtask = kind 'child' from parent card.
-- `answer_work_report_question(card_id, question_id, answer)` — Answer one work_report question and mirror the answer as a normal comment.
+- `answer_work_report_question(card_id, question_id, answer, hold_roles?)` — Answer one work_report question and mirror the answer as a normal comment.
 - `archive_card(card_id)` — Archive a card (soft, recoverable — the default way to remove one).
 - `archive_stale(board_id, days?, categories?, dry_run?)` — Archive cards on this board that nobody has touched in `days`, and report which.
 - `card_outline(card_id)` — The card with its bulk removed and NAMED — use this when you must be certain you have

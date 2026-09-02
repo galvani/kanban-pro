@@ -26,10 +26,11 @@ import hashlib
 import json
 from collections.abc import Mapping
 from copy import deepcopy
+from datetime import UTC, datetime
 from typing import Any
 
 from kanban_pro.core.changelog import ChangeEvent
-from kanban_pro.core.protected import internal_write
+from kanban_pro.core.protected import HOLD_EXT_KEY, hold_of, internal_write
 from kanban_pro.domain import Card, CardPatch, Comment
 from kanban_pro.ports import Conflict, KanbanBackend
 
@@ -343,8 +344,14 @@ async def answer_work_report_question(
     *,
     author: str | None = None,
     answered_at: str | None = None,
+    hold_roles: list[str] | None = None,
 ) -> Card:
-    """Answer one structured question and mirror the answer as a normal comment."""
+    """Answer one structured question and mirror the answer as a normal comment.
+
+    `hold_roles` turns the answer into a dispatch hold on those roles (`ext["kanban_pro.hold"]`,
+    reason `"<question id>: <answer>"`) — the orchestrator's path right after a human decides
+    "drop review": the decision then REFUSES the reassignment instead of merely being on record.
+    """
     rec = unwrap(backend, RecordingBackend)
     actor = author or (rec.actor if rec else "human:jan")
     card = await record_work_report(
@@ -363,6 +370,19 @@ async def answer_work_report_question(
     await backend.add_comment(
         Comment(card_id=card_id, author=actor, body=f"Answer to {question_id}: {answer}")
     )
+    if hold_roles:
+        # Widens an existing hold rather than replacing it — that is the only shape of hold
+        # write the guard lets an agent make, so this path never depends on who is asking.
+        existing = hold_of(card.ext)
+        roles = list(existing["roles"]) if existing else []
+        roles += [r.strip() for r in hold_roles if r.strip() and r.strip() not in roles]
+        hold = {
+            "roles": roles,
+            "by": actor,
+            "reason": f"{question_id}: {answer}",
+            "at": (answered_at or datetime.now(UTC).isoformat(timespec="seconds")),
+        }
+        card = await backend.update_card(card_id, CardPatch(ext={HOLD_EXT_KEY: hold}))
 
     # AN ANSWER RETRACTS THE ASK. Recording the answer and clearing the "needs a person"
     # flag used to be two separate writes and only the first was automatic, so a card

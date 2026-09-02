@@ -47,6 +47,7 @@ from kanban_pro.core.checks import (
     require_declared,
     validate_result_status,
 )
+from kanban_pro.core.protected import bare_role, refuse_held_role
 from kanban_pro.core.recording import RecordingBackend
 from kanban_pro.core.work_report import (
     SINGLETON_SECTIONS,
@@ -132,11 +133,6 @@ def _column_by_name(columns: Sequence[Column], name: str) -> Column:
     return match
 
 
-def _bare(assignee: str) -> str:
-    """`agent:reviewer` and `reviewer` are the same role — compare on the bare name."""
-    return assignee.split(":", 1)[-1].strip().lower()
-
-
 def _sections_after(card: Card, report: Mapping[str, Any]) -> dict[str, Any]:
     """The report as it WILL be once `report` is applied — computed, not written.
 
@@ -217,12 +213,15 @@ async def finish_card(
                 "outcome 'handoff' needs next_role — a handoff to nobody is how a card ends up "
                 "assigned to the role that just finished it, which the dispatcher then runs again."
             )
-        if any(_bare(a) == _bare(next_role or "") for a in card.assignees):
+        if any(bare_role(a) == bare_role(next_role or "") for a in card.assignees):
             raise Conflict(
                 f"outcome 'handoff' to {next_role!r} would hand the card back to its current "
                 "assignee — the dispatcher would re-run the same role forever. A terminal role "
                 "uses outcome 'done'; anything else names the role that takes it next."
             )
+        # A held role is refused HERE, not at the assignee write further down — by then the
+        # report has landed and the refusal would leave the half-applied state this exists to kill.
+        refuse_held_role(card, next_role or "", rec.actor if rec else None)
     elif next_role:
         raise Conflict(
             f"next_role is meaningless for outcome {outcome!r} — the card is not moving on"

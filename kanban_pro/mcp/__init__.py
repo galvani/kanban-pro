@@ -615,6 +615,12 @@ async def update_card(card_id: str, patch: CardPatch) -> Card:
 
     Both refusals live in `core/protected.py`, below every interface — they used to live here,
     and the REST route walked straight around them (audit 2026-07-18 §1.1).
+
+    A card may carry a DISPATCH HOLD (`ext["kanban_pro.hold"]` = `{roles, by, reason, at}`): a
+    human's recorded decision that those roles are not to run on it. Setting `assignees` to a
+    held role is refused unless you are a human actor, and an agent may only ADD roles to the
+    hold — removing the key or dropping a role from it is refused. A human assigning a held
+    role lifts that role.
     """
     return await _call((await _get_backend()).update_card(card_id, patch))
 
@@ -651,10 +657,22 @@ async def record_work_report(
 
 
 @mcp.tool(annotations=_WRITE)
-async def answer_work_report_question(card_id: str, question_id: str, answer: str) -> Card:
-    """Answer one work_report question and mirror the answer as a normal comment."""
+async def answer_work_report_question(
+    card_id: str, question_id: str, answer: str, hold_roles: list[str] | None = None
+) -> Card:
+    """Answer one work_report question and mirror the answer as a normal comment.
+
+    `hold_roles` makes the answer BINDING: it writes a dispatch hold on those roles
+    (`ext["kanban_pro.hold"]`, reason `"<question id>: <answer>"`), after which no agent can
+    assign, hand off to, or claim as a held role — `update_card`, `finish_card` and `claim_card`
+    refuse it, naming the reason. Use it whenever the answer says a role is NOT to run on this
+    card ("drop review, hand me the rest" → `hold_roles=["reviewer"]`). Only a human (`human:*`)
+    can lift a hold; an agent may add to one, never remove it.
+    """
     return await _call(
-        _answer_work_report_question(await _get_backend(), card_id, question_id, answer)
+        _answer_work_report_question(
+            await _get_backend(), card_id, question_id, answer, hold_roles=hold_roles
+        )
     )
 
 
@@ -790,6 +808,9 @@ async def finish_card(
     `handoff` or `done` missing any required section is refused. When that contract includes
     `checks`, a card with none declared is refused too — a pass on a card nobody specified is
     indistinguishable, afterwards, from one that was genuinely verified.
+
+    A `handoff` to a role the card HOLDS (`ext["kanban_pro.hold"]` — a human's recorded "not
+    this role") is refused before anything is written; the refusal names who set the hold and why.
 
     Your claim is released on success.
     """
@@ -1274,7 +1295,8 @@ async def claim_card(card_id: str, ttl_seconds: int = 3600, owner: str | None = 
     The lease expires after ttl_seconds unless renewed via heartbeat_claim — a crashed
     agent's card becomes claimable again automatically. `owner` overrides the actor
     (claim on behalf of a specific worker); defaults to the connection's own actor.
-    Convention: after claiming, assign yourself and move the card to a started column."""
+    Convention: after claiming, assign yourself and move the card to a started column.
+    A role the card holds (`ext["kanban_pro.hold"]`) cannot claim it; the refusal says why."""
     return await _call(_recording(await _get_backend()).claim_card(card_id, ttl_seconds, owner))
 
 
