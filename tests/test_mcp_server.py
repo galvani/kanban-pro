@@ -88,6 +88,58 @@ def test_surfaces_trim_and_restore() -> None:
         kmcp._apply_surface("full")
 
 
+def test_planner_surface_is_worker_plus_minting() -> None:
+    """`--surface planner` is the worker loop plus exactly what a spec-writer needs to mint a
+    child card and write its verification contract — nothing that edits boards, columns or
+    flows, and no check RESULTS beyond what a worker already records."""
+    original = dict(kmcp.mcp._tool_manager._tools)
+    assert kmcp.PLANNER_TOOLS == kmcp.WORKER_TOOLS | {
+        "create_card",
+        "declare_checks",
+        "add_relation",
+    }
+    assert kmcp.PLANNER_TOOLS < set(original)
+    assert not kmcp.PLANNER_TOOLS & {
+        "create_board", "update_board", "delete_board", "create_column", "update_column",
+        "delete_column", "set_flow", "set_transitions", "clear_flow", "init_board",
+        "set_check_gate", "delete_card", "retract_check",
+    }  # fmt: skip
+    try:
+        kmcp._apply_surface("planner")
+        assert set(kmcp.mcp._tool_manager._tools) == kmcp.PLANNER_TOOLS
+        assert {t.name for t in asyncio.run(kmcp.mcp.list_tools())} == kmcp.PLANNER_TOOLS
+        assert kmcp.mcp.instructions == kmcp.PLANNER_INSTRUCTIONS
+        assert "declare_checks" in kmcp.PLANNER_INSTRUCTIONS
+    finally:
+        kmcp._apply_surface("full")
+
+
+def test_surface_switching_is_idempotent_across_all_three() -> None:
+    """full -> planner -> worker -> full ends with the exact import-time objects: each surface is
+    rebuilt from the snapshot, never from the previous surface, so order cannot leak tools."""
+    original = dict(kmcp.mcp._tool_manager._tools)
+    try:
+        for name in ("planner", "worker", "planner", "full"):
+            kmcp._apply_surface(name)
+            expected = kmcp.SURFACES[name].tools or set(original)
+            assert set(kmcp.mcp._tool_manager._tools) == set(expected)
+            assert kmcp.mcp.instructions == kmcp.SURFACES[name].instructions
+        assert all(kmcp.mcp._tool_manager._tools[n] is original[n] for n in original)
+    finally:
+        kmcp._apply_surface("full")
+
+
+def test_print_config_carries_the_planner_surface(capsys: pytest.CaptureFixture[str]) -> None:
+    """A planner has no console-script alias, so the printed spawn command must say
+    `--surface planner` itself — otherwise the registration silently starts a full server."""
+    kmcp._print_config("hermes", label="kanban-pro-planner", surface="planner")
+    cmd = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert cmd[-3:] == ["kanban-pro-mcp", "--surface", "planner"]
+    kmcp._print_config("hermes", script="kanban-pro-mcp-lite")
+    cmd = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert cmd[-1] == "kanban-pro-mcp-lite"  # the lite alias carries no flag
+
+
 async def _create_and_list_roundtrip() -> None:
     board, card = await _make_board_with_card()
     assert [b.id for b in await kmcp.list_boards()] == [board.id]

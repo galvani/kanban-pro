@@ -17,6 +17,8 @@ you need stability.
 
 ### Added
 
+- **A third tool surface: `--surface planner`.** The worker loop plus exactly what a role that *specifies* work needs to mint it — `create_card`, `declare_checks`, `add_relation` — and nothing that edits boards, columns or flows. It exists because the board models a human sign-off (an estimate approval) as checks on the build card, and the role that knows the estimate was the one role that could not record it: it fell back to a free-form question and the cost got folded into a plain go/no-go. The planner declares the contract first and assigns last, and still records no check results. `--print-config` with this surface prints a spawn command carrying `--surface planner` (there is no `-lite`-style alias), so a copied registration cannot silently start a full server.
+
 - **A second board layout: the Tasks view** (`Lanes | Tasks` toggle in the header, deep-linkable
   as `#view=tasks`). The same snapshot transposed from lane-major to family-major: one card per
   task (parent + its subcards indented beneath, titles deduped to what they add), sorted by

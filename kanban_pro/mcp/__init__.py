@@ -16,8 +16,10 @@ Two tool surfaces exist. The default (`kanban-pro-mcp`) exposes the full 47-tool
 worker surface (`kanban-pro-mcp-lite`, or `kanban-pro-mcp --surface worker`) trims it to the
 read/comment/move + claim/check/report/finish loop a card worker needs — no board/column/flow
 management, no card create/delete — and ships a matching short instructions block, so the
-on-connect context is a sixth of the full one. The trimming happens in `main()` at startup;
-the import-time instance (what the UI, tool-ref generator and tool-count test read) always
+on-connect context is a sixth of the full one. A third, `--surface planner`, is the worker set
+plus the three tools a spec-writer needs to mint a child card and write its verification
+contract (`create_card`, `declare_checks`, `add_relation`). The trimming happens in `main()` at
+startup; the import-time instance (what the UI, tool-ref generator and tool-count test read) always
 stays the full surface, so a lite server never drifts the generated docs or the suite.
 """
 
@@ -291,9 +293,32 @@ WORKER_TOOLS: frozenset[str] = frozenset(
     }
 )
 
+#: The planner-facing instructions: the worker rules plus the one thing a spec-writer may do
+#: that a worker may not — mint the card it specifies and declare what proving it means.
+PLANNER_INSTRUCTIONS = WORKER_INSTRUCTIONS.replace(
+    "kanban-pro (worker)", "kanban-pro (planner)", 1
+).replace(
+    """You have no board-management tools here: no create/update/delete of boards, columns, cards,
+flows or relations. That is the orchestrator's job, not yours.""",
+    """You specify work, so you may also MINT it: `create_card` a child card for the work you
+describe, `add_relation` (kind `child` from the parent) to attach it, and `declare_checks` on it
+to say what proving it means — including any human gate such as an estimate approval. Declare
+the checks FIRST, assign the card LAST: a card that appears before its contract does can be picked
+up unproven. You still record no check results on the card you minted; whoever does the work
+records them. Board, column and flow management stays the orchestrator's job, not yours.""",
+    1,
+)
+assert PLANNER_INSTRUCTIONS != WORKER_INSTRUCTIONS  # both replacements must have matched
+
+#: The worker set plus what a spec-writer needs to CREATE and CONTRACT a child card. Excluded
+#: on purpose: `set_check_gate` (a board setting), `retract_check` (dropping a gate is an
+#: escalation, not a planning step) and everything the worker set already leaves out.
+PLANNER_TOOLS: frozenset[str] = WORKER_TOOLS | {"create_card", "declare_checks", "add_relation"}
+
 SURFACES: dict[str, _Surface] = {
     "full": _Surface(tools=None, instructions=INSTRUCTIONS),
     "worker": _Surface(tools=WORKER_TOOLS, instructions=WORKER_INSTRUCTIONS),
+    "planner": _Surface(tools=PLANNER_TOOLS, instructions=PLANNER_INSTRUCTIONS),
 }
 
 mcp = FastMCP("kanban_pro", instructions=INSTRUCTIONS)
@@ -1674,17 +1699,23 @@ async def work_report_schema_resource() -> str:
     return json.dumps(WORK_REPORT_SCHEMA, indent=2)
 
 
-def _launch_command(script: str = "kanban-pro-mcp") -> list[str]:
+def _launch_command(script: str = "kanban-pro-mcp", surface: str | None = None) -> list[str]:
     """The spawn command a harness should use for this installation.
 
     Source checkout -> `uv run --directory <repo> <script>`; installed package
     (uv tool / pipx) -> the console script is on PATH. `script` is `kanban-pro-mcp-lite`
-    for the worker surface, `kanban-pro-mcp` for the full one.
+    for the worker surface, `kanban-pro-mcp` for the full one. A surface with no alias of
+    its own (`planner`) rides as an explicit `--surface` flag on the full script.
     """
     root = Path(__file__).resolve().parents[2]
-    if (root / "pyproject.toml").exists():
-        return ["uv", "run", "--directory", str(root), script]
-    return [script]
+    cmd = (
+        ["uv", "run", "--directory", str(root), script]
+        if (root / "pyproject.toml").exists()
+        else [script]
+    )
+    if surface:
+        cmd += ["--surface", surface]
+    return cmd
 
 
 #: `--install-skills` ships EVERY skill in examples/skills — enumerated, never hand-listed.
@@ -1730,12 +1761,18 @@ def _install_skills(target: Path) -> None:
     print(f"\n{installed} installed, {skipped} left in place. Reload skills to pick them up.")
 
 
-def _print_config(harness: str, script: str = "kanban-pro-mcp", label: str = "kanban-pro") -> None:
+def _print_config(
+    harness: str,
+    script: str = "kanban-pro-mcp",
+    label: str = "kanban-pro",
+    surface: str | None = None,
+) -> None:
     """Print the registration command/snippet for a harness. Touches no config files.
 
     `script`/`label` select the spawn command and the local server name, so the worker
-    surface prints the `kanban-pro-mcp-lite` registration, not the full one."""
-    cmd = _launch_command(script)
+    surface prints the `kanban-pro-mcp-lite` registration, not the full one; `surface` is
+    appended as a flag for a surface that has no alias."""
+    cmd = _launch_command(script, surface)
     if harness == "claude":
         print("# Claude Code (-s user = all projects):")
         print(f"claude mcp add {label} -s user -- " + " ".join(cmd))
@@ -1778,7 +1815,9 @@ def main(default_surface: str = "full") -> None:
             "which tools this connection exposes. 'full' (default) is the whole 47-tool "
             "surface. 'worker' trims it to the read/comment/move + claim/check/report/finish "
             "loop a card worker needs — no board/column/flow management, no card create/delete "
-            "— cutting the on-connect context roughly in half. The UI and the generated tool-ref "
+            "— cutting the on-connect context roughly in half. 'planner' is the worker set plus "
+            "create_card/declare_checks/add_relation, for a role that specifies work and must "
+            "mint the card and its verification contract. The UI and the generated tool-ref "
             "always use the full surface; only this MCP process is trimmed."
         ),
     )
@@ -1909,7 +1948,12 @@ def main(default_surface: str = "full") -> None:
         _print_config(
             args.print_config,
             script="kanban-pro-mcp-lite" if lite else "kanban-pro-mcp",
-            label="kanban-pro-lite" if lite else "kanban-pro",
+            label="kanban-pro-lite"
+            if lite
+            else "kanban-pro-planner"
+            if args.surface == "planner"
+            else "kanban-pro",
+            surface=None if lite or args.surface == "full" else args.surface,
         )
         return
 
