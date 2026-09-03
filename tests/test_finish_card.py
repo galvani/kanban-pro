@@ -103,6 +103,96 @@ def test_the_role_prefix_does_not_launder_a_self_loop() -> None:
     asyncio.run(go())
 
 
+def test_a_self_handoff_refusal_names_the_way_to_continue() -> None:
+    async def go() -> None:
+        be, _ = _stack()
+        _, card = await _seed(be, assignees=["builder-architect"])
+        with pytest.raises(Conflict) as e:
+            await finish_card(be, card.id, "handoff", next_role="builder-architect")
+        assert "'continue'" in str(e.value)
+
+    asyncio.run(go())
+
+
+# --------------------------------------------------------------------------- #
+# continue: one card, several runs of one role                                 #
+# --------------------------------------------------------------------------- #
+def test_continue_requeues_the_same_role_and_says_why() -> None:
+    async def go() -> None:
+        be, log = _stack("agent:builder-architect")
+        board, card = await _seed(be, assignees=["builder-architect"])
+        await be.claim_card(card.id, ttl_seconds=300)
+
+        out = await finish_card(
+            be,
+            card.id,
+            "continue",
+            reason="run 1 of 8: strapi restored; run 2 restores airstop",
+            report={"findings": ["restore took 32 s"]},
+        )
+
+        assert out.assignees == ["builder-architect"]
+        assert _lane(board, out) == "ready"
+        bodies = [c.body for c in await be.list_comments(card.id)]
+        assert bodies == ["run 1 of 8: strapi restored; run 2 restores airstop"]
+        assert be.claims is not None
+        claim = await be.claims.get(card.id)
+        assert claim is None or claim.expired
+        kinds = [e.kind for e in await log.since(0)]
+        assert "comment.added" in kinds and "card.moved" in kinds
+
+    asyncio.run(go())
+
+
+def test_continue_without_a_reason_is_refused() -> None:
+    async def go() -> None:
+        be, _ = _stack()
+        board, card = await _seed(be)
+        with pytest.raises(Conflict) as e:
+            await finish_card(be, card.id, "continue", report={"findings": ["x"]})
+        assert "reason" in str(e.value)
+        assert _lane(board, await be.get_card(card.id)) == "running"
+
+    asyncio.run(go())
+
+
+def test_continue_without_a_report_entry_is_refused() -> None:
+    async def go() -> None:
+        be, _ = _stack()
+        board, card = await _seed(be)
+        with pytest.raises(Conflict) as e:
+            await finish_card(be, card.id, "continue", reason="next run")
+        assert "report" in str(e.value)
+        assert _lane(board, await be.get_card(card.id)) == "running"
+        assert await be.list_comments(card.id) == []
+
+    asyncio.run(go())
+
+
+def test_continue_with_a_next_role_is_refused() -> None:
+    async def go() -> None:
+        be, _ = _stack()
+        _, card = await _seed(be)
+        with pytest.raises(Conflict) as e:
+            await finish_card(
+                be, card.id, "continue", next_role="other", reason="r", report={"findings": ["x"]}
+            )
+        assert "next_role" in str(e.value)
+
+    asyncio.run(go())
+
+
+def test_continue_honours_the_report_contract() -> None:
+    async def go() -> None:
+        be, _ = _stack()
+        _, card = await _seed(be, required=["findings", "verdict"])
+        with pytest.raises(Conflict) as e:
+            await finish_card(be, card.id, "continue", reason="r", report={"findings": ["x"]})
+        assert "verdict" in str(e.value)
+
+    asyncio.run(go())
+
+
 def test_handoff_without_a_next_role_is_refused() -> None:
     async def go() -> None:
         be, _ = _stack()

@@ -790,6 +790,10 @@ async def finish_card(
       handoff   passing the work to another role. Requires `next_role`, and it may not be the
                 role you are: handing a card back to yourself makes the dispatcher re-run you.
                 → lane `ready`, assignee `next_role`.
+      continue  this run of YOUR role is over and the next run of the same role picks the card
+                up — for a card planned as several sequential runs. Requires `reason` (what this
+                run did, what the next one starts on; posted as a comment) and a `report` entry
+                from this run. → lane `ready`, assignee unchanged.
       done      the work is finished. Every REQUIRED check must be `passed` — `skipped` ("chose
                 not to") and `blocked` ("could not") do not finish a card. → lane `done`.
       blocked   you cannot proceed and a human must fix something. Requires `reason`.
@@ -805,9 +809,9 @@ async def finish_card(
     against a key someone already declared; evidence is mandatory, as in `record_check_result`.
 
     If the card carries a report contract (the dispatcher stamps `ext.work.report_required`), a
-    `handoff` or `done` missing any required section is refused. When that contract includes
-    `checks`, a card with none declared is refused too — a pass on a card nobody specified is
-    indistinguishable, afterwards, from one that was genuinely verified.
+    `handoff`, `continue` or `done` missing any required section is refused. When that contract
+    includes `checks`, a card with none declared is refused too — a pass on a card nobody
+    specified is indistinguishable, afterwards, from one that was genuinely verified.
 
     A `handoff` to a role the card HOLDS (`ext["kanban_pro.hold"]` — a human's recorded "not
     this role") is refused before anything is written; the refusal names who set the hold and why.

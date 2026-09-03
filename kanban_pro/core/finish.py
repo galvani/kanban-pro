@@ -21,7 +21,11 @@ Two properties do most of the work:
 - **The lane is DERIVED from the outcome, never chosen.** `handoff`→ready, `done`→done,
   `blocked`/`question`→blocked. "Moved the lane but not the assignee" stops being expressible.
 - **`handoff` requires a `next_role` that is not the current assignee.** A self-loop — the shape
-  that cost bcf69f40 three dispatches — becomes unrepresentable rather than detected.
+  that cost bcf69f40 three dispatches — becomes unrepresentable rather than detected. The one
+  legitimate same-role continuation, a card planned as several sequential runs of one role,
+  says so with `continue`: assignee unchanged, back to the dispatch lane, and it must carry a
+  `reason` (posted as a comment) and a report entry from this run — a run that came back with
+  nothing written down is the silent loop under another name.
 
 **On atomicity, honestly.** This is validate-then-apply, not a database transaction. The port has
 no cross-operation transaction and inventing one here would mean bypassing the very protocols
@@ -56,7 +60,7 @@ from kanban_pro.core.work_report import (
     normalise_section,
     record_work_report,
 )
-from kanban_pro.domain import Card, CardPatch, Column
+from kanban_pro.domain import Card, CardPatch, Column, Comment
 from kanban_pro.ports import Conflict, KanbanBackend, NotFound
 
 from .actor_policy import unwrap
@@ -64,7 +68,7 @@ from .actor_policy import unwrap
 __all__ = ["OUTCOMES", "OUTCOME_LANES_EXT_KEY", "finish_card"]
 
 #: What a worker may say happened. There is no "I moved it somewhere" — the lane is derived.
-OUTCOMES = ("handoff", "done", "blocked", "question")
+OUTCOMES = ("handoff", "continue", "done", "blocked", "question")
 
 #: Board-level override of the outcome→lane map, for a board whose lanes are not named the
 #: conventional way. Lives in `board.ext` beside the other policy keys (check gate, auto-clear).
@@ -74,6 +78,7 @@ OUTCOME_LANES_EXT_KEY = "kanban_pro.outcome_lanes"
 #: state (work stopped, a human owes an answer); what differs is the reason text on the flag.
 DEFAULT_OUTCOME_LANES: dict[str, str] = {
     "handoff": "ready",
+    "continue": "ready",
     "done": "done",
     "blocked": "blocked",
     "question": "blocked",
@@ -217,7 +222,9 @@ async def finish_card(
             raise Conflict(
                 f"outcome 'handoff' to {next_role!r} would hand the card back to its current "
                 "assignee — the dispatcher would re-run the same role forever. A terminal role "
-                "uses outcome 'done'; anything else names the role that takes it next."
+                "uses outcome 'done'; anything else names the role that takes it next. A card "
+                "planned as several runs of YOUR role continues with outcome 'continue' and a "
+                "reason saying what this run did and what the next one picks up."
             )
         # A held role is refused HERE, not at the assignee write further down — by then the
         # report has landed and the refusal would leave the half-applied state this exists to kill.
@@ -226,6 +233,20 @@ async def finish_card(
         raise Conflict(
             f"next_role is meaningless for outcome {outcome!r} — the card is not moving on"
         )
+
+    if outcome == "continue":
+        if not (reason or "").strip():
+            raise Conflict(
+                "outcome 'continue' needs a reason — the next run of your role starts from this "
+                "comment, and so does whoever wonders why one card keeps re-running one role."
+            )
+        if not report:
+            raise Conflict(
+                "outcome 'continue' needs a report entry passed in THIS call's `report` argument "
+                "(e.g. report={\"findings\": [{\"id\": \"run-N\", \"text\": \"...\"}]}). Entries "
+                "recorded earlier with record_work_report do not count here: a run that ends with "
+                "nothing in its finish call is indistinguishable from the self-loop this refuses."
+            )
 
     if outcome in ("blocked", "question") and not (reason or "").strip():
         raise Conflict(
@@ -244,7 +265,7 @@ async def finish_card(
         validate_result_status(key, result.get("status", ""), str(result.get("evidence", "")))
         require_declared(card, card_id, key)
 
-    if outcome in ("handoff", "done"):
+    if outcome in ("handoff", "continue", "done"):
         prospective = _sections_after(card, report)
         missing = [
             s
@@ -319,6 +340,11 @@ async def finish_card(
             updated = await rec.move_card(card_id, board_id, target.id, 0, force=True)
         else:
             updated = await backend.move_card(card_id, board_id, target.id, 0)
+
+    if outcome == "continue" and rec:
+        await rec.add_comment(
+            Comment(card_id=card_id, author=rec.actor, body=(reason or "").strip())
+        )
 
     if outcome in ("blocked", "question") and rec:
         # Raised AFTER the move: the board refuses a blocking flag on a card resting in an

@@ -245,6 +245,7 @@ up assigned to the role that just finished it, or moved with a stale assignee.
 | `outcome` | Requires | Lands in | Also |
 |---|---|---|---|
 | `handoff` | `next_role`, and it may **not** be the current assignee | `ready` | assignee ← `next_role` |
+| `continue` | `reason` and a `report` entry from this run; no `next_role` | `ready` | assignee unchanged; `reason` posted as a comment |
 | `done` | every **required** check `passed` | `done` | — |
 | `blocked` | `reason` | `blocked` | blocking `attention.raised` |
 | `question` | `reason` | `blocked` | blocking `attention.raised` |
@@ -255,7 +256,7 @@ declared key, with the same evidence rules as `record_check_result`. The claim i
 success.
 
 **The report contract.** If the card carries `ext.work.report_required` (a list of section names,
-stamped by whoever dispatched the work), a `handoff` or `done` missing any of them is refused.
+stamped by whoever dispatched the work), a `handoff`, `continue` or `done` missing any of them is refused.
 When that list includes `checks`, a card with **no** declared checks is refused too — a pass on a
 card nobody specified is, afterwards, indistinguishable from a genuinely verified one.
 

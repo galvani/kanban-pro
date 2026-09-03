@@ -1,5 +1,20 @@
 # kanban-pro — Journal
 
+## 2026-09-03 — A card planned as several runs of one role could not end a run
+
+`finish_card` refused `handoff` to the current assignee by design: the self-loop cost card
+bcf69f40 three dispatches, so it was made unrepresentable. Card r96bwbbp (AIR-3102, a migration
+rehearsal planned as ~8 sequential builder-architect runs) then had no outcome that was true at
+the end of run 1 — `done` false, `blocked` false, `question` false — and the worker moved the
+card `running → ready` by hand along a transition the flow happened to allow.
+
+Added outcome `continue`: assignee unchanged, lane `ready`, `next_role` refused. It demands a
+`reason` (posted as a comment from the finishing actor, so the next run and anyone watching a
+card re-run one role can read why) and a non-empty `report` from this run, and it honours the
+report contract like `handoff`. The report requirement is the loop guard: a run that comes back
+with nothing on the card is the silent self-loop under a new name. The self-handoff refusal now
+names `continue`.
+
 ## 2026-09-02 — An error that names the right answer and still cannot be acted on
 
 `unknown work_report section '"findings"'; expected one of ['about', …, 'findings', …]`.
