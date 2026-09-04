@@ -3288,12 +3288,19 @@ function chatElement(key, recover) {
   return dc;
 }
 
+let chatMountSeq = 0;
 async function mountChat(host, key) {
+  // Two overlapping mounts on one host each cleared it and then each appended: two threads.
+  // Only the newest mount for a host is allowed past its awaits.
+  const seq = String(++chatMountSeq);
+  host.dataset.chatSeq = seq;
+  const superseded = () => host.dataset.chatSeq !== seq;
   host.innerHTML = "";
   // the component arrives via a deferred CDN script; give it a moment before declaring it gone
   for (let i = 0; i < 20 && !customElements.get("deep-chat"); i++) {
     await new Promise(r => setTimeout(r, 250));
   }
+  if (superseded()) return;
   if (!customElements.get("deep-chat")) {
     // name only what is KNOWN: the element never registered. The first version of this message
     // guessed "CDN unreachable" and sent the debugging at the network while the real fault was
@@ -3310,6 +3317,8 @@ async function mountChat(host, key) {
     if (h.offline) dc.introMessage = { text: "⚠ verde's opencode is unreachable right now — this thread and its history return once it is back." };
     if ((h.messages || []).length) dc.history = h.messages;
   } catch {}   // no history is a fine way to start a conversation
+  if (superseded()) return;
+  host.innerHTML = "";
   host.appendChild(dc);
 }
 
