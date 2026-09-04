@@ -3080,6 +3080,11 @@ function taskVerdict(card) {
              text: "Answered — nothing is open on this card and nothing moved it out of "
                    + `${col.name || "this lane"}.`,
              next: "route it, or say what it is still waiting for" };
+  // a gate that asks for an answer, on a card that recorded no question at all, is a misroute
+  if (gate && !ext._claim && /answer|question/i.test(String(gate)))
+    return { rank: 2, label: "misrouted", h: 25, act: false, quiet: false,
+             text: `In ${col.name || "this lane"} with nothing to answer — route it.`,
+             next: "move it to the lane its state matches" };
   if (gate && !ext._claim)
     return { rank: 0, label: "on you", h: 300, act: true, quiet: false, text: `Waiting on you — ${gate}.`, next: "" };
   if (ext._claim)
@@ -3711,8 +3716,10 @@ const isOpenQuestion = q => !!q && !q.answer
    prod DB access, not answerable on any dev DB") and the attention flag had been cleared, so
    every reader here saw a card with nothing open and fell through to the lane's own label —
    "Waiting on you — your answer" on the one question he had already answered. */
+/* Needs close on the plan vocabulary too; "known" is a need anyone can meet, not one only a human can. */
+const NEED_CLOSED = new Set([...QUESTION_CLOSED, "done", "closed", "satisfied", "known"]);
 const isOpenNeed = n => !!n && !n.answer
-  && !QUESTION_CLOSED.has(String(n.status || "").toLowerCase())
+  && !NEED_CLOSED.has(String(n.status || "").toLowerCase())
   && !!(n.need || n.text);
 
 /* A question's `options` used to be bare strings only — a decision with no word on what
@@ -7266,7 +7273,7 @@ function spBlocker(ctx) {
   // open|resolved contract.
   const needs = wr.needs || [];
   const needsHtml = needs.length ? `<table class="sp-tbl">${needs.map(n => {
-    const isOpen = String(n.status || "open").toLowerCase() === "open" || (isOpenNeed(n) && !n.status);
+    const isOpen = isOpenNeed(n);
     return `<tr class="${isOpen ? "" : "sp-needDim"}"><td class="mono">${esc(n.id || "")}</td>
       <td>${isOpen ? "needs" : esc(n.status || "")} ${esc(n.for_actor || n.needed_from ? String(n.for_actor || n.needed_from).split(":").pop() : "someone")}</td>
       <td>${esc(n.need || n.text || "")}${!isOpen && n.resolution ? ` — <i>${esc(n.resolution)}</i>` : ""}</td></tr>`;

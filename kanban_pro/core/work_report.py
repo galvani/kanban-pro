@@ -75,11 +75,14 @@ WORK_REPORT_SCHEMA: dict[str, object] = {
     "sections": {
         "about": "object|string — what this card is about; replace as current truth changes",
         "questions": (
-            "list[{id, text, status: open|answered|canceled, options?, asked_by?, context?, "
+            "list[{id, text, status: open|answered|canceled|none, options?, asked_by?, context?, "
             "answer?, answered_by?, answered_at?}] — an entry with no answer and no closing "
             "status is OPEN, and an open question BLOCKS the card in the dashboard by itself, "
             "flag or no flag. File one only when you are actually waiting on an answer; a "
             "status note belongs in `about` or `analysis_log`, or here with status 'none'. "
+            "A non-empty `answer` stores the item as `answered` whatever status came with it; "
+            "any other status is refused. An answered question's `text` is frozen — a "
+            "follow-up is a NEW question with a new id. "
             "`options`: list of choices when the question is a choice — notifiers render them "
             "numbered, so an answer may name one by number. Each entry is EITHER a plain str "
             "label, OR an object {label: str, then?: str} — `then` is one plain-words line of "
@@ -90,7 +93,13 @@ WORK_REPORT_SCHEMA: dict[str, object] = {
         ),
         "findings": "list[{id, summary, severity?, evidence?, status?}]",
         "plan": "list[{id, text, status: todo|doing|done|blocked, owner?, evidence?}]",
-        "needs": "list[{id, text, status: open|resolved, needed_from?, resolution?}]",
+        "needs": (
+            "list[{id, text, status: open|resolved|known, needed_from?, resolution?}] — a "
+            "non-empty `resolution`, or any of done|closed|satisfied|resolved, stores the item "
+            "as `resolved`; `known` (met by whoever picks it up, not by a person) stays `known` "
+            "and counts as closed; any other status is refused. Only `open` (or no status) "
+            "waits on someone."
+        ),
         "analysis_log": (
             "bounded list[{id, text, at?, actor?}] of meaningful milestones, not every edit"
         ),
@@ -200,6 +209,55 @@ def normalise_section(section: str) -> str:
     return str(section).strip().strip("\"'").strip()
 
 
+#: statuses that mean a question no longer awaits anyone. Mirrors the dashboard's
+#: QUESTION_CLOSED (api/board.html) — the two must agree or the UI blocks on a question the
+#: server considers closed. A question with NO status is open: that is the shape agents write.
+QUESTION_CLOSED = frozenset({"none", "answered", "canceled", "cancelled", "resolved"})
+QUESTION_STATUSES = frozenset({"open"}) | QUESTION_CLOSED
+#: `known` is a need anyone can meet, so it is closed for open-ness but kept apart from
+#: `resolved` (which says a person supplied it). Mirrors NEED_CLOSED in api/board.html.
+NEED_RESOLVED = frozenset({"done", "closed", "satisfied", "resolved"}) | QUESTION_CLOSED
+NEED_CLOSED = NEED_RESOLVED | {"known"}
+NEED_STATUSES = frozenset({"open"}) | NEED_CLOSED
+
+
+def _status_of(row: Mapping[str, object]) -> str:
+    return str(row.get("status") or "").strip().lower()
+
+
+def _canonical_row(section: str, old: Mapping[str, object], row: dict[str, Any]) -> dict[str, Any]:
+    """The stored shape of a questions/needs row: closed-shaped content closes the status."""
+    status = _status_of(row)
+    if section == "questions":
+        if status and status not in QUESTION_STATUSES:
+            raise Conflict(
+                f"question {row.get('id')!r}: unknown status {row['status']!r}; expected one "
+                f"of {sorted(QUESTION_STATUSES)}"
+            )
+        if (old.get("answer") or _status_of(old) == "answered") and any(
+            str(row.get(k, "")) != str(old.get(k, "")) for k in ("text", "question")
+        ):
+            raise Conflict(
+                f"answered question {row.get('id')!r} may not be reworded; add a new "
+                "question with a new id"
+            )
+        if row.get("answer") and status not in QUESTION_CLOSED:
+            status = "answered"
+    elif section == "needs":
+        if status and status not in NEED_STATUSES:
+            raise Conflict(
+                f"need {row.get('id')!r}: unknown status {row['status']!r}; expected one "
+                f"of {sorted(NEED_STATUSES)}"
+            )
+        if row.get("resolution") or status in NEED_RESOLVED:
+            status = "resolved"
+    else:
+        return row
+    if status:
+        row["status"] = status
+    return row
+
+
 def _merge_section(
     report: dict[str, Any], section: str, op: str, item: Mapping[str, object] | str
 ) -> tuple[dict[str, Any], str | None]:
@@ -235,10 +293,10 @@ def _merge_section(
         if idx is not None:
             rows.pop(idx)
     elif idx is None:
-        rows.append(item)
+        rows.append(_canonical_row(section, {}, item))
     else:
         old = rows[idx] if isinstance(rows[idx], dict) else {}
-        rows[idx] = {**old, **item}
+        rows[idx] = _canonical_row(section, old, {**old, **item})
     merged[section] = rows
     return merged, item_id
 
@@ -281,12 +339,6 @@ async def record_work_report(
         if idempotency_key:
             await rec.dedupe.put("work_report", idempotency_key, updated.model_dump_json())
     return updated
-
-
-#: statuses that mean a question no longer awaits anyone. Mirrors the dashboard's
-#: QUESTION_CLOSED (api/board.html) — the two must agree or the UI blocks on a question the
-#: server considers closed. A question with NO status is open: that is the shape agents write.
-QUESTION_CLOSED = frozenset({"none", "answered", "canceled", "cancelled", "resolved"})
 
 
 def open_questions(card: Card) -> list[dict[str, Any]]:
