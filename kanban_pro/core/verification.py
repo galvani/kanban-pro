@@ -18,6 +18,10 @@ SATISFIED = CheckStatus.PASSED
 #: `board.ext` (as `auto_clear_attention_columns` does), NOT on the flow — the flow says which
 #: moves EXIST, this says which of them must be earned.
 CHECK_GATE_EXT_KEY = "kanban_pro.check_gated_columns"
+#: Lanes whose cards wait on someone outside the board; entry needs a named ask.
+WAITING_EXT_KEY = "kanban_pro.waiting_columns"
+#: The stamp a waiting card carries: {from: column id, since: iso, on: actor}.
+WAITING_STAMP_KEY = "kanban_pro.waiting"
 
 
 def blocking_checks(card: Card) -> list[Check]:
@@ -43,3 +47,25 @@ def check_gated_columns(board: Board) -> list[str]:
     if not isinstance(raw, list):
         return []
     return [c for c in raw if isinstance(c, str)]
+
+
+def waiting_columns(board: Board) -> list[str]:
+    """Column ids whose cards wait on someone outside the board. Empty ⇒ none."""
+    raw = (board.ext or {}).get(WAITING_EXT_KEY)
+    return [str(c) for c in raw] if isinstance(raw, list) else []
+
+
+def waiting_on(card: Card) -> str | None:
+    """Whom an open ask on the card names: a question's `for_actor` or a need's `needed_from`."""
+    report = (card.ext or {}).get("work_report") or {}
+    for q in report.get("questions") or []:
+        if not isinstance(q, dict) or q.get("answer"):
+            continue
+        if str(q.get("status") or "open") == "open" and q.get("for_actor"):
+            return str(q["for_actor"])
+    for n in report.get("needs") or []:
+        if not isinstance(n, dict):
+            continue
+        if str(n.get("status") or "open") == "open" and n.get("needed_from"):
+            return str(n["needed_from"])
+    return None

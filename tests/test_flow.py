@@ -308,3 +308,78 @@ def test_a_parent_edge_onto_an_inbox_card_is_refused() -> None:
         assert rel.kind == RelationKind.PARENT
 
     asyncio.run(run())
+
+
+# ── waiting: a lane for someone outside the board, entered only with a named ask ────────
+
+
+async def _waiting_board(be: RecordingBackend) -> Board:
+    from kanban_pro.domain import BoardPatch
+    from kanban_pro.domain import ColumnCategory as C
+
+    board = await be.create_board(
+        Board(
+            name="B",
+            columns=[
+                Column(name="ready", category=C.UNSTARTED),
+                Column(name="waiting", category=C.BACKLOG),
+                Column(name="blocked", category=C.STARTED),
+            ],
+        )
+    )
+    return await be.update_board(
+        board.id, BoardPatch(ext={"kanban_pro.waiting_columns": [_col(board, "waiting")]})
+    )
+
+
+def test_a_card_cannot_wait_on_nobody() -> None:
+    async def run() -> None:
+        be, _ = _stack()
+        board = await _waiting_board(be)
+        card = await be.create_card(_card(board, "ready"))
+        with pytest.raises(Conflict, match="waiting lane"):
+            await be.move_card(card.id, board.id, _col(board, "waiting"), 0)
+
+    asyncio.run(run())
+
+
+def test_a_named_ask_lets_a_card_wait_and_the_stamp_follows_it() -> None:
+    async def run() -> None:
+        from kanban_pro.core.work_report import record_work_report
+
+        be, _ = _stack()
+        board = await _waiting_board(be)
+        card = await be.create_card(_card(board, "ready"))
+        await record_work_report(
+            be,
+            card.id,
+            "questions",
+            {"id": "q1", "text": "which fields?", "for_actor": "human:ivo"},
+        )
+        waiting = await be.move_card(card.id, board.id, _col(board, "waiting"), 0)
+        stamp = waiting.ext["kanban_pro.waiting"]
+        assert stamp["from"] == _col(board, "ready")
+        assert stamp["on"] == "human:ivo" and stamp["since"]
+        back = await be.move_card(card.id, board.id, _col(board, "ready"), 0)
+        assert "kanban_pro.waiting" not in (back.ext or {})
+
+    asyncio.run(run())
+
+
+def test_a_need_with_needed_from_counts_as_the_ask() -> None:
+    async def run() -> None:
+        from kanban_pro.core.work_report import record_work_report
+
+        be, _ = _stack()
+        board = await _waiting_board(be)
+        card = await be.create_card(_card(board, "ready"))
+        await record_work_report(
+            be,
+            card.id,
+            "needs",
+            {"id": "n1", "text": "the path list", "needed_from": "human:michal"},
+        )
+        waiting = await be.move_card(card.id, board.id, _col(board, "waiting"), 0)
+        assert waiting.ext["kanban_pro.waiting"]["on"] == "human:michal"
+
+    asyncio.run(run())

@@ -3056,6 +3056,17 @@ function taskVerdict(card) {
   const who = String((q && q.for_actor) || (need && need.for_actor)
                      || (att && att.for) || "").split(":").pop();
   const detail = stripMd(String((q && (q.question || q.text)) || (att && att.reason) || "")).slice(0, 220);
+  /* A WAITING LANE: the card waits on someone outside the board, by name, and the lane
+     itself says so — never "needs you", never "stalled". The stamp carries how long. */
+  const waitingLanes = new Set(((lastBoard || {}).ext || {})["kanban_pro.waiting_columns"] || []);
+  const stamp = ext["kanban_pro.waiting"];
+  if (col.id && waitingLanes.has(col.id)) {
+    const on = String((stamp && stamp.on) || who || "someone").split(":").pop();
+    const days = stamp && stamp.since ? Math.floor((Date.now() - new Date(stamp.since).getTime()) / 86400000) : null;
+    return { rank: 1, label: "waiting", h: 45, act: false, quiet: days != null && days < 3,
+             text: `Waiting on ${on}${days != null ? ` for ${days} day${days === 1 ? "" : "s"}` : ""}${detail ? `: ${detail}` : ""}`,
+             next: days != null && days >= 3 ? `chase ${on}` : "" };
+  }
   if (sl.act)
     return { rank: 0, label: "needs you", h: 70, act: true, quiet: false,
              text: detail ? `Waiting on your answer: ${detail}` : sl.text,
