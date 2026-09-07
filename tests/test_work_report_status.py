@@ -128,3 +128,31 @@ def test_an_answered_question_may_not_be_reworded() -> None:
         assert q["text"] == "which db?" and q["context"] == "c" and q["answered_by"] == "human:jan"
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "text", ["RESOLVED — Jan answered", "Satisfied. estimate approved", "done, pushed"]
+)
+def test_a_need_closed_only_in_prose_is_refused(text: str) -> None:
+    async def run() -> None:
+        backend = _stack()
+        card = await _card(backend)
+        for status in ({}, {"status": "open"}):
+            with pytest.raises(Conflict) as err:
+                await record_work_report(
+                    backend, card.id, "needs", {"id": "p", "text": text, **status}
+                )
+            assert "status: resolved" in str(err.value)
+        card = await record_work_report(
+            backend, card.id, "needs", {"id": "p", "text": text, "status": "resolved"}
+        )
+        assert _rows(card, "needs")[0]["status"] == "resolved"
+        card = await record_work_report(
+            backend,
+            card.id,
+            "needs",
+            {"id": "q", "text": "Resolved timing is unknown", "status": "known"},
+        )
+        assert {n["id"]: n["status"] for n in _rows(card, "needs")}["q"] == "known"
+
+    asyncio.run(run())

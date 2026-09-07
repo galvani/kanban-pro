@@ -3095,7 +3095,8 @@ function taskVerdict(card) {
   /* A DRAFTED REPLY or an OPEN NEED is exactly as much "you must act" as an open question or a
      flag — see spActionables. Only reached once question/attention/gate/claim/terminal are all
      ruled out, so what's left here (if anything) is a bare draft and/or open need. */
-  const bare = spActionables(card).filter(a => a.type === "draft" || a.type === "need");
+  const bare = spActionables(card).filter(a => a.type === "draft"
+    || (a.type === "need" && needIsOnHuman(a.n)));
   if (bare.length) {
     const draftItem = bare.find(a => a.type === "draft");
     const needCount = bare.filter(a => a.type === "need").length;
@@ -3105,6 +3106,12 @@ function taskVerdict(card) {
                : `${needCount} open need${needCount > 1 ? "s" : ""} — something only you can supply.`,
              next: "" };
   }
+  const agentNeed = spActionables(card).find(a => a.type === "need" && !needIsOnHuman(a.n));
+  if (agentNeed)
+    return { rank: 1, label: "blocked", h: 45, act: false, quiet: false,
+             text: `Blocked — waiting on ${needActor(agentNeed.n).split(":").pop()}: `
+               + stripMd(String(agentNeed.n.need || agentNeed.n.text || "")).slice(0, 220),
+             next: NEXT_BY_RANK[1] };
   /* "Stalled" is a MECHANICAL smell (started lane, no claim, a day of silence) — but a card
      whose own report tells a real story (plan complete, verified, checks failed) is NOT stalled,
      it is finished-and-parked, and "re-dispatch it" would be wrong advice (LETU-347 was parked
@@ -3730,6 +3737,9 @@ const NEED_CLOSED = new Set([...QUESTION_CLOSED, "done", "closed", "satisfied", 
 const isOpenNeed = n => !!n && !n.answer
   && !NEED_CLOSED.has(String(n.status || "").toLowerCase())
   && !!(n.need || n.text);
+/* Who a need waits on. Unnamed means a human, the same reading a question gets. */
+const needActor = n => String((n && (n.for_actor || n.needed_from)) || "");
+const needIsOnHuman = n => { const w = needActor(n); return !w || /jan|human/.test(w); };
 
 /* A question's `options` used to be bare strings only — a decision with no word on what
    happens after you pick one. Each entry is NOW either a str (unchanged) or an object

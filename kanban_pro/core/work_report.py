@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Mapping
 from copy import deepcopy
 from datetime import UTC, datetime
@@ -219,6 +220,9 @@ QUESTION_STATUSES = frozenset({"open"}) | QUESTION_CLOSED
 NEED_RESOLVED = frozenset({"done", "closed", "satisfied", "resolved"}) | QUESTION_CLOSED
 NEED_CLOSED = NEED_RESOLVED | {"known"}
 NEED_STATUSES = frozenset({"open"}) | NEED_CLOSED
+# A need that opens with a closed word but carries no closed status is closed only in prose;
+# the board reads the status and would page a human for it.
+_PROSE_CLOSED = re.compile(r"^\W*(resolved|satisfied|done|closed)\b", re.IGNORECASE)
 
 
 def _status_of(row: Mapping[str, object]) -> str:
@@ -251,6 +255,12 @@ def _canonical_row(section: str, old: Mapping[str, object], row: dict[str, Any])
             )
         if row.get("resolution") or status in NEED_RESOLVED:
             status = "resolved"
+        elif status in ("", "open") and _PROSE_CLOSED.match(str(row.get("text") or "")):
+            raise Conflict(
+                f"need {row.get('id')!r} says it is closed in its text but its status is open; "
+                "set status: resolved (with the evidence in `resolution`) or known — the board "
+                "reads the status, not the prose, and an open need pages a human"
+            )
     else:
         return row
     if status:
