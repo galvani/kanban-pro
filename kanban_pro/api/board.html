@@ -5559,11 +5559,25 @@ async function openCard(id, opts = {}) {
   /* multi-assignee: the whole list is PATCHed every time (assignees is a set, not a diff) */
   const saveAssignees = async list => {
     try {
+      /* the server refuses an assignee on an inbox card, and assigning from triage IS the
+         routing decision — move to the first legal ready lane, then assign, one click */
+      let routed = null;
+      if (list.length && colObj && colObj.category === "triage") {
+        const order = new Map((lastBoard ? lastBoard.columns : []).map(c => [c.id, c.order]));
+        routed = (trans ? trans.options : [])
+          .filter(o => (laneOf(o.column_id) || {}).category === "unstarted")
+          .sort((a, b) => (order.get(a.column_id) ?? 0) - (order.get(b.column_id) ?? 0))[0] || null;
+        if (!routed) return toast(`${colObj.name} is the inbox: no legal ready lane to route this card to`);
+        await api(`/api/cards/${id}/move`, { method: "POST",
+          headers: {"content-type": "application/json"},
+          body: JSON.stringify({to_board_id: boardId, to_column_id: routed.column_id, position: 0}) });
+      }
       await api(`/api/cards/${id}`, {
         method: "PATCH", headers: {"content-type": "application/json"},
         body: JSON.stringify({ assignees: list }),
       });
-      toast(list.length ? `assigned: ${list.join(", ")}` : "unassigned");
+      toast(routed ? `moved to ${routed.name}, assigned: ${list.join(", ")}`
+                   : list.length ? `assigned: ${list.join(", ")}` : "unassigned");
       openCard(id);                       // re-render the chips from the saved truth
     } catch (e) { toast(e.message); }
   };
