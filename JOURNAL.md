@@ -1,5 +1,25 @@
 # kanban-pro — Journal
 
+## 2026-09-07 — A waiting lane needs the message the person was sent, not just their name
+
+Eight AIR-3102 cards sat in `waiting` "on Ivo" behind a Jira comment that named him and Michal
+and @mentioned nobody. Jira notifies only on a mention, so nobody was asked; the board had
+recorded a dead comment as an ask. The gap was structural: entry to a waiting lane required a
+named person (`for_actor` / `needed_from`) and accepted the name as proof.
+
+Entry now also requires `url` on the open question or need — the address of the comment or
+message that person was actually notified in — and `_stamp_waiting` copies it into
+`kanban_pro.waiting.url`. The refusal text tells the agent to post a mentioning comment and
+record its address. verde's escalation rule says the same. The tasks view links every waiting
+ask to where it was made: the stamp url, a `comment_id` joined to the ticket, an "MR !n note m"
+or ticket key in the ask's text resolved against the board's own addresses, or another card.
+
+Same batch, UI: the tasks view is six foldable sections in Jan's order (needs you / working /
+stuck / waiting on someone / triage / done, fold state remembered per section, triage no longer
+"on you"); an unpaid-work alarm marks any card worked, queued or claimed without a passed
+`estimate-approved` in its family (red) or without `estimate-agreed` (amber), the estimate lane
+being the only exemption — Jan is paid per approved estimate, so this outranks every verdict.
+
 ## 2026-09-03 — A card planned as several runs of one role could not end a run
 
 `finish_card` refused `handoff` to the current assignee by design: the self-loop cost card
