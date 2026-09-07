@@ -54,6 +54,27 @@ PROTECTED_CATEGORIES: frozenset[ColumnCategory] = frozenset(
 )
 
 
+#: Status names a tracker uses for a finished ticket. Matched lowercase; anything else keeps
+#: the card, which is the harmless direction — a spelling this set does not know delays an
+#: archive rather than disposing of a live ticket's card.
+_TICKET_CLOSED = frozenset(
+    {
+        "done",
+        "closed",
+        "hotovo",
+        "ready for release",
+        "resolved",
+        "cancelled",
+        "canceled",
+        "won't do",
+        "wont do",
+        "won't fix",
+        "wont fix",
+        "released",
+    }
+)
+
+
 def _has_unfinished_business(card: Card) -> str | None:
     """Why this card must not be archived, or None. THE GUARD THAT WAS MISSING.
 
@@ -75,6 +96,11 @@ def _has_unfinished_business(card: Card) -> str | None:
     ext = card.ext or {}
     if isinstance(ext.get("kanban_pro.attention"), dict):
         return "it has an attention flag raised"
+    ticket = ext.get("jira")
+    if isinstance(ticket, dict) and ticket.get("status"):
+        status = str(ticket["status"]).strip().lower()
+        if status not in _TICKET_CLOSED:
+            return f"its ticket {ticket.get('key', '?')} is still {ticket['status']!r}"
     for check in card.checks:
         if check.required and check.status in (None, CheckStatus.PENDING):
             return f"required check {check.key!r} is still pending"

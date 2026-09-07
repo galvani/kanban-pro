@@ -42,12 +42,21 @@ from kanban_pro.domain import (
     Card,
     CardPatch,
     Column,
+    ColumnCategory,
     ColumnPatch,
     Comment,
     Placement,
     Relation,
+    RelationKind,
 )
-from kanban_pro.ports import Capability, Conflict, Fulfilment, KanbanBackend, NotSupported
+from kanban_pro.ports import (
+    Capability,
+    Conflict,
+    Fulfilment,
+    KanbanBackend,
+    NotFound,
+    NotSupported,
+)
 
 #: capabilities the overlay store can polyfill with its own data (Tier 2, v1 slice)
 _OVERLAY_CAPS = frozenset({Capability.COMMENTS, Capability.RELATIONS})
@@ -397,6 +406,7 @@ class AugmentingBackend:
 
     async def create_card(self, card: Card, *, overwrite: bool = False) -> Card:
         for placement in card.placements:
+            await self._check_inbox(placement.board_id, placement.column_id, card.assignees)
             await self._check_wip(placement.board_id, placement.column_id, card.id)
             # ...and a card must not be BORN in one either
             await self._check_new_card_verified(card, placement.board_id, placement.column_id)
@@ -413,6 +423,10 @@ class AugmentingBackend:
         return created.model_copy(update={"ext": {**(created.ext or {}), **merged}})
 
     async def update_card(self, card_id: str, patch: CardPatch) -> Card:
+        if patch.assignees:
+            card = await self.get_card(card_id)
+            for placement in card.placements:
+                await self._check_inbox(placement.board_id, placement.column_id, patch.assignees)
         if not self._ext_polyfilled() or patch.ext is None:
             return await self._with_ext(await self._adapter.update_card(card_id, patch))
         assert self._ext_store is not None
@@ -457,7 +471,53 @@ class AugmentingBackend:
             await self._check_flow(card_id, to_board_id, to_column_id)
             await self._check_wip(to_board_id, to_column_id, card_id)
             await self._check_verified(card_id, to_board_id, to_column_id)
+            card = await self.get_card(card_id)
+            await self._check_inbox(to_board_id, to_column_id, card.assignees)
         return await self._adapter.move_card(card_id, to_board_id, to_column_id, position)
+
+    async def _check_inbox(self, board_id: str, column_id: str, assignees: list[str]) -> None:
+        """Refuse an assignee on a card in a `triage`-category lane.
+
+        `triage` is the inbox from outside the swarm: a ticket, a signal, a mail that nobody has
+        classified yet. An assignee means the work is already routed, and the two cannot both
+        be true of one card — no human reads an assigned inbox card and no dispatcher drains
+        an inbox. Enforced here, beside flow and WIP, for the same reason those are: a rule in
+        one client's prose was not a rule (Jan, 2026-09-07: a rebaser-assigned push card and
+        umbrella children sat in airstop's triage for days).
+        """
+        if not assignees:
+            return
+        board = await self._adapter.get_board(board_id)
+        column = next((c for c in board.columns if c.id == column_id), None)
+        if column is None or column.category != ColumnCategory.TRIAGE:
+            return
+        raise Conflict(
+            f"{column.name!r} is the inbox from outside the board: a card there carries no"
+            f" assignee, and this one names {', '.join(assignees)}. Routed work goes to a ready"
+            " lane with its assignee; a proposal for a human to prioritise goes to the backlog"
+            " unassigned. Clear the assignee or pick the lane."
+        )
+
+    async def _check_inbox_relation(self, relation: Relation) -> None:
+        """A parent/child edge on an inbox card is refused: hierarchy is structure the board's
+        owner gives work AFTER classifying it, and a card with a parent is an internal
+        follow-up by construction, not something that arrived."""
+        if relation.kind not in (RelationKind.PARENT, RelationKind.CHILD):
+            return
+        for card_id in (relation.from_card, relation.to_card):
+            try:
+                card = await self.get_card(card_id)
+            except NotFound:
+                continue  # a dangling endpoint is the adapter's to accept or refuse
+            for placement in card.placements:
+                board = await self._adapter.get_board(placement.board_id)
+                column = next((c for c in board.columns if c.id == placement.column_id), None)
+                if column is not None and column.category == ColumnCategory.TRIAGE:
+                    raise Conflict(
+                        f"card {card_id} sits in {column.name!r}, the inbox from outside the"
+                        " board, and a parent/child edge would make it internal structure."
+                        " Move it out of the inbox first (backlog or a ready lane), then relate it."
+                    )
 
     async def _check_verified(self, card_id: str, to_board_id: str, to_column_id: str) -> None:
         """Refuse a move INTO a check-gated column while a required check has not passed.
@@ -517,6 +577,9 @@ class AugmentingBackend:
 
     async def add_placement(self, card_id: str, placement: Placement) -> Card:
         await self._check_wip(placement.board_id, placement.column_id, card_id)
+        await self._check_inbox(
+            placement.board_id, placement.column_id, (await self.get_card(card_id)).assignees
+        )
         # every way IN is gated, not just move_card: otherwise park a placement in `done` directly
         # (or swap the gated one out and back) — legal calls, no `forced: true`, no trace.
         await self._check_verified(card_id, placement.board_id, placement.column_id)
@@ -543,6 +606,7 @@ class AugmentingBackend:
         return await self._route(Capability.RELATIONS).list_relations_for_board(board_id)
 
     async def add_relation(self, relation: Relation) -> Relation:
+        await self._check_inbox_relation(relation)
         return await self._route(Capability.RELATIONS).add_relation(relation)
 
     async def delete_relation(self, relation_id: str) -> None:

@@ -231,3 +231,80 @@ async def _delete_column_cascade() -> None:
     assert all(review_id not in tos for tos in flow.transitions.values())  # target refs gone
     # 'doing' kept its other edge (todo); only the review target was stripped
     assert flow.transitions[_col(board, "doing")] == [_col(board, "todo")]
+
+
+# ── triage is the inbox: no assignee, no hierarchy ──────────────────────────────────────
+
+
+async def _inbox_board(be: RecordingBackend) -> Board:
+    from kanban_pro.domain import ColumnCategory as C
+
+    return await be.create_board(
+        Board(
+            name="B",
+            columns=[
+                Column(name="triage", category=C.TRIAGE),
+                Column(name="todo", category=C.BACKLOG),
+                Column(name="ready", category=C.UNSTARTED),
+            ],
+        )
+    )
+
+
+def test_an_assigned_card_cannot_be_born_in_triage() -> None:
+    async def run() -> None:
+        be, _ = _stack()
+        board = await _inbox_board(be)
+        assigned = _card(board, "triage").model_copy(update={"assignees": ["rebaser"]})
+        with pytest.raises(Conflict, match="inbox"):
+            await be.create_card(assigned)
+        routed = _card(board, "ready").model_copy(update={"assignees": ["rebaser"]})
+        assert (await be.create_card(routed)).assignees == ["rebaser"]
+        assert (await be.create_card(_card(board, "triage"))).assignees == []
+
+    asyncio.run(run())
+
+
+def test_an_inbox_card_cannot_be_assigned_or_moved_in_assigned() -> None:
+    async def run() -> None:
+        from kanban_pro.domain import CardPatch
+
+        be, _ = _stack()
+        board = await _inbox_board(be)
+        inbox = await be.create_card(_card(board, "triage"))
+        with pytest.raises(Conflict, match="inbox"):
+            await be.update_card(inbox.id, CardPatch(assignees=["prepare"]))
+        routed = await be.create_card(
+            _card(board, "ready").model_copy(update={"assignees": ["prepare"]})
+        )
+        with pytest.raises(Conflict, match="inbox"):
+            await be.move_card(routed.id, board.id, _col(board, "triage"), 0)
+        # leaving the inbox with an assignee set on the way out is the normal promotion
+        await be.update_card(inbox.id, CardPatch(assignees=[]))
+        await be.move_card(inbox.id, board.id, _col(board, "ready"), 0)
+        assert (await be.update_card(inbox.id, CardPatch(assignees=["prepare"]))).assignees == [
+            "prepare"
+        ]
+
+    asyncio.run(run())
+
+
+def test_a_parent_edge_onto_an_inbox_card_is_refused() -> None:
+    async def run() -> None:
+        from kanban_pro.domain import Relation, RelationKind
+
+        be, _ = _stack()
+        board = await _inbox_board(be)
+        umbrella = await be.create_card(_card(board, "todo"))
+        inbox = await be.create_card(_card(board, "triage"))
+        with pytest.raises(Conflict, match="inbox"):
+            await be.add_relation(
+                Relation(kind=RelationKind.PARENT, from_card=umbrella.id, to_card=inbox.id)
+            )
+        await be.move_card(inbox.id, board.id, _col(board, "todo"), 0)
+        rel = await be.add_relation(
+            Relation(kind=RelationKind.PARENT, from_card=umbrella.id, to_card=inbox.id)
+        )
+        assert rel.kind == RelationKind.PARENT
+
+    asyncio.run(run())

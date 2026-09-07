@@ -149,3 +149,28 @@ def test_an_unknown_column_is_left_alone():
 def test_days_must_be_a_real_window():
     with pytest.raises(ValueError):
         stale_cards([], COLUMNS, days=0, now=NOW)
+
+
+# ── a card tracking a ticket that is still open is not "never triaged" ──────────────────
+
+
+def _tracking(cid, status):
+    card = _card(cid, "b:triage", age_days=400)
+    return card.model_copy(update={"ext": {"jira": {"key": "AIR-1", "status": status}}})
+
+
+def test_a_triage_card_whose_ticket_is_still_open_is_spared():
+    """2026-09-03: the sweep archived the AIR-2609 tracking card out of `triage` while the
+    ticket was In Progress and its MR open. An untouched card in `triage` is only "never
+    triaged" when nothing outside the board says it is live."""
+    assert _swept([_tracking("live", "In Progress"), _tracking("todo", "To Do")]) == []
+
+
+def test_a_triage_card_whose_ticket_is_finished_still_goes():
+    assert _swept(
+        [_tracking("done", "Done"), _tracking("cz", "Hotovo"), _tracking("wontfix", "Won't fix")]
+    ) == ["done", "cz", "wontfix"]
+
+
+def test_a_ticket_status_the_set_does_not_know_keeps_the_card():
+    assert _swept([_tracking("odd", "Čeká na zákazníka")]) == []
