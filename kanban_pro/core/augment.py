@@ -39,8 +39,8 @@ from kanban_pro.core.verification import (
     WAITING_STAMP_KEY,
     blocking_checks,
     check_gated_columns,
+    waiting_ask,
     waiting_columns,
-    waiting_on,
 )
 from kanban_pro.domain import (
     Board,
@@ -478,47 +478,71 @@ class AugmentingBackend:
         board = await self._adapter.get_board(to_board_id)
         placement = next((p for p in card.placements if p.board_id == to_board_id), None)
         origin = placement.column_id if placement else None
-        waiting_on: str | None = None
+        ask: tuple[str, str | None] | None = None
         if not force:
             await self._check_flow(card_id, to_board_id, to_column_id)
             await self._check_wip(to_board_id, to_column_id, card_id)
             await self._check_verified(card_id, to_board_id, to_column_id)
             await self._check_inbox(to_board_id, to_column_id, card.assignees)
-            waiting_on = self._check_waiting(card, board, to_column_id)
+            ask = self._check_waiting(card, board, to_column_id)
         moved = await self._adapter.move_card(card_id, to_board_id, to_column_id, position)
-        return await self._stamp_waiting(moved, board, origin, to_column_id, waiting_on)
+        return await self._stamp_waiting(moved, board, origin, to_column_id, ask)
 
-    def _check_waiting(self, card: Card, board: Board, column_id: str) -> str | None:
-        """The named ask a card must carry to enter a waiting lane, or a refusal.
+    def _check_waiting(
+        self, card: Card, board: Board, column_id: str
+    ) -> tuple[str, str | None] | None:
+        """The ask a card must carry to enter a waiting lane — `(who, url)` — or a refusal.
 
         `ext["kanban_pro.waiting_columns"]` lists the lanes whose cards wait on someone
-        OUTSIDE the board — a ticket author, a PM, a customer. A card there with nobody
-        named is the pile nothing reads (2026-09-07: eight cards waiting on two people sat
-        in a backlog lane for days), so entry needs an open question with `for_actor`, or
-        an open need with `needed_from`, naming a person. Returns who.
+        OUTSIDE the board — a ticket author, a PM, a customer. Two things must be true of
+        the ask, and the lane refuses without either. WHO: an open question with `for_actor`
+        or an open need with `needed_from` (2026-09-07: eight cards waiting on two people
+        sat in a backlog lane for days with nobody named). WHERE: the row's `url`, the
+        message that person was actually sent. A card "waiting on Ivo" whose ask was a
+        Jira comment that never mentioned him is waiting on nothing — the person was
+        never told — and the board had recorded that as asked (Jan, 2026-09-07: "no
+        mention = dead comment").
         """
         if column_id not in waiting_columns(board):
             return None
-        who = waiting_on(card)
-        if who:
-            return who
         lane = next((c.name for c in board.columns if c.id == column_id), column_id)
-        raise Conflict(
-            f"{lane!r} is a waiting lane: a card enters it only with the ask it waits on — an"
-            " open question carrying `for_actor: human:<name>` (answer_work_report_question"
-            " closes it) or an open need carrying `needed_from`. Record whom this card waits"
-            " on, or pick the lane its state matches: `blocked` for Jan, `scheduled` for a date."
-        )
+        ask = waiting_ask(card)
+        if ask is None:
+            raise Conflict(
+                f"{lane!r} is a waiting lane: a card enters it only with the ask it waits on —"
+                " an open question carrying `for_actor: human:<name>`"
+                " (answer_work_report_question closes it) or an open need carrying"
+                " `needed_from`. Record whom this card waits on, or pick the lane its state"
+                " matches: `blocked` for Jan, `scheduled` for a date."
+            )
+        who, url = ask
+        if not url:
+            raise Conflict(
+                f"{lane!r} is a waiting lane: the ask names {who} but carries no `url`. Post"
+                " the ask where that person is NOTIFIED — a Jira comment or MR note that"
+                " @mentions them, a Slack message to them — and record its address as `url`"
+                " on the question (or need). A comment nobody was mentioned in is a dead"
+                " comment; the board does not call that asked."
+            )
+        return who, url
 
     async def _stamp_waiting(
-        self, card: Card, board: Board, origin: str | None, column_id: str, who: str | None
+        self,
+        card: Card,
+        board: Board,
+        origin: str | None,
+        column_id: str,
+        ask: tuple[str, str | None] | None,
     ) -> Card:
-        """Keep `ext["kanban_pro.waiting"]` true: `{from, since, on}` while the card sits in a
-        waiting lane, absent otherwise. `from` is where mr-watch returns it on the reply."""
+        """Keep `ext["kanban_pro.waiting"]` true: `{from, since, on, url}` while the card sits
+        in a waiting lane, absent otherwise. `from` is where mr-watch returns it on the reply;
+        `url` is where the person was asked, copied from the ask so the UI's link is the
+        board's own record."""
         stamp = (card.ext or {}).get(WAITING_STAMP_KEY)
         if column_id in waiting_columns(board):
             if origin == column_id and stamp:
                 return card  # repositioning inside the lane keeps the original stamp
+            who, url = ask or waiting_ask(card) or (None, None)
             return await self.update_card(
                 card.id,
                 CardPatch(
@@ -526,7 +550,8 @@ class AugmentingBackend:
                         WAITING_STAMP_KEY: {
                             "from": origin,
                             "since": datetime.now(UTC).isoformat(timespec="seconds"),
-                            "on": who or waiting_on(card),
+                            "on": who,
+                            "url": url,
                         }
                     }
                 ),

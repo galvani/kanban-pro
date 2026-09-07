@@ -55,17 +55,30 @@ def waiting_columns(board: Board) -> list[str]:
     return [str(c) for c in raw] if isinstance(raw, list) else []
 
 
-def waiting_on(card: Card) -> str | None:
-    """Whom an open ask on the card names: a question's `for_actor` or a need's `needed_from`."""
+def waiting_ask(card: Card) -> tuple[str, str | None] | None:
+    """The open ask that names someone outside the board: `(who, url)`. `who` is a question's
+    `for_actor` or a need's `needed_from`; `url` is the row's own `url` — the message that
+    person was actually sent — or None when the row carries none."""
     report = (card.ext or {}).get("work_report") or {}
     for q in report.get("questions") or []:
         if not isinstance(q, dict) or q.get("answer"):
             continue
         if str(q.get("status") or "open") == "open" and q.get("for_actor"):
-            return str(q["for_actor"])
+            return str(q["for_actor"]), _url_of(q)
     for n in report.get("needs") or []:
         if not isinstance(n, dict):
             continue
         if str(n.get("status") or "open") == "open" and n.get("needed_from"):
-            return str(n["needed_from"])
+            return str(n["needed_from"]), _url_of(n)
     return None
+
+
+def _url_of(row: dict) -> str | None:
+    url = row.get("url")
+    return str(url) if isinstance(url, str) and url.startswith(("http://", "https://")) else None
+
+
+def waiting_on(card: Card) -> str | None:
+    """Whom an open ask on the card names, or None."""
+    ask = waiting_ask(card)
+    return ask[0] if ask else None

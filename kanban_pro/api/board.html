@@ -202,6 +202,19 @@
                font-weight: 800; letter-spacing: .04em; }
   .chip.attn .cdot { background: oklch(0.24 0.06 70); border-radius: 1px; transform: rotate(45deg); }
   .chip svg { margin-right: 2px; }
+  /* the unpaid-work alarm: solid, not tinted — it must read before anything else on the row */
+  .chip.pay { border: 0; text-transform: uppercase; font-weight: 800; letter-spacing: .05em; padding: 2px 9px; }
+  .chip.pay-red { background: oklch(0.6 0.22 25); color: oklch(0.98 0.01 25); }
+  .chip.pay-amber { background: oklch(0.78 0.16 75); color: oklch(0.22 0.06 75); }
+  /* a pill the size of its sentence, on the board's own left edge — never a full-width bar */
+  .payWrap { flex: none; margin: 10px 14px 0; }
+  .payWrap.inTasks { width: 100%; max-width: 1180px; margin: 12px auto 0; }
+  .payPill { display: inline-block; padding: 6px 12px; border-radius: 999px; font-size: 12.5px;
+             font-weight: 700; background: oklch(0.36 0.1 75 / 0.5); color: oklch(0.9 0.12 75);
+             border: 1px solid oklch(0.6 0.14 75 / 0.6); }
+  .payPill.red { background: oklch(0.36 0.14 25 / 0.55); color: oklch(0.93 0.1 25);
+                 border-color: oklch(0.62 0.2 25 / 0.7); }
+  body.spOpen .payWrap { display: none; }
   /* per-agent colours are no longer hand-listed: the hue comes from AGENT_HUE in JS, so a new
      agent gets a stable colour with no CSS edit. `unknown` still shouts — an assignee the
      dispatcher doesn't route to is a mistake, not a colour. */
@@ -226,60 +239,63 @@
                      background:
                        radial-gradient(1100px 500px at 30% -10%, oklch(0.22 0.025 280 / 0.55), transparent 70%),
                        var(--bg); }
+  /* a section header is a fold handle: the caret, the name in the section's hue, the count,
+     then the rule running out to the right edge. --s-h is the section's hue. */
   .tSection { max-width: 1180px; margin: 26px auto 10px; font-size: 11px; font-weight: 800;
               letter-spacing: .1em; text-transform: uppercase; color: oklch(0.58 0.02 260);
-              display: flex; align-items: center; gap: 12px; }
+              display: flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; }
+  .tSection .sName { color: oklch(0.74 0.09 var(--s-h, 260)); }
+  .tSection .sCount { font-weight: 600; letter-spacing: 0; color: oklch(0.62 0.02 260);
+                      padding: 1px 8px; border-radius: 999px; background: oklch(0.24 0.012 260); }
+  .tSection .tCaret { transition: transform .15s; }
+  .tSection.folded .tCaret { transform: rotate(-90deg); }
+  .tSection.folded .sName { color: oklch(0.6 0.03 var(--s-h, 260)); }
+  .tSection:hover .sName { color: oklch(0.85 0.1 var(--s-h, 260)); }
   .tSection::after { content: ""; flex: 1; height: 1px;
-                     background: linear-gradient(90deg, oklch(0.34 0.01 260), transparent); }
+                     background: linear-gradient(90deg, oklch(0.36 0.03 var(--s-h, 260)), transparent); }
   /* the "is there anything to do?" line — plain, quiet, answered before a single row is read */
-  .tSummary { max-width: 1180px; margin: 0 auto 18px; font-size: 12.5px; font-weight: 600;
+  .tSummary { max-width: 1180px; margin: 0 auto 6px; font-size: 12.5px; font-weight: 600;
               color: oklch(0.68 0.02 260); }
+  .tSummary a { color: inherit; text-decoration: none; border-bottom: 1px dotted oklch(0.45 0.02 260); }
+  .tSummary a:hover { color: var(--text); border-bottom-color: currentColor; }
   /* DENSITY: a quiet family — no sentence, tighter padding, so 14 "waiting" rows read as a
      list you can scan in one glance instead of 14 copies of the same generic weight. */
-  .tFam.quiet .tRow.tHead { padding: 8px 16px; }
-  .tFam.quiet { margin-bottom: 6px; }
-  /* the collapsed done/won't-do tail */
-  .tDoneTail { max-width: 1180px; margin: 18px auto 0; }
-  .tDoneTailHead { display: flex; align-items: center; gap: 10px; padding: 10px 16px;
-                   border-radius: 12px; cursor: pointer; font-size: 12.5px; font-weight: 700;
-                   color: oklch(0.7 0.02 260); background: oklch(0.205 0.012 260);
-                   border: 1px solid oklch(0.3 0.01 260); }
-  .tDoneTailHead:hover { border-color: oklch(0.42 0.02 260); color: var(--text); }
-  .tDoneTailHead .tCaret { transition: transform .15s; }
-  .tDoneTailHead .tCaret.folded90 { transform: rotate(-90deg); }
-  .tDoneTail.open .tDoneTailHead { border-radius: 12px 12px 0 0; border-bottom: 0; }
-  .tDoneTailBody { padding-top: 6px; }
-  .tDoneTailBody .tFam { margin-bottom: 6px; }
-  .tFam { max-width: 1180px; margin: 0 auto 16px; border-radius: 14px; overflow: hidden;
+  .tFam.quiet .tRow.tHead { padding: 6px 14px; }
+  .tFam.quiet { margin-bottom: 5px; }
+  /* flat: one tone, a hairline, and the verdict as a solid left edge — no gradient, no drop
+     shadow, no glow (Jan, 2026-09-07: "i don't like this emboss look") */
+  .tFam { max-width: 1180px; margin: 0 auto 10px; border-radius: 8px; overflow: hidden;
           position: relative;
-          background: linear-gradient(175deg, oklch(0.245 0.014 265) 0%, oklch(0.21 0.012 260) 55%);
-          border: 1px solid oklch(0.33 0.02 var(--v-h, 260) / 0.55);
-          box-shadow: inset 3px 0 0 oklch(0.62 0.14 var(--v-h, 260) / 0.9),
-                      0 10px 30px -18px oklch(0.5 0.16 var(--v-h, 260) / 0.5),
-                      0 3px 14px oklch(0 0 0 / 0.35);
-          transition: box-shadow .15s ease, border-color .15s ease; }
-  /* hover brightens the light only — never transform/size: a card that moves under the cursor
+          background: oklch(0.225 0.012 262);
+          border: 1px solid oklch(0.31 0.015 var(--v-h, 260) / 0.6);
+          border-left: 3px solid oklch(0.62 0.14 var(--v-h, 260) / 0.9);
+          transition: border-color .15s ease; }
+  /* hover brightens the edge only — never transform/size: a card that moves under the cursor
      flickers at its own edge, which reads as resizing */
   .tFam:hover { border-color: oklch(0.42 0.05 var(--v-h, 260) / 0.75);
-                box-shadow: inset 3px 0 0 oklch(0.68 0.16 var(--v-h, 260)),
-                            0 14px 38px -16px oklch(0.55 0.18 var(--v-h, 260) / 0.55),
-                            0 4px 16px oklch(0 0 0 / 0.4); }
-  .tRow { display: flex; align-items: center; gap: 10px; padding: 8px 16px; cursor: pointer;
+                border-left-color: oklch(0.68 0.16 var(--v-h, 260)); }
+  .tRow { display: flex; align-items: center; gap: 10px; padding: 7px 14px; cursor: pointer;
           border-top: 1px solid oklch(0.29 0.012 260 / 0.55); }
   .tRow:first-child { border-top: 0; }
   .tRow:hover { background: oklch(0.28 0.015 265 / 0.5); }
   .tRow.stale { opacity: 0.45; }
   /* depth is structural: each level steps right and grows an elbow */
-  .tRow.sub { padding-top: 5px; padding-bottom: 5px;
-              padding-left: calc(16px + 24px * var(--depth, 1)); }
+  .tRow.sub { padding-top: 4px; padding-bottom: 4px;
+              padding-left: calc(14px + 24px * var(--depth, 1)); }
   .tRow.sub::before { content: "└"; flex: none; margin: -3px 0 0 -6px;
                       font-size: 11px; color: oklch(0.46 0.02 260); }
   .tRow.sub .tTitle { font-size: 12px; font-weight: 500; color: oklch(0.79 0.008 260); }
+  .tRowAsk { padding: 0 14px 6px calc(14px + 24px * var(--depth, 1) + 112px); margin-top: -3px;
+             font-size: 11.5px; line-height: 1.4; color: oklch(0.66 0.03 45); cursor: pointer;
+             display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .tFam.folded .tRowAsk { display: none; }
+  .tAskLink { margin-left: 8px; color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
+  .tAskLink:hover { text-decoration: underline; }
   .tRow .tPill { flex: none; min-width: 74px; justify-content: center; }
   .tRow .tTitle { min-width: 0; flex: 0 1 auto; font-size: 12.5px; font-weight: 600;
                   color: oklch(0.93 0.005 260);
                   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tRow.tHead { padding: 13px 16px 9px; }
+  .tRow.tHead { padding: 10px 14px 7px; }
   .tRow.tHead .tTitle { font-size: 14.5px; font-weight: 750; letter-spacing: -0.01em;
                         color: oklch(0.96 0.004 260); }
   /* the verdict pill: status compressed to a word and an age, glowing in its own weather */
@@ -289,11 +305,10 @@
               text-transform: uppercase; letter-spacing: .06em; white-space: nowrap;
               background: oklch(0.36 0.1 var(--v-h, 260) / 0.55);
               color: oklch(0.88 0.14 var(--v-h, 260));
-              border: 1px solid oklch(0.58 0.12 var(--v-h, 260) / 0.55);
-              box-shadow: 0 0 14px oklch(0.6 0.16 var(--v-h, 260) / 0.25); }
+              border: 1px solid oklch(0.58 0.12 var(--v-h, 260) / 0.55); }
   /* the status sentence + the move: when it is YOURS it becomes an action strip — the one
      block of warm light on the card, impossible to miss and still there when folded */
-  .tNext { margin: 0 16px 12px 132px; padding: 0; font-size: 12.5px; line-height: 1.5;
+  .tNext { margin: 0 14px 9px 128px; padding: 0; font-size: 12.5px; line-height: 1.5;
            color: oklch(0.74 0.02 260); cursor: pointer;
            display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .tNext.onYou { padding: 7px 12px; border-radius: 9px; font-weight: 600;
@@ -390,9 +405,7 @@
   .tChatBtn ~ .copy { margin-left: 0; }
   /* the task the open chat is about, lit in the chat's own green */
   .tFam.chatLit { border-color: oklch(0.6 0.12 150 / 0.8);
-                  box-shadow: inset 3px 0 0 oklch(0.62 0.14 var(--v-h, 260) / 0.9),
-                              0 0 0 2px oklch(0.6 0.14 150 / 0.4),
-                              0 0 22px oklch(0.6 0.16 150 / 0.3); }
+                  box-shadow: 0 0 0 2px oklch(0.6 0.14 150 / 0.4); }
   .tRow.chatLit { background: oklch(0.28 0.04 150 / 0.45);
                   box-shadow: inset 3px 0 0 oklch(0.62 0.14 150); }
   /* the dialog's Chat tab: the pane must give the component its full height */
@@ -1488,7 +1501,7 @@
     background: radial-gradient(1100px 500px at 30% -10%, oklch(0.22 0.025 280 / 0.55), transparent 70%),
                 var(--bg); }
   body.chatOpen #spPage.spPage { padding-right: calc(var(--chat-w) + 34px); }
-  .sp-wrap { max-width: 1000px; margin: 0 auto; }
+  .sp-wrap { max-width: none; margin: 0; }
   .sp-top { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
   .sp-back, .sp-reset { padding: 5px 12px; border-radius: 8px; font-size: 12px; font-weight: 700;
     cursor: pointer; border: 1px solid oklch(0.36 0.01 260); background: oklch(0.24 0.012 260);
@@ -1532,8 +1545,12 @@
   .sp-deskItem { padding: 10px 0; border-top: 1px solid var(--border); }
   .sp-deskItem:first-of-type { border-top: none; padding-top: 0; }
   .sp-blockHead { display: flex; align-items: center; gap: 9px; padding-bottom: 9px; margin-bottom: 13px;
-    border-bottom: 2px solid oklch(0.5 0.12 var(--sp-h, 260) / 0.45); cursor: grab; user-select: none; }
-  .sp-blockHead:active { cursor: grabbing; }
+    border-bottom: 2px solid oklch(0.5 0.12 var(--sp-h, 260) / 0.45); }
+  /* the ONLY drag handle: text anywhere else on the block selects, it never moves the block */
+  .sp-grip { margin-left: auto; flex: none; padding: 0 4px; font-size: 15px; line-height: 1;
+    color: oklch(0.5 0.02 260); cursor: grab; user-select: none; }
+  .sp-grip:hover { color: oklch(0.8 0.05 var(--sp-h, 260)); }
+  .sp-grip:active { cursor: grabbing; }
   .sp-chip { flex: none; display: inline-flex; align-items: center; justify-content: center;
     width: 21px; height: 21px; border-radius: 6px; font-family: var(--mono); font-size: 12px;
     color: oklch(0.14 0.01 260); background: oklch(0.72 0.16 var(--sp-h, 260)); font-weight: 700; }
@@ -1542,6 +1559,8 @@
   .sp-blockSub { font-size: 11px; color: var(--dim); font-weight: 500; text-transform: none;
     letter-spacing: 0; }
   .sp-cols { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 8px 24px; align-items: start; }
+  .sp-moveRow { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: start; }
+  .sp-moveRow > * { flex: 0 0 auto; }
   .sp-side { border-left: 1px solid var(--border); padding-left: 18px;
              display: flex; flex-direction: column; gap: 10px; }
   .sp-sideBtn { display: block; width: 100%; text-align: left; padding: 7px 12px; border-radius: 8px;
@@ -1574,6 +1593,11 @@
   .sp-needDim { opacity: .5; }
   /* --- decision --- */
   .sp-attnReason { margin-bottom: 10px; }
+  /* prose never runs the full width of a wide page: ~90 characters is where a line stays readable,
+     the block itself still spans the page */
+  .sp-prose, .sp-desc, .sp-attnReason, .sp-deskItem, .sp-lede, .sp-block .md-p, .sp-block p,
+  .sp-block li { max-width: 92ch; }
+  .sp-prose p { margin: 0 0 8px; }
   .sp-q { border-top: 1px solid var(--border); padding: 12px 0 2px; }
   .sp-q:first-of-type { border-top: none; padding-top: 0; }
   .sp-qid { font-family: var(--mono); font-weight: 700; color: oklch(0.8 0.12 var(--sp-h, 45));
@@ -1595,6 +1619,18 @@
     font-size: 12.5px; margin: 0; }
   .sp-refs dt { font-family: var(--mono); font-size: 11.5px; color: oklch(0.75 0.1 45); white-space: nowrap; }
   .sp-refs dd { margin: 0; color: var(--dim); }
+  .sp-linkList { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 14px;
+                 margin: 0; align-items: baseline; }
+  .sp-linkList dt { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
+                    color: oklch(0.62 0.02 260); white-space: nowrap; }
+  .sp-linkList dd { margin: 0; min-width: 0; display: flex; align-items: baseline; gap: 10px; }
+  .sp-linkList a { color: var(--accent); font-weight: 600; text-decoration: none;
+                   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sp-linkList a:hover { text-decoration: underline; }
+  .sp-linkMeta { font-size: 12px; color: var(--dim); white-space: nowrap; }
+  .sp-linkCopy { font: inherit; font-size: 10.5px; padding: 1px 7px; border-radius: 6px; cursor: pointer;
+                 color: oklch(0.7 0.02 260); background: oklch(0.26 0.012 260); border: 1px solid oklch(0.34 0.01 260); }
+  .sp-linkCopy:hover { color: var(--text); border-color: oklch(0.45 0.02 260); }
   /* --- brief / prose --- */
   .sp-lede { color: var(--text); }
   .sp-desc { color: oklch(0.87 0.006 260); line-height: 1.6; }
@@ -2387,6 +2423,7 @@ function setViewMode(mode) {
   viewMode = mode;
   localStorage.setItem(VIEW_KEY, mode);
   for (const b of $("viewSeg").children) b.classList.toggle("on", b.dataset.view === mode);
+  syncDoneFilter();
   writeRoute();
   refresh();
   syncChatDock();   // the dock belongs to the tasks view only
@@ -2396,7 +2433,10 @@ function initViewSeg() {
     b.classList.toggle("on", b.dataset.view === viewMode);
     b.onclick = () => setViewMode(b.dataset.view);
   }
+  syncDoneFilter();
 }
+// the tasks view folds done into its own section; the checkbox would only fight that fold
+function syncDoneFilter() { $("fDone").closest("label").style.display = viewMode === "tasks" ? "none" : ""; }
 
 /* A click that ends a drag-SELECT must never open the card — releasing the mouse over a row
    is how copying text ends. Shared by every tile and row that opens the dialog on click. */
@@ -2453,11 +2493,81 @@ function actorChips(card) {
   return chips;
 }
 
+/* --- UNPAID WORK: the one alarm that outranks every verdict on this board. Jan is paid per
+   approved estimate; a card that agents work, queue or claim before `estimate-approved` is
+   passed is hours nobody will invoice. The estimate lane is the only place a card may sit
+   without it — that lane IS the approval ask. Approval is read from the FAMILY (a [BUILD]
+   child carries the contract for its parent), never from prose. Two levels: no approval at
+   all (red), or approved by Jan but the ticket author has not agreed yet (amber) — the second
+   is still Jan's word only, and the author's agreement is what the invoice rests on. --- */
+let payGaps = new Map();
+const PAY_GAP = {
+  unapproved: { h: 15, label: "unapproved", text: "no estimate approved — this work is unpaid" },
+  unagreed:   { h: 70, label: "not agreed", text: "estimate approved by you, not yet agreed by the ticket author" },
+};
+function computePayGaps(snap) {
+  const byId = new Map(snap.cards.map(c => [c.id, c]));
+  const kids = new Map();
+  for (const c of snap.cards) {
+    const par = ((c.ext || {})._kin || {}).parent;
+    if (par && byId.has(par)) { if (!kids.has(par)) kids.set(par, []); kids.get(par).push(c.id); }
+  }
+  const family = id => {
+    const out = new Set();
+    const walkDown = x => { if (out.has(x)) return; out.add(x); for (const k of kids.get(x) || []) walkDown(k); };
+    walkDown(id);
+    let up = ((byId.get(id) || {}).ext || {})._kin, guard = 0;
+    while (up && up.parent && byId.has(up.parent) && guard++ < 20) { out.add(up.parent); up = (byId.get(up.parent).ext || {})._kin; }
+    return [...out].map(x => byId.get(x));
+  };
+  const has = (cards, key) => cards.some(c => (c.checks || []).some(k => k.key === key && checkPassed(k.status)));
+  const gates = ((snap.board || {}).ext || {}).human_gates || {};
+  const out = new Map();
+  for (const c of snap.cards) {
+    const col = cardColumn(c) || {};
+    const gate = String(humanGateFor(col, gates) || "");
+    const estimateLane = /^estimate$/i.test(col.name || "") || /approval/i.test(gate);
+    const exposed = !!(c.ext || {})._claim
+      || (!estimateLane && (col.category === "started" || col.category === "unstarted"));
+    if (!exposed) continue;
+    const fam = family(c.id);
+    if (!has(fam, "estimate-approved")) out.set(c.id, PAY_GAP.unapproved);
+    else if (!has(fam, "estimate-agreed")) out.set(c.id, PAY_GAP.unagreed);
+  }
+  return out;
+}
+const payChip = card => {
+  const g = payGaps.get(card.id);
+  return g ? `<span class="chip pay pay-${g.h === 15 ? "red" : "amber"}" title="${esc(g.text)}">⚠ ${esc(g.label)}</span>` : "";
+};
+// one strip above the board, whichever view is on; removed the moment the count is zero
+function syncPayBanner() {
+  let el = $("payBanner");
+  if (!payGaps.size) { if (el) el.remove(); return; }
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "payBanner";
+    el.innerHTML = `<span class="payPill"></span>`;
+    $("board").parentNode.insertBefore(el, $("board"));
+  }
+  const red = [...payGaps.values()].filter(g => g.h === 15).length;
+  const amber = payGaps.size - red;
+  el.className = "payWrap" + (viewMode === "tasks" ? " inTasks" : "");
+  const pill = el.firstElementChild;
+  pill.className = "payPill" + (red ? " red" : "");
+  const parts = [];
+  if (red) parts.push(`${red} card${red === 1 ? "" : "s"} in work without an approved estimate`);
+  if (amber) parts.push(`${amber} approved but not yet agreed by the ticket author`);
+  pill.textContent = "⚠ " + parts.join(" · ");
+}
+
 function cardEl(card) {
   const el = document.createElement("div");
   el.className = "card"; el.draggable = true; el.dataset.id = card.id;
   const ext = card.ext || {};
   const chips = actorChips(card);
+  const pay = payChip(card);
+  if (pay) chips.unshift(pay);
   // first-class card.priority (0-10, higher = more urgent) wins; the ext.hermes/ext.work
   // priorities are the older backend-supplied ones, kept as a fallback for legacy cards.
   const prio = card.priority || ((ext.hermes || {}).priority ?? (ext.work || {}).priority);
@@ -2730,6 +2840,7 @@ async function refresh() {
   const snap = await api(`/api/boards/${boardId}`);
   lastBoard = snap.board;          // the dialog needs every lane (incl. flow-illegal ones)
   dashCards = snap.cards;          // the dashboard rails read the same snapshot
+  payGaps = computePayGaps(snap);
   cursor = Math.max(cursor, snap.cursor);
   refreshAttnBadge();
   if ($("dashDlg").open) renderDash();   // keep the dashboard live while it is open
@@ -2737,6 +2848,7 @@ async function refresh() {
   root.innerHTML = "";
   const f = filterState();
   root.classList.toggle("tasksView", viewMode === "tasks");
+  syncPayBanner();
   if (viewMode === "tasks") { renderTasks(root, snap, f); connect(); return; }
   for (const col of [...snap.board.columns].sort((a, b) => a.order - b.order)) {
     // hide done: terminal lanes (done + canceled/won't-do) — reduces end-of-pipeline clutter
@@ -2798,6 +2910,27 @@ async function refresh() {
    three different lanes. Pure client-side projection of `_kin`: no extra endpoint, and a board
    with no kinship at all degrades to a flat list of single cards. */
 const TASK_FOLD_KEY = "kanban-pro-tasks-folded";
+/* The six sections of the tasks view, in Jan's order (2026-09-07): what needs him, what the
+   machine is doing, what the board has lost track of, what waits on a named outsider, the
+   inbox, the finished. Every taskVerdict return names one of these in `group`. A section is
+   hidden when empty (an always-present "needs you" whose steady state is "nothing" trains
+   the eye to skip it); folds persist per section, not per board. */
+const TASK_SECTIONS = [
+  ["needs",   "needs you",          70],
+  ["working", "working",            150],
+  ["stuck",   "stuck",              25],
+  ["waiting", "waiting on someone", 45],
+  ["triage",  "triage",             220],
+  ["done",    "done",               150],
+];
+const SECTION_FOLD_KEY = "kanban-pro-tasks-sections";
+const sectionFolds = () =>
+  localStorage.getItem(SECTION_FOLD_KEY) === null ? new Set(["done"]) : storedSet(SECTION_FOLD_KEY);
+function toggleSectionFold(key) {
+  const s = sectionFolds();
+  s.has(key) ? s.delete(key) : s.add(key);
+  localStorage.setItem(SECTION_FOLD_KEY, JSON.stringify([...s]));
+}
 const farOpen = new Set();   // parents whose off-board children are expanded; survives re-renders
 
 function cardColumn(card) {
@@ -2821,7 +2954,6 @@ function renderTasks(root, snap, f) {
     return (oa - ob) || String(b.updated_at ?? "").localeCompare(String(a.updated_at ?? ""));
   });
 
-  const terminal = c => ["done", "canceled"].includes((cardColumn(c) || {}).category);
   /* ONE stream, no "with subcards" / "single cards" split — a single card is a family of one,
      and what orders the page is URGENCY, not whether a task happened to be decomposed. */
   const roots = snap.cards.filter(c => {
@@ -2843,8 +2975,8 @@ function renderTasks(root, snap, f) {
   };
 
   /* A family is filtered as a WHOLE: done-children of a live task stay visible — they are the
-     progress — and only a task finished end-to-end disappears under the done filter. The family
-     SORTS and SPEAKS by its loudest member's verdict (rank 0 = a human must act). */
+     progress. The family FILES, SORTS and SPEAKS by its loudest member's verdict (rank 0 = a
+     human must act); its section is that verdict's `group`. */
   const packs = roots.map(top => {
     const rows = flatten(top);
     const loud = rows.map(([c]) => taskVerdict(c)).sort((a, b) => a.rank - b.rank)[0];
@@ -2852,134 +2984,104 @@ function renderTasks(root, snap, f) {
       top, rows, loud,
       ts: Math.max(...rows.map(([c]) => +new Date(c.updated_at || c.created_at || 0))),
     };
-  }).filter(p => {
-    if (f.done && p.rows.every(([c]) => terminal(c))) return false;
-    if (f.stale === "hide" && p.rows.every(([c]) => isStale(c))) return false;
-    return true;
-  }).sort((a, b) => {
-    /* Jan's order: what NEEDS someone comes first, what is RUNNING second, and everything
-       else purely by last activity — the verdict ladder decides the two front groups only,
-       not the whole tail. */
-    const g = p => p.loud.rank <= 1 ? 0
-                 : p.rows.some(([c]) => (c.ext || {})._claim) ? 1 : 2;
-    return (g(a) - g(b)) || (b.ts - a.ts);
-  });
+  }).filter(p => !(f.stale === "hide" && p.rows.every(([c]) => isStale(c))))
+    // inside a section the loudest verdict leads and recency breaks the tie
+    .sort((a, b) => (a.loud.rank - b.loud.rank) || (b.ts - a.ts));
 
   const folded = storedSet(TASK_FOLD_KEY);
   if (!packs.length) {
     // an empty view must say WHY it is empty — the filters hiding everything looks identical
     const note = document.createElement("div");
-    note.className = "tSection";
+    note.className = "tSummary";
     note.textContent = snap.cards.length
-      ? "every card is hidden by the done / stale filters"
+      ? "every card is hidden by the stale filter"
       : "no cards on this board";
     root.appendChild(note);
     return;
   }
   root.appendChild(taskSummaryLine(packs));
 
-  /* DENSITY: a family whose loudest member is terminal (rank 7 — the whole family is done or
-     won't-do, since a live member anywhere would have outranked it) does not earn a full-height
-     row of its own — 9 done + 1 won't-do read as 10 near-identical rows for zero actionable
-     content (Jan: "looks so full while there is almost no work to do"). They collapse into one
-     folded strip at the very end of the list; the live/quiet stream above renders exactly as
-     before, just without the terminal packs mixed in. */
-  const donePacks = packs.filter(p => p.loud.rank === 7);
-  const livePacks = packs.filter(p => p.loud.rank !== 7);
-
-  for (const p of livePacks) {
-    const fam = document.createElement("div");
-    // quiet: the generic "nothing needed from you" bucket gets a tighter row and no sentence —
-    // see taskVerdict's `quiet` flag for the exact (mechanical, not text-matched) condition
-    fam.className = "tFam" + (folded.has(p.top.id) ? " folded" : "") + (p.loud.quiet ? " quiet" : "");
-    // the card wears its verdict: left edge + glow take the loudest member's hue, so the page
-    // reads as a heat map of "where am I needed" before a single word is read
-    fam.style.setProperty("--v-h", p.loud.h);
-    fam.appendChild(famHeader(p, kids, f));
-    if (!p.loud.quiet) {
-      const next = famNext(p.loud, p.top.id);
-      if (next) fam.appendChild(next);
-    }
-    /* the working animal spans the header + status rows at the card's right edge — big enough
-       to be company; the rows reserve its corner via .hasAnim so text never runs under it.
-       ANY member's live claim promotes here (root first by row order); with several claims the
-       corner shows the first and the other runners stay named by their rows' ▶ chips. */
-    const claim = ((p.rows.map(([c]) => c).find(c => (c.ext || {})._claim) || {}).ext || {})._claim;
-    if (claim) {
-      fam.classList.add("hasAnim");
-      const anim = document.createElement("span");
-      anim.className = "agentAnim famAnim";
-      anim.hidden = true;
-      fam.appendChild(anim);
-      paintAgentAnim(anim, claim.owner);
-    }
-    for (const [c, depth] of p.rows) if (depth) fam.appendChild(taskRow(c, depth, p, f));
-    root.appendChild(fam);
+  const folds = sectionFolds();
+  for (const [key, label, hue] of TASK_SECTIONS) {
+    const group = packs.filter(p => (p.loud.group || "working") === key);
+    if (!group.length) continue;
+    const isFolded = folds.has(key);
+    const head = document.createElement("div");
+    head.className = "tSection" + (isFolded ? " folded" : "");
+    head.id = "tsec-" + key;
+    head.style.setProperty("--s-h", hue);
+    head.innerHTML = `<span class="tCaret">▾</span><span class="sName">${esc(label)}</span>`
+      + `<span class="sCount">${sectionCount(key, group)}</span>`;
+    head.title = isFolded ? "click to open" : "click to fold";
+    head.addEventListener("click", () => { toggleSectionFold(key); refresh(); });
+    root.appendChild(head);
+    if (isFolded) continue;
+    for (const p of group) root.appendChild(taskFamily(p, kids, folded, f));
   }
-
-  if (donePacks.length) root.appendChild(doneTailStrip(donePacks, kids, folded, f));
   syncChatHighlight();   // rows were just rebuilt; re-point the chat's light at its task
 }
 
-/* One quiet line above the list: counts by the same rank groups the sort already uses, so
-   "is there anything to do?" answers itself before a single row is read. rank<=1 = needs a
-   human; rank 3 = a live claim; rank 7 = terminal; everything else (answered/stalled/needs-fix/
-   in-progress/unverified/verified/waiting) reads as one "waiting" bucket — a card sitting in a
-   resting lane isn't work, whatever its sub-label says. */
-function taskSummaryLine(packs) {
-  let need = 0, running = 0, waiting = 0, done = 0;
-  for (const p of packs) {
-    const r = p.loud.rank;
-    if (r <= 1) need++;
-    else if (r === 3) running++;
-    else if (r === 7) done++;
-    else waiting++;
-  }
-  const parts = [];
-  if (need) parts.push(`${need} ${need === 1 ? "needs" : "need"} someone`);
-  if (running) parts.push(`${running} running`);
-  if (waiting) parts.push(`${waiting} waiting`);
-  if (done) parts.push(`${done} done`);
-  const el = document.createElement("div");
-  el.className = "tSummary";
-  el.textContent = parts.join(" · ") || "nothing on this board";
-  return el;
+/* The header's count: a plain number everywhere, except that done splits "✓ 9 · ✕ 1" —
+   won't-do is worth a glance the way a finished card is not. */
+function sectionCount(key, group) {
+  if (key !== "done") return String(group.length);
+  const done = group.filter(p => p.loud.label === "done").length, wont = group.length - done;
+  return [done ? `✓ ${done}` : "", wont ? `✕ ${wont}` : ""].filter(Boolean).join(" · ");
 }
 
-//: survives re-renders (an SSE tick must not slam the strip shut on someone reading it) but not
-//: reloads — the spec calls for no persistence, just "don't fight the person looking at it"
-let doneTailOpen = false;
-
-/* The collapsed done/won't-do strip. Expanding it reuses famHeader verbatim — a terminal pack's
-   verdict already carries text:"" (see taskVerdict), so famNext already renders nothing for it;
-   the only thing this saves over the old per-family loop is the ROW ITSELF when collapsed. */
-function doneTailStrip(donePacks, kids, folded, f) {
-  const counts = new Map();   // insertion order = first-seen order ("done" before "won't do" in practice)
-  for (const p of donePacks) counts.set(p.loud.label, (counts.get(p.loud.label) || 0) + 1);
-  const glyph = { done: "✓", "won't do": "✕" };
-  const summary = [...counts].map(([label, n]) => `${glyph[label] || "•"} ${n} ${label}`).join(" · ");
-
-  const wrap = document.createElement("div");
-  wrap.className = "tDoneTail" + (doneTailOpen ? " open" : "");
-  const head = document.createElement("div");
-  head.className = "tDoneTailHead";
-  head.innerHTML = `<span class="tCaret${doneTailOpen ? "" : " folded90"}">▾</span><span>${esc(summary)}</span>`;
-  head.addEventListener("click", () => { doneTailOpen = !doneTailOpen; refresh(); });
-  wrap.appendChild(head);
-  if (doneTailOpen) {
-    const body = document.createElement("div");
-    body.className = "tDoneTailBody";
-    for (const p of donePacks) {
-      const fam = document.createElement("div");
-      fam.className = "tFam quiet" + (folded.has(p.top.id) ? " folded" : "");
-      fam.style.setProperty("--v-h", p.loud.h);
-      fam.appendChild(famHeader(p, kids, f));
-      for (const [c, depth] of p.rows) if (depth) fam.appendChild(taskRow(c, depth, p, f));
-      body.appendChild(fam);
-    }
-    wrap.appendChild(body);
+function taskFamily(p, kids, folded, f) {
+  const fam = document.createElement("div");
+  // quiet: the generic "nothing needed from you" bucket gets a tighter row and no sentence —
+  // see taskVerdict's `quiet` flag for the exact (mechanical, not text-matched) condition
+  fam.className = "tFam" + (folded.has(p.top.id) ? " folded" : "") + (p.loud.quiet ? " quiet" : "");
+  // the card wears its verdict: left edge + glow take the loudest member's hue, so the page
+  // reads as a heat map of "where am I needed" before a single word is read
+  fam.style.setProperty("--v-h", p.loud.h);
+  fam.appendChild(famHeader(p, kids, f));
+  if (!p.loud.quiet) {
+    const next = famNext(p.loud, p.top.id);
+    if (next) fam.appendChild(next);
   }
-  return wrap;
+  /* the working animal spans the header + status rows at the card's right edge — big enough
+     to be company; the rows reserve its corner via .hasAnim so text never runs under it.
+     ANY member's live claim promotes here (root first by row order); with several claims the
+     corner shows the first and the other runners stay named by their rows' ▶ chips. */
+  const claim = ((p.rows.map(([c]) => c).find(c => (c.ext || {})._claim) || {}).ext || {})._claim;
+  if (claim) {
+    fam.classList.add("hasAnim");
+    const anim = document.createElement("span");
+    anim.className = "agentAnim famAnim";
+    anim.hidden = true;
+    fam.appendChild(anim);
+    paintAgentAnim(anim, claim.owner);
+  }
+  for (const [c, depth] of p.rows) if (depth) fam.appendChild(taskRow(c, depth, p, f));
+  return fam;
+}
+
+/* One quiet line above the list: the same six counts the section headers carry, so "is there
+   anything to do?" is answered before the first header — and each count is a jump to its
+   section, which matters once needs-you is empty and hidden and the eye lands on "working". */
+function taskSummaryLine(packs) {
+  const el = document.createElement("div");
+  el.className = "tSummary";
+  const parts = [];
+  for (const [key, label] of TASK_SECTIONS) {
+    const n = packs.filter(p => (p.loud.group || "working") === key).length;
+    if (!n) continue;
+    const a = document.createElement("a");
+    a.href = "#";
+    a.textContent = `${n} ${key === "needs" ? (n === 1 ? "needs you" : "need you") : label}`;
+    a.addEventListener("click", ev => {
+      ev.preventDefault();
+      const h = document.getElementById("tsec-" + key);
+      if (h) h.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    parts.push(a);
+  }
+  if (!parts.length) el.textContent = "nothing on this board";
+  parts.forEach((a, i) => { if (i) el.append(" · "); el.append(a); });
+  return el;
 }
 
 /* Titles inside a family are near-duplicates of the root's ("[BUILD] <root title>"), so a child
@@ -3041,6 +3143,53 @@ function spActionables(card, board) {
   return items;
 }
 
+/* WHERE an ask was made — the link that lets Jan check the board's claim against the world
+   ("i suspect not all is true"). Read in order: an explicit URL on the question / need / flag or
+   on the waiting stamp; a Jira comment id on any of them (`comment_id`) joined to the card's
+   ticket; else the ticket named in the ask's own text, or the card's own ticket. A pointer to a
+   ticket is weaker than a pointer to a comment, so the label says which it is. */
+function askUrl(card, item, stamp) {
+  const src = [item, stamp].filter(Boolean);
+  for (const o of src) for (const k of ["url", "link", "evidence_url", "asked_at_url", "where"])
+    if (typeof o[k] === "string" && /^https?:\/\//.test(o[k])) return { url: o[k], label: "open the ask" };
+  const ext = card.ext || {};
+  const own = (ext.jira && ext.jira.url) || (((card.attachments || []).find(a => /\/browse\//.test(String(a.url || ""))) || {}).url) || "";
+  const base = own.replace(/\?.*$/, "");
+  for (const o of src) if (o.comment_id && base)
+    return { url: `${base}?focusedCommentId=${encodeURIComponent(String(o.comment_id))}`, label: "open the comment" };
+  const text = String((item && (item.question || item.text || item.need || item.reason)) || "");
+  // an ask that points at another CARD ("card 8v8gjkq8") opens that card's page here
+  const c = text.match(/\bcard ([a-z0-9]{8})\b/);
+  if (c) return { url: `#board=${encodeURIComponent(boardId)}&page=${c[1]}`, label: `open card ${c[1]}`, here: true };
+  // "MR !1789 note 23808" / "MR !1789" — the board's own MR addresses say which GitLab project
+  const mr = text.match(/\bMR !(\d+)(?:[^.]{0,20}?\bnote (\d+))?/);
+  const mrBase = boardMrBase();
+  if (mr && mrBase) return { url: `${mrBase}${mr[1]}${mr[2] ? `#note_${mr[2]}` : ""}`,
+                             label: mr[2] ? `open MR !${mr[1]} note ${mr[2]}` : `open MR !${mr[1]}` };
+  const m = text.match(/\b([A-Z][A-Z0-9]+-\d+)\b/);
+  const jiraBase = base || boardJiraBase();
+  if (m && jiraBase) return { url: jiraBase.replace(/\/browse\/.*$/, `/browse/${m[1]}`), label: `open ${m[1]}` };
+  if (base) return { url: base, label: "open the ticket" };
+  return null;
+}
+
+/* The board's GitLab and Jira roots, read from links its cards already carry — a card with no
+   ticket and no MR of its own can still name one in its ask. Null when no card has one. */
+function boardMrBase() {
+  for (const c of dashCards || []) {
+    const urls = [cardMrLink(c), ...(c.attachments || []).map(a => a && a.url)].filter(Boolean);
+    for (const u of urls) { const m = String(u).match(/^(https?:\/\/.+?\/-\/merge_requests\/)\d+/); if (m) return m[1]; }
+  }
+  return null;
+}
+function boardJiraBase() {
+  for (const c of dashCards || []) {
+    const u = ((c.ext || {}).jira || {}).url || (((c.attachments || []).find(a => /\/browse\//.test(String((a || {}).url || ""))) || {}).url);
+    if (u) return String(u).replace(/\?.*$/, "");
+  }
+  return null;
+}
+
 function taskVerdict(card) {
   const ext = card.ext || {};
   const col = cardColumn(card) || {};
@@ -3055,26 +3204,36 @@ function taskVerdict(card) {
   const att = ext["kanban_pro.attention"];
   const who = String((q && q.for_actor) || (need && need.for_actor)
                      || (att && att.for) || "").split(":").pop();
-  const detail = stripMd(String((q && (q.question || q.text)) || (att && att.reason) || "")).slice(0, 220);
+  const detail = stripMd(String((q && (q.question || q.text)) || (att && att.reason)
+                                || (need && (need.need || need.text)) || "")).slice(0, 220);
   /* A WAITING LANE: the card waits on someone outside the board, by name, and the lane
      itself says so — never "needs you", never "stalled". The stamp carries how long. */
   const waitingLanes = new Set(((lastBoard || {}).ext || {})["kanban_pro.waiting_columns"] || []);
   const stamp = ext["kanban_pro.waiting"];
   if (col.id && waitingLanes.has(col.id)) {
+    const where = askUrl(card, q || need || att, stamp);
     const on = String((stamp && stamp.on) || who || "someone").split(":").pop();
     const days = stamp && stamp.since ? Math.floor((Date.now() - new Date(stamp.since).getTime()) / 86400000) : null;
-    return { rank: 1, label: "waiting", h: 45, act: false, quiet: days != null && days < 3,
+    /* WHAT we wait for is the row's whole point (Jan, 2026-09-07: "where is the question? i cannot
+       see it anywhere") — a waiting row goes quiet only when the card records no ask at all */
+    return { rank: 1, label: "waiting", group: "waiting", h: 45, act: false, quiet: !detail && days != null && days < 3,
+             where,
              text: `Waiting on ${on}${days != null ? ` for ${days} day${days === 1 ? "" : "s"}` : ""}${detail ? `: ${detail}` : ""}`,
              next: days != null && days >= 3 ? `chase ${on}` : "" };
   }
   if (sl.act)
-    return { rank: 0, label: "needs you", h: 70, act: true, quiet: false,
+    return { rank: 0, label: "needs you", group: "needs", h: 70, act: true, quiet: false,
              text: detail ? `Waiting on your answer: ${detail}` : sl.text,
              next: sl.next || "" };
   if (att || q)
-    return { rank: 1, label: "blocked", h: 45, act: false, quiet: false,
+    return { rank: 1, label: "blocked", group: "stuck", h: 45, act: false, quiet: false,
              text: detail ? `Blocked — waiting on ${who || "an agent"}: ${detail}` : sl.text,
              next: sl.next || NEXT_BY_RANK[1] };
+  /* THE INBOX IS NOT A QUESTION WITH YOUR NAME ON IT. Triage is a human gate too, but a
+     ticket nobody has looked at is not on the same footing as an agent waiting on an
+     answer — it files under its own section, one quiet line per card. */
+  if (col.category === "triage" && !ext._claim)
+    return { rank: 5, label: "triage", group: "triage", h: 220, act: false, quiet: true, text: "", next: "" };
   /* A LANE GATE IS NOT A CLAIM ABOUT A PERSON once the card's own record closes the ask.
      `triage`, `waiting-for-mr` and `estimate` ARE the gate — nothing else records them, so
      the lane speaking for them is right. `blocked` is different: its label points at a
@@ -3087,22 +3246,22 @@ function taskVerdict(card) {
   const settled = ((wr.questions || []).length || (wr.needs || []).length)
     && !(wr.questions || []).some(isOpenQuestion) && !(wr.needs || []).some(isOpenNeed);
   if (gate && !ext._claim && settled)
-    return { rank: 2, label: "answered", h: 60, act: false, quiet: false,
+    return { rank: 2, label: "answered", group: "stuck", h: 60, act: false, quiet: false,
              text: "Answered — nothing is open on this card and nothing moved it out of "
                    + `${col.name || "this lane"}.`,
              next: "route it, or say what it is still waiting for" };
   // a gate that asks for an answer, on a card that recorded no question at all, is a misroute
   if (gate && !ext._claim && /answer|question/i.test(String(gate)))
-    return { rank: 2, label: "misrouted", h: 25, act: false, quiet: false,
+    return { rank: 2, label: "misrouted", group: "stuck", h: 25, act: false, quiet: false,
              text: `In ${col.name || "this lane"} with nothing to answer — route it.`,
              next: "move it to the lane its state matches" };
   if (gate && !ext._claim)
-    return { rank: 0, label: "on you", h: 300, act: true, quiet: false, text: `Waiting on you — ${gate}.`, next: "" };
+    return { rank: 0, label: "on you", group: "needs", h: 300, act: true, quiet: false, text: `Waiting on you — ${gate}.`, next: "" };
   if (ext._claim)
-    return { rank: 3, label: "running", h: 150, act: false, quiet: false, text: sl.text, next: "" };
+    return { rank: 3, label: "running", group: "working", h: 150, act: false, quiet: false, text: sl.text, next: "" };
   if (col.category === "done" || col.category === "canceled")
-    return { rank: 7, label: col.category === "done" ? "done" : "won't do",
-             h: col.category === "done" ? 150 : 25, act: false, quiet: false, text: "", next: "" };
+    return { rank: 7, label: col.category === "done" ? "done" : "won't do", group: "done",
+             h: col.category === "done" ? 150 : 25, act: false, quiet: true, text: "", next: "" };
   /* A DRAFTED REPLY or an OPEN NEED is exactly as much "you must act" as an open question or a
      flag — see spActionables. Only reached once question/attention/gate/claim/terminal are all
      ruled out, so what's left here (if anything) is a bare draft and/or open need. */
@@ -3111,7 +3270,7 @@ function taskVerdict(card) {
   if (bare.length) {
     const draftItem = bare.find(a => a.type === "draft");
     const needCount = bare.filter(a => a.type === "need").length;
-    return { rank: 0, label: "needs you", h: 70, act: true, quiet: false,
+    return { rank: 0, label: "needs you", group: "needs", h: 70, act: true, quiet: false,
              text: draftItem
                ? "A drafted reply is waiting on your send — review it on the card."
                : `${needCount} open need${needCount > 1 ? "s" : ""} — something only you can supply.`,
@@ -3119,7 +3278,7 @@ function taskVerdict(card) {
   }
   const agentNeed = spActionables(card).find(a => a.type === "need" && !needIsOnHuman(a.n));
   if (agentNeed)
-    return { rank: 1, label: "blocked", h: 45, act: false, quiet: false,
+    return { rank: 1, label: "blocked", group: "stuck", h: 45, act: false, quiet: false,
              text: `Blocked — waiting on ${needActor(agentNeed.n).split(":").pop()}: `
                + stripMd(String(agentNeed.n.need || agentNeed.n.text || "")).slice(0, 220),
              next: NEXT_BY_RANK[1] };
@@ -3131,7 +3290,7 @@ function taskVerdict(card) {
      is confessed beside it. */
   const idle = col.category === "started" && idleMs > 24 * 3600 * 1000;
   if (idle && sl.h === 260)
-    return { rank: 2, label: "stalled", h: 25, act: false, quiet: false,
+    return { rank: 2, label: "stalled", group: "stuck", h: 25, act: false, quiet: false,
              text: `Stalled — parked in "${col.name || "?"}" for ${when} with nobody on it.`,
              next: "re-dispatch it, or move it back to ready" };
   const rank = sl.h === 15 ? 2 : sl.h === 200 ? 3 : sl.h === 150 ? 6 : sl.h === 70 ? 4 : 5;
@@ -3143,7 +3302,7 @@ function taskVerdict(card) {
      sentence. A drafted reply or open need no longer reaches this far — see the bare-actionables
      branch above, which now claims rank 0 for both instead of merely riding along as "next" text. */
   const quiet = rank === 5;
-  return { rank, label, h: sl.h, act: false, quiet,
+  return { rank, label, group: rank === 2 ? "stuck" : "working", h: sl.h, act: false, quiet,
            text: idle ? `${sl.text} Parked in "${col.name || "?"}" for ${when}.` : sl.text,
            next: sl.next || NEXT_BY_RANK[rank] || "" };
 }
@@ -3168,11 +3327,14 @@ function famHeader(p, kids, f) {
   const mr = cardMrLink(card);
   // a family of one has no rollup segments to convey its lane — without this the row read as
   // "WAITING · <title>" with no column anywhere on it. Families WITH children keep the rollup as
-  // their lane signal (it already shows every child's lane); a single card gets its own lane pill.
-  const col = children.length ? null : cardColumn(card);
+  // their lane signal (it already shows every child's lane); a single card gets its own lane pill,
+  // unless the verdict already IS the lane's name (triage, done, won't do).
+  const own = children.length ? null : cardColumn(card);
+  const col = own && String(own.name || "").toLowerCase() !== v.label ? own : null;
   el.innerHTML = `
     ${(children.length || far > 0) ? `<span class="tCaret" title="fold this task">▾</span>` : `<span class="tCaret pad"></span>`}
     <span class="tVerdict" style="--v-h:${v.h}">${esc(v.label)}</span>
+    ${payChip(card)}
     ${col ? `<span class="tLane" style="--lane-h:${laneHue(col)}">${esc(col.name || "?")}</span>` : ""}
     <span class="tTitle" title="${esc(card.title)}">${esc(card.title)}</span>
     ${kin.parent && !kin.parent_on_board ? `<span class="chip kinSub" title="This is a piece of a card on another board."><span class="cdot"></span>↳ part of another board's card</span>` : ""}
@@ -3221,9 +3383,20 @@ function famNext(v, rootId) {
   const el = document.createElement("div");
   el.className = "tNext" + (v.act ? " onYou" : "");
   el.textContent = line;
+  if (v.where) el.appendChild(askLink(v.where));
   el.addEventListener("click", () => openUnlessSelecting(rootId));
   return el;
 }
+
+const askLink = where => {
+  const a = document.createElement("a");
+  a.className = "tAskLink";
+  a.href = where.url;
+  if (!where.here) { a.target = "_blank"; a.rel = "noopener"; }
+  a.textContent = where.label + (where.here ? "" : " ↗");
+  a.addEventListener("click", ev => ev.stopPropagation());
+  return a;
+};
 
 function taskRow(card, depth, p, f) {
   const el = document.createElement("div");
@@ -3234,6 +3407,8 @@ function taskRow(card, depth, p, f) {
   if (f.stale === "dim" && isStale(card)) el.classList.add("stale");
   const col = cardColumn(card);
   const chips = [];
+  const pay = payChip(card);
+  if (pay) chips.push(pay);
   if (ext["kanban_pro.attention"]) {
     const sev = ext["kanban_pro.attention"].severity || "block";
     chips.push(`<span class="chip attn"><span class="cdot"></span>${esc(sev)}</span>`);
@@ -3249,12 +3424,25 @@ function taskRow(card, depth, p, f) {
     <button type="button" class="copy" title="Copy card id">copy id</button>
     <span class="tWhen">${age(card.updated_at || card.created_at)}</span>`;
   wireCopyId(el, card.id);
+  // a waiting child says what it waits for on its own line — the family's sentence carries only
+  // the loudest member's ask, and ten siblings waiting on one person wait for ten different things
   const detailB = el.querySelector(".sp-detailIcon");
   if (detailB) detailB.addEventListener("click", ev => { ev.stopPropagation(); openCard(card.id); });
   el.addEventListener("click", () => openUnlessSelectingPage(card.id));
   const mrEl = el.querySelector(".mrTile");
   if (mrEl) mrEl.addEventListener("click", ev => ev.stopPropagation());
-  return el;
+  const cv = taskVerdict(card);
+  if (!(cv.group === "waiting" && cv.text)) return el;
+  const frag = document.createDocumentFragment();
+  frag.appendChild(el);
+  const ask = document.createElement("div");
+  ask.className = "tRowAsk";
+  ask.style.setProperty("--depth", depth);
+  ask.textContent = cv.text;
+  if (cv.where) ask.appendChild(askLink(cv.where));
+  ask.addEventListener("click", () => openUnlessSelectingPage(card.id));
+  frag.appendChild(ask);
+  return frag;
 }
 
 /* --- chat with verde --------------------------------------------------------------------
@@ -6955,7 +7143,7 @@ function spDeriveSituation(card, ext, claim) {
   return "backlog";
 }
 
-const SP_SPINE = ["brief", "numbers", "verification", "work", "record", "family", "trail", "comments", "footer"];
+const SP_SPINE = ["links", "brief", "numbers", "verification", "work", "record", "family", "trail", "comments", "footer"];
 const SP_TEMPLATES = {
   question: { lead: "decision" }, triage: { lead: "disposition" }, backlog: { lead: null },
   running: { lead: "live" }, blocked: { lead: "blocker" }, review: { lead: "signoff" },
@@ -6966,6 +7154,7 @@ const SP_BID = {
   decision: [45, "?"], brief: [30, "¶"], numbers: [220, "#"], verification: [150, "✓"],
   work: [20, "⚑"], record: [175, "§"], family: [290, "⋔"], trail: [260, "⟲"], comments: [330, "✎"],
   ondesk: [45, "☞"],   // same amber family as decision — both mean "yours to act on"
+  links: [200, "↗"],
 };
 
 /* --- per-situation block order, persisted (localStorage, one order per SITUATION — shared across
@@ -7191,6 +7380,7 @@ function spHeader(id, title, sub) {
   return `<div class="sp-blockHead" style="--sp-h:${bid[0]}">
     <span class="sp-chip">${bid[1]}</span><span class="sp-blockTitle">${esc(title)}</span>
     ${sub ? `<span class="sp-blockSub">${esc(sub)}</span>` : ""}
+    <span class="sp-grip" title="drag to move this block">⠿</span>
   </div>`;
 }
 
@@ -7335,17 +7525,24 @@ function spSignoff(ctx) {
   const { card, wr, trans } = ctx;
   const { status, summary } = verdictParts(wr.verdict);
   const ho = wr.handoff && typeof wr.handoff === "object" ? wr.handoff : {};
-  const draft = ho.proposed_comment && ho.proposed_comment.text ? ho.proposed_comment.text : "";
+  // a discarded or already-posted draft is history, not a message for the sign-off to show
+  const pc = ho.proposed_comment;
+  const draft = pc && pc.text && String(pc.state || "draft").toLowerCase() === "draft" ? pc.text : "";
   const { mrLink, mrIid, mrState } = deriveMrInfo(ho, card);
+  const side = `${mrLink && !isCreateForm(mrLink) ? `<a class="sp-sideBtn" href="${esc(mrLink)}" target="_blank" rel="noopener">Open MR${mrIid ? ` !${esc(String(mrIid))}` : ""}${mrState ? ` (${esc(String(mrState))})` : ""}</a>` : ""}
+        ${spLegalMoveButtons(trans)}`;
+  // nothing to read on the left → no two-column box around a blank; the moves run as one row
+  if (!summary && !draft)
+    return `<div class="sp-block sp-lead">
+    ${spHeader("signoff", "Sign-off", "no verdict recorded")}
+    <div class="sp-moveRow">${side}</div>
+  </div>`;
   return `<div class="sp-block sp-lead">
     ${spHeader("signoff", "Sign-off", status ? esc(status) : "")}
     <div class="sp-cols">
-      <div>${summary ? md(summary) : `<p class="sp-numSub">no verdict recorded</p>`}
-        ${draft ? `<div class="sp-attnReason"><b>Proposed message</b><div>${esc(draft)}</div></div>` : ""}</div>
-      <div class="sp-side">
-        ${mrLink && !isCreateForm(mrLink) ? `<a class="sp-sideBtn" href="${esc(mrLink)}" target="_blank" rel="noopener">Open MR${mrIid ? ` !${esc(String(mrIid))}` : ""}${mrState ? ` (${esc(String(mrState))})` : ""}</a>` : ""}
-        ${spLegalMoveButtons(trans)}
-      </div>
+      <div>${summary ? md(summary) : ""}
+        ${draft ? `<div class="sp-attnReason"><b>Proposed message</b><div class="sp-prose">${md(draft)}</div></div>` : ""}</div>
+      <div class="sp-side">${side}</div>
     </div>
   </div>`;
 }
@@ -7598,6 +7795,7 @@ function spMasthead(ctx) {
       ${ticketKey ? (jira && jira.url ? `<a href="${esc(jira.url)}" target="_blank" rel="noopener" class="sp-ticket">${esc(ticketKey)}</a>` : `<span class="sp-ticket">${esc(ticketKey)}</span>`) : ""}
       <span class="lanePill" style="--lane-h:${laneHue(col)}">${esc(col.name || "?")}</span>
       <span class="sp-verdict" style="--v-h:${v.h}">${esc(v.label)}</span>
+      ${payChip(card)}
       ${card.priority != null && card.priority !== 0 ? `<span class="chip" style="--chip-h:${card.priority >= 7 ? 25 : 250}">p${esc(card.priority)}</span>` : ""}
       <span class="sp-mastSpacer"></span>
       <button type="button" class="sp-detailBtn" id="spChatBtn" title="chat about this card">💬</button>
@@ -7662,7 +7860,49 @@ const SP_BLOCKS = {
   disposition: spDisposition, live: spLive, blocker: spBlocker, signoff: spSignoff, outcome: spOutcome,
   brief: spBrief, numbers: spNumbers, verification: spVerification, work: spWork, record: spRecord,
   family: spFamily, trail: spTrail, comments: spComments, footer: spFooter, ondesk: spOnDesk,
+  links: spLinks,
 };
+
+/* Every place this card exists outside the board, one row each: the ticket, the merge
+   request, the card's own tailnet address, and whatever else was attached. The ticket comes
+   from ext.jira, then the origin stamp, then a /browse/ attachment; the MR from the report
+   (deriveMrInfo). Rendered only when there is at least one link. */
+function spLinks(ctx) {
+  const { card, ext, wr } = ctx;
+  const rows = [];
+  const atts = Array.isArray(card.attachments) ? card.attachments : [];
+  const jira = ext.jira || {};
+  const origin = ext["kanban_pro.origin"] || {};
+  const ticketUrl = jira.url || (origin.url && /\/browse\//.test(origin.url) ? origin.url : "")
+    || ((atts.find(a => /\/browse\//.test(String(a.url || ""))) || {}).url || "");
+  if (ticketUrl) {
+    const key = jira.key || (ticketUrl.match(/\/browse\/([A-Z][A-Z0-9]+-\d+)/) || [])[1] || "ticket";
+    const meta = [jira.status, jira.assignee ? `assigned ${jira.assignee}` : ""].filter(Boolean).join(" · ");
+    rows.push(["Jira", ticketUrl, key, meta]);
+  }
+  const ho = wr.handoff && typeof wr.handoff === "object" ? wr.handoff : {};
+  const { mrIid, mrState, mrLink } = deriveMrInfo(ho, card);
+  if (mrLink) {
+    const form = isCreateForm(mrLink);
+    rows.push(["MR", mrLink, form ? "not opened yet — creation form" : (mrIid ? `!${mrIid}` : "merge request"),
+               form ? "" : String(mrState || "")]);
+  }
+  rows.push(["Card", `${location.origin}/#board=${encodeURIComponent(boardId)}&card=${encodeURIComponent(card.id)}`,
+             card.id.slice(0, 12), "this card, by address"]);
+  for (const a of atts) {
+    const url = String(a.url || "");
+    if (!url || url === ticketUrl || url === mrLink) continue;
+    rows.push(["Also", url, a.title || url.replace(/^https?:\/\//, ""), ""]);
+  }
+  return `<div class="sp-block sp-links">
+    ${spHeader("links", "Links", "the ticket, the MR, this card")}
+    <dl class="sp-linkList">${rows.map(([what, url, label, meta]) => `
+      <dt>${esc(what)}</dt>
+      <dd><a href="${esc(url)}" target="_blank" rel="noopener">${esc(label)}</a>${meta ? `<span class="sp-linkMeta">${esc(meta)}</span>` : ""}
+          <button type="button" class="sp-linkCopy" data-url="${esc(url)}" title="copy the address">copy</button></dd>`).join("")}
+    </dl>
+  </div>`;
+}
 
 /* --- assembly: interrupt + promotion decide the DEFAULT order; a stored custom order (per
    situation) then wins over that default outright — drag-and-drop persists exactly what the
@@ -7688,7 +7928,7 @@ function spRenderOrder(situation, tmpl, interrupt, promote, needsOnDesk) {
 }
 
 function spBlockWrap(id, html) {
-  return `<div class="sp-blockWrap" data-block-id="${esc(id)}" draggable="true">${html}</div>`;
+  return `<div class="sp-blockWrap" data-block-id="${esc(id)}">${html}</div>`;
 }
 
 function renderSituationPage() {
@@ -7758,6 +7998,9 @@ function spWireBlockActions(ctx) {
       if (!confirm(`Answer ${b.dataset.qid} with "${b.dataset.opt}"? — ${b.dataset.conseq}`)) return;
       spAnswerQuestion(cardId, b.dataset.qid, b.dataset.opt);
     };
+  });
+  document.querySelectorAll("#spBlocks .sp-linkCopy").forEach(b => {
+    b.onclick = ev => { ev.stopPropagation(); navigator.clipboard.writeText(b.dataset.url).then(() => toast("copied")); };
   });
   document.querySelectorAll("#spBlocks .sp-answerBtn").forEach(b => {
     b.onclick = () => {
@@ -7829,9 +8072,8 @@ async function spMoveCard(cardId, colId) {
   } catch (e) { toast(e.message); }
 }
 
-/* --- drag-and-drop reordering: dependency-free HTML5 DnD. The drag HANDLE is the block header
-   (cursor:grab, see .sp-blockHead), but the whole wrapper is draggable — dragging from the header
-   text still moves the block, only the cursor affordance is scoped narrower. --- */
+/* --- drag-and-drop reordering: dependency-free HTML5 DnD. The drag HANDLE is the ⠿ grip in
+   the block header (.sp-grip); the wrapper is made draggable only while the grip is held. --- */
 function spDragAfterElement(container, y) {
   const els = [...container.querySelectorAll(".sp-blockWrap:not(.sp-dragging)")];
   return els.reduce((closest, el) => {
@@ -7845,6 +8087,12 @@ function spWireDragDrop(situation) {
   if (!container) return;
   let dragEl = null;
   container.querySelectorAll(".sp-blockWrap").forEach(el => {
+    // draggable only while the grip is held, so a text selection can never start a drag
+    const grip = el.querySelector(".sp-grip");
+    if (grip) {
+      grip.addEventListener("mousedown", () => { el.draggable = true; });
+      grip.addEventListener("mouseup", () => { el.draggable = false; });
+    }
     el.addEventListener("dragstart", ev => {
       dragEl = el;
       el.classList.add("sp-dragging");
@@ -7852,6 +8100,7 @@ function spWireDragDrop(situation) {
       ev.dataTransfer.setData("text/plain", el.dataset.blockId);
     });
     el.addEventListener("dragend", () => {
+      el.draggable = false;
       el.classList.remove("sp-dragging");
       container.querySelectorAll(".sp-dropline").forEach(l => l.remove());
       dragEl = null;

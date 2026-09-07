@@ -76,8 +76,11 @@ WORK_REPORT_SCHEMA: dict[str, object] = {
     "sections": {
         "about": "object|string — what this card is about; replace as current truth changes",
         "questions": (
-            "list[{id, text, status: open|answered|canceled|none, options?, asked_by?, context?, "
-            "answer?, answered_by?, answered_at?}] — an entry with no answer and no closing "
+            "list[{id, text, status: open|answered|canceled|none, for_actor?, url?, options?, "
+            "asked_by?, context?, answer?, answered_by?, answered_at?}] — `for_actor: "
+            "human:<name>` names someone OUTSIDE the board and `url` is where that person was "
+            "actually asked (a comment or note that @mentions them, a message to them); a "
+            "waiting lane refuses a card without both. An entry with no answer and no closing "
             "status is OPEN, and an open question BLOCKS the card in the dashboard by itself, "
             "flag or no flag. File one only when you are actually waiting on an answer; a "
             "status note belongs in `about` or `analysis_log`, or here with status 'none'. "
@@ -95,7 +98,9 @@ WORK_REPORT_SCHEMA: dict[str, object] = {
         "findings": "list[{id, summary, severity?, evidence?, status?}]",
         "plan": "list[{id, text, status: todo|doing|done|blocked, owner?, evidence?}]",
         "needs": (
-            "list[{id, text, status: open|resolved|known, needed_from?, resolution?}] — a "
+            "list[{id, text, status: open|resolved|known, needed_from?, url?, resolution?}] — "
+            "`needed_from: human:<name>` plus `url` (where they were asked, mentioning them) is "
+            "what lets a card enter a waiting lane; a "
             "non-empty `resolution`, or any of done|closed|satisfied|resolved, stores the item "
             "as `resolved`; `known` (met by whoever picks it up, not by a person) stays `known` "
             "and counts as closed; any other status is refused. Only `open` (or no status) "

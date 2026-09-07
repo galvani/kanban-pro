@@ -356,10 +356,24 @@ def test_a_named_ask_lets_a_card_wait_and_the_stamp_follows_it() -> None:
             "questions",
             {"id": "q1", "text": "which fields?", "for_actor": "human:ivo"},
         )
+        with pytest.raises(Conflict, match="no `url`"):
+            await be.move_card(card.id, board.id, _col(board, "waiting"), 0)
+        await record_work_report(
+            be,
+            card.id,
+            "questions",
+            {
+                "id": "q1",
+                "text": "which fields?",
+                "for_actor": "human:ivo",
+                "url": "https://jira.example/browse/X-1?focusedCommentId=7",
+            },
+        )
         waiting = await be.move_card(card.id, board.id, _col(board, "waiting"), 0)
         stamp = waiting.ext["kanban_pro.waiting"]
         assert stamp["from"] == _col(board, "ready")
         assert stamp["on"] == "human:ivo" and stamp["since"]
+        assert stamp["url"] == "https://jira.example/browse/X-1?focusedCommentId=7"
         back = await be.move_card(card.id, board.id, _col(board, "ready"), 0)
         assert "kanban_pro.waiting" not in (back.ext or {})
 
@@ -377,9 +391,15 @@ def test_a_need_with_needed_from_counts_as_the_ask() -> None:
             be,
             card.id,
             "needs",
-            {"id": "n1", "text": "the path list", "needed_from": "human:michal"},
+            {
+                "id": "n1",
+                "text": "the path list",
+                "needed_from": "human:michal",
+                "url": "https://chat.example/dm/michal/123",
+            },
         )
         waiting = await be.move_card(card.id, board.id, _col(board, "waiting"), 0)
         assert waiting.ext["kanban_pro.waiting"]["on"] == "human:michal"
+        assert waiting.ext["kanban_pro.waiting"]["url"] == "https://chat.example/dm/michal/123"
 
     asyncio.run(run())
