@@ -4774,13 +4774,15 @@ function renderLaneFlow(cardId, card, trans, activity) {
   };
 
   // ---- PATH: one entry per visit, collapsed to one chip per lane in first-visit order
-  const visits = new Map();                       // column_id -> [{ts, forced}]
+  const visits = new Map();                       // column_id -> [{ts, forced, forcedBy}]
   for (const e of activity) {
     if (e.entity !== "card" || e.op !== "moved") continue;
     const col = (e.data || {}).column_id;
     if (!col || !byId.has(col)) continue;
     if (!visits.has(col)) visits.set(col, []);
-    visits.get(col).push({ ts: e.ts, forced: !!(e.data || {}).forced });
+    visits.get(col).push({
+      ts: e.ts, forced: !!(e.data || {}).forced, forcedBy: (e.data || {}).forced_by || null,
+    });
   }
   // the lane it is in now always ends the path, even when the move that put it there predates
   // the event horizon (or was made by a writer that logged nothing)
@@ -4806,9 +4808,10 @@ function renderLaneFlow(cardId, card, trans, activity) {
         vs.length > 1 ? ` ×${vs.length}` : ""}</span>` +
       (last ? `<span class="lfSub">${esc(age(last))}</span>` : "") +
       (forced.length ? `<span class="bolt">⚡</span>` : "");
+    const forcedByFinish = forced.some(v => v.forcedBy === "finish_card");
     chip.title = `${col.name}${vs.length ? ` · ${vs.length} visit${vs.length > 1 ? "s" : ""} · last ${
       new Date(last).toLocaleString()}` : ""}${forced.length
-      ? `\nFORCED entry — the flow refused this move and it was made anyway (recorded as forced)` : ""}`;
+      ? `\n${forcedByFinish ? "forced by finish_card" : "FORCED entry — the flow refused this move and it was made anyway (recorded as forced)"}` : ""}`;
     host.appendChild(chip);
   });
 
@@ -6129,14 +6132,16 @@ function storyBeat(e) {
     case "card.released": return beat("ran it", 260, { timing: "lease" });
     case "card.moved": {
       const cat = laneCat(d.column_id), lane = laneLabel(d.column_id);
-      const forced = d.forced ? ` <span class="sTail">(forced)</span>` : "";
+      const forcedLabel = d.forced_by === "finish_card" ? "forced by finish_card" : "forced";
+      const forced = d.forced ? ` <span class="sTail">(${forcedLabel})</span>` : "";
       // done and canceled are the two ends of the pipeline and read as verbs. EVERY other lane
       // reads as its own name: "started work on" was applied to the whole `started` category,
       // which made a card being BLOCKED announce itself as work starting.
       if (cat === "done")     return beat("finished it", 150, { timing: "spent", tail: forced });
       if (cat === "canceled") return beat("dropped it", 25, { timing: "spent", tail: forced });
       return beat("moved it", 220,
-                  { tail: ` to <b>${esc(lane)}</b>${forced}`, fold: "moved", lane, forced: !!d.forced });
+                  { tail: ` to <b>${esc(lane)}</b>${forced}`, fold: "moved", lane,
+                    forced: !!d.forced, forcedBy: d.forced_by || null });
     }
     case "attention.raised": {
       const sev = d.severity || "block";
@@ -6181,6 +6186,7 @@ function foldBeats(beats) {
       prev.trail = [...(prev.trail || [prev.lane]), b.lane];
       prev.lane = b.lane;
       prev.forced = prev.forced || b.forced;          // a forced step is never folded away
+      prev.forcedBy = prev.forcedBy || b.forcedBy;
       prev.e = b.e;
       continue;
     }
@@ -6272,7 +6278,7 @@ function storyRef(id) {
 function storySay(b) {
   const trail = b.trail
     ? ` <span class="sTail">through ${b.trail.slice(0, -1).map(esc).join(" → ")} → </span><b>${esc(b.lane)}</b>${
-        b.forced ? ` <span class="sTail">(forced)</span>` : ""}`
+        b.forced ? ` <span class="sTail">(${b.forcedBy === "finish_card" ? "forced by finish_card" : "forced"})</span>` : ""}`
     : (b.tail || "");
   return `<div class="sSay" style="--s-h:${b.hue};--w-h:${agentHue(b.who)}">
       <span class="sWho">${esc(b.who)}</span> <span class="sVerb">${esc(b.verb)}</span>${trail}

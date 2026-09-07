@@ -463,6 +463,7 @@ class RecordingBackend:
         position: int,
         *,
         force: bool = False,
+        forced_by: str | None = None,
     ) -> Card:
         old = await self._inner.get_card(card_id)
         # the lane we're leaving is the one on THIS board — a shared card's other placements
@@ -479,6 +480,7 @@ class RecordingBackend:
         await self._record(
             "card", card_id, "moved", to_board_id,
             column_id=to_column_id, position=position, forced=force or None,
+            forced_by=forced_by if force else None,
         )  # fmt: skip
         # ── auto-clear attention on certain columns (per-board config) ──────
         try:

@@ -246,6 +246,34 @@ def test_blocked_parks_the_card_and_raises_a_blocking_flag() -> None:
     asyncio.run(go())
 
 
+def test_the_park_a_finish_forces_carries_its_origin() -> None:
+    async def go() -> None:
+        be, log = _stack()
+        _, card = await _seed(be)
+
+        await finish_card(be, card.id, "blocked", reason="no dev server on this host")
+
+        moves = [e for e in await log.since(0) if e.kind == "card.moved"]
+        assert moves[-1].data["forced"] is True
+        assert moves[-1].data["forced_by"] == "finish_card"
+
+    asyncio.run(go())
+
+
+def test_a_callers_own_forced_move_carries_no_origin() -> None:
+    async def go() -> None:
+        be, log = _stack()
+        board, card = await _seed(be, lane="done")
+
+        await be.move_card(card.id, board.id, board.columns[0].id, 0, force=True)
+
+        moves = [e for e in await log.since(0) if e.kind == "card.moved"]
+        assert moves[-1].data["forced"] is True
+        assert "forced_by" not in moves[-1].data
+
+    asyncio.run(go())
+
+
 def test_a_board_may_rename_its_outcome_lanes() -> None:
     """kanban-pro is backend-agnostic; `ready`/`done`/`blocked` are a convention, not a law."""
 

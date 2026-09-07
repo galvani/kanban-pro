@@ -337,7 +337,9 @@ async def finish_card(
         # `force` is not on the port — only the core stack can override the state machine, so the
         # forced call goes through `rec` (a RecordingBackend) rather than the port-typed `backend`.
         if outcome in ("blocked", "question") and rec is not None:
-            updated = await rec.move_card(card_id, board_id, target.id, 0, force=True)
+            updated = await rec.move_card(
+                card_id, board_id, target.id, 0, force=True, forced_by="finish_card"
+            )
         else:
             updated = await backend.move_card(card_id, board_id, target.id, 0)
 

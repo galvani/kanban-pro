@@ -1421,7 +1421,9 @@ async def event_schema_resource() -> str:
             },
             "event_kinds": {
                 "card.created": {"data_keys": ["title", "column_id", "assignees"]},
-                "card.moved": {"data_keys": ["column_id", "forced (bool)"]},
+                "card.moved": {
+                    "data_keys": ["column_id", "forced (bool)", "forced_by (optional str)"]
+                },
                 "card.archived": {"data_keys": []},
                 "card.unarchived": {"data_keys": []},
                 "comment.added": {"data_keys": ["card_id", "author"]},
