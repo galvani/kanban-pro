@@ -3534,14 +3534,24 @@ async function mountChat(host, key) {
   host.dataset.chatKey = key;
   // recover only if this host still shows this thread — the user may have switched targets
   const dc = chatElement(key, () => { if (host.dataset.chatKey === key) mountChat(host, key); });
+  let busy = false;
   try {
     const h = await api(`/api/verde/chat/${encodeURIComponent(key)}`);
     if (h.offline) dc.introMessage = { text: "⚠ verde's opencode is unreachable right now — this thread and its history return once it is back." };
     if ((h.messages || []).length) dc.history = h.messages;
+    busy = !!h.busy;
   } catch {}   // no history is a fine way to start a conversation
   if (superseded()) return;
   host.innerHTML = "";
   host.appendChild(dc);
+  // a turn started elsewhere (another tab, a reload mid-answer) ends without this page ever
+  // being told — so while the thread is busy, keep asking, and remount once it is quiet
+  if (!busy) return;
+  while (busy && !superseded()) {
+    await new Promise(r => setTimeout(r, 3000));
+    try { busy = !!(await api(`/api/verde/chat/${encodeURIComponent(key)}`)).busy; } catch {}
+  }
+  if (!superseded() && host.dataset.chatKey === key) mountChat(host, key);
 }
 
 function syncChatDock() {
