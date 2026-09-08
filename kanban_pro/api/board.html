@@ -3458,16 +3458,32 @@ function chatElement(key, recover) {
   const dc = document.createElement("deep-chat");
   dc.connect = { handler: async (body, signals) => {
     const text = (((body || {}).messages || [])[0] || {}).text || "";
+    const url = `/api/verde/chat/${encodeURIComponent(key)}`;
     try {
-      const r = await api(`/api/verde/chat/${encodeURIComponent(key)}`, {
+      /* The send returns at once; the turn runs upstream for minutes. Nothing is held open
+         across it — a long-lived request here dies on the first network change the browser
+         notices, and on this box a container coming up is one. So poll the thread until the
+         server says the turn is over, then show what verde added after our message. */
+      await api(url, {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ text }),
       });
-      signals.onResponse({ text: r.reply });
+      const deadline = Date.now() + 30 * 60 * 1000;
+      let h;
+      for (;;) {
+        await new Promise(r => setTimeout(r, 2500));
+        if (!dc.isConnected) return;
+        try { h = await api(url); } catch { continue; }
+        if (h.error) throw new Error(h.error);
+        if (!h.busy) break;
+        if (Date.now() > deadline) throw new Error("no answer after 30 minutes");
+      }
+      const msgs = h.messages || [];
+      let i = msgs.length;
+      while (i > 0 && msgs[i - 1].role !== "user") i--;
+      const reply = msgs.slice(i).map(m => m.text).join("\n\n");
+      signals.onResponse({ text: reply || "(the reply carried no text)" });
     } catch (e) {
-      /* The proxy dying mid-turn (a UI restart, a timeout) does NOT mean the turn died:
-         opencode usually finishes it and the reply sits in the session. So say what broke,
-         then re-pull the thread — the "lost" answer surfaces on its own. */
       signals.onResponse({ error: (e.message || "chat failed") + " — recovering the thread in 10s…" });
       if (recover) setTimeout(recover, 10000);
     }

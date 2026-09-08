@@ -1205,6 +1205,25 @@ def create_app(
             await be.update_card(key, CardPatch(ext={"verde.chat": {"session": sid}}))
         return sid, card, True
 
+    # A turn in flight, per session. The browser never waits on the turn itself: a request
+    # held open for the minutes verde takes dies on the first network hiccup (Firefox drops
+    # every in-flight request whenever a container's veth appears), so the send returns at
+    # once and the thread is polled until `busy` clears. An entry holds the error of a
+    # delivery that failed, handed over on the next history read and then forgotten.
+    chat_turns: dict[str, dict[str, Any]] = {}
+
+    async def _deliver(sid: str, text: str) -> None:
+        try:
+            await _verde(
+                f"/session/{sid}/message",
+                {"agent": verde_agent, "parts": [{"type": "text", "text": text}]},
+                timeout=1800,
+            )
+        except OSError as e:
+            chat_turns[sid] = {"error": f"verde/opencode: {e}"}
+            return
+        chat_turns.pop(sid, None)
+
     @app.get("/api/verde/chat/{key}")
     async def verde_chat_history(key: str) -> dict[str, Any]:
         try:
@@ -1228,7 +1247,18 @@ def create_app(
                 messages.append(
                     {"role": "user" if info.get("role") == "user" else "ai", "text": text}
                 )
-        return {"session": sid, "messages": messages}
+        turn = chat_turns.get(sid)
+        error = turn.get("error") if turn else None
+        if error:
+            chat_turns.pop(sid, None)
+        last = (raw[-1].get("info") or raw[-1]) if raw else {}
+        # opencode stamps `completed` on an assistant message only when the turn is over, so a
+        # turn this process did not start (a restart mid-turn) still reads as busy
+        upstream_busy = last.get("role") == "assistant" and not (last.get("time") or {}).get(
+            "completed"
+        )
+        busy = bool(turn and not error) or upstream_busy
+        return {"session": sid, "messages": messages, "busy": busy, "error": error}
 
     @app.post("/api/verde/chat/{key}")
     async def verde_chat_send(key: str, body: ChatSendRequest) -> Any:
@@ -1253,14 +1283,13 @@ def create_app(
             # the one place the thread learns WHICH card it is about; verde's board MCP
             # covers everything deeper than the title
             text = f"[this chat is pinned to kanban card {card.id}: {card.title}]\n\n{text}"
-        try:
-            msg = await _verde(
-                f"/session/{sid}/message",
-                {"agent": verde_agent, "parts": [{"type": "text", "text": text}]},
+        if sid in chat_turns and chat_turns[sid].get("error") is None:
+            return JSONResponse(
+                {"message": "verde is still answering the last message"}, status_code=409
             )
-        except OSError as e:
-            return JSONResponse({"message": f"verde/opencode: {e}"}, status_code=502)
-        return {"session": sid, "reply": _chat_text(msg) or "(the reply carried no text)"}
+        chat_turns[sid] = {"started": datetime.now(UTC).isoformat()}
+        asyncio.get_running_loop().create_task(_deliver(sid, text))
+        return {"session": sid, "pending": True}
 
     @app.post("/api/cards/{card_id}/work-report/questions/{question_id}/answer")
     async def answer_question(card_id: str, question_id: str, body: AnswerQuestionRequest) -> Card:
