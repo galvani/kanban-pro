@@ -136,6 +136,14 @@ async def requirements(
 
     if name in CARD_PARAM:
         card_id = bound.get(CARD_PARAM[name])
+        # add_relation has no `card_id` parameter at all — it names a Relation, whose
+        # `from_card` is the nearest thing to one. Without this, `bound.get("card_id")`
+        # is always None for this method and the whole call was UNRESOLVABLE: every
+        # scoped connection's add_relation was refused outright, and the from_card/
+        # to_card loop two lines below — the actual point of listing this method here —
+        # never ran.
+        if card_id is None and name == "add_relation" and (r := bound.get("relation")) is not None:
+            card_id = getattr(r, "from_card", None)
         if not isinstance(card_id, str):
             return None
         reqs = [Requirement(await _card_boards(get_card, card_id), is_write(name))]

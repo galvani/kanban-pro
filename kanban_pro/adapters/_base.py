@@ -72,7 +72,7 @@ class BaseAdapter:
     async def list_cards(self, board_id: str, include_archived: bool = False) -> list[Card]:
         raise self._not_supported("list_cards")
 
-    async def get_card(self, card_id: str) -> Card:
+    async def get_card(self, card_id: str, board_id: str | None = None) -> Card:
         raise self._not_supported("get_card")
 
     async def create_card(self, card: Card, *, overwrite: bool = False) -> Card:

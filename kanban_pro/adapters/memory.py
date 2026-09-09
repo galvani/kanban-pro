@@ -137,7 +137,7 @@ class MemoryBackend:
             and any(p.board_id == board_id for p in c.placements)
         ]
 
-    async def get_card(self, card_id: str) -> Card:
+    async def get_card(self, card_id: str, board_id: str | None = None) -> Card:
         try:
             return self._cards[card_id]
         except KeyError:

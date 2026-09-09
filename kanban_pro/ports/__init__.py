@@ -165,7 +165,11 @@ class KanbanBackend(Protocol):
     # archived cards are hidden by default (decision 7); include_archived=True lists
     # them too (recovery/purge targets, migration).
     async def list_cards(self, board_id: str, include_archived: bool = False) -> list[Card]: ...
-    async def get_card(self, card_id: str) -> Card: ...
+    # `board_id` disambiguates a card id that more than one backend could have minted (a
+    # routed board's ids colliding with a native `seq:`/`prefix:` scheme) — authoritative
+    # when passed, ignored by an adapter that has no ambiguity to resolve. Same shape as
+    # `transitions(card_id, board_id=None)`.
+    async def get_card(self, card_id: str, board_id: str | None = None) -> Card: ...
     # card.placements must have >=1 entry (where to create it). An id already in the store
     # is a Conflict unless overwrite=True (migration re-runs: an import IS a re-import) —
     # so a card can never be clobbered by accident, e.g. by a colliding short random id.
@@ -203,3 +207,58 @@ class KanbanBackend(Protocol):
     async def list_relations_for_board(self, board_id: str) -> list[Relation]: ...
     async def add_relation(self, relation: Relation) -> Relation: ...
     async def delete_relation(self, relation_id: str) -> None: ...
+
+
+@runtime_checkable
+class ContributesComments(Protocol):
+    """A backend that has comments of its own but is NOT their system of record.
+
+    Lives on the PORT, not in an adapter package, even though Jira is its only
+    implementer today: `AugmentingBackend.list_comments` (core) probes for this, and core
+    must not import a specific adapter to do it — the port is the one place both sides
+    are already allowed to depend on.
+
+    `contributed_comments` feeds a MERGE the augmenting layer performs: the contributed
+    comments returned here and kanban-pro's own polyfilled comments are combined in TIME
+    ORDER, interleaved by `created_at` — never one stream segregated under or after the
+    other. A ticket reply has to sit where it happened relative to the agents' own notes,
+    or a nine-day-old question and today's answer read in the wrong order.
+
+    Trap for whoever implements that merge: a contributed comment's `created_at` may be
+    offset-aware (parsed from an ISO timestamp with a timezone) while a locally authored
+    Comment's may be naive. Comparing an aware and a naive `datetime` raises `TypeError`
+    in Python — so a sort keyed directly on `created_at` works in every test that only
+    exercises one stream, and crashes `list_comments` the first time a card actually has
+    both kinds of comment, which is exactly when the feature is doing its job. Normalise
+    every timestamp to UTC before comparing. A comment whose `created_at` is `None` must
+    sort last, deterministically, rather than entering the comparison at all.
+    """
+
+    async def contributed_comments(self, card_id: str) -> list[Comment]: ...
+
+
+@runtime_checkable
+class PollsChanges(Protocol):
+    """A backend with no webhooks, polled on the core's behalf.
+
+    The cursor and the change-feed append are the CORE's job, not the adapter's:
+    `changed_since` returns the list for one window and holds no state of its own.
+    """
+
+    async def changed_since(self, board_id: str, minutes: int) -> list[Card]: ...
+
+
+__all__ = [
+    "BackendUnavailable",
+    "Capability",
+    "Conflict",
+    "ContributesComments",
+    "Fulfilment",
+    "KanbanBackend",
+    "KanbanError",
+    "NotFound",
+    "NotSupported",
+    "PollsChanges",
+    "Unauthorized",
+    "refuse_malformed_ext",
+]

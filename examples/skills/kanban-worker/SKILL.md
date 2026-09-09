@@ -167,7 +167,7 @@ update_card(card_id, {"ext": {"session": {
 - `delete_relation(relation_id)` — Delete a relation permanently.
 - `finish_card(card_id, outcome, report?, checks?, next_role?, reason?, board_id?, idempotency_key?)` — End your turn on a card in ONE call: report + check results + where it goes next.
 - `get_board(board_id)` — Get one board (includes its columns and label registry).
-- `get_card(card_id)` — Get one card (works for archived cards too).
+- `get_card(card_id, board_id?)` — Get one card (works for archived cards too).
 - `heartbeat_claim(card_id, ttl_seconds?, owner?)` — Renew your live lease on a card while still working it. `owner` must match
 - `init_board(board_id, name?, preset?, id_scheme?, anonymous_writes?)` — Onboard a NEW board pre-seeded from a preset — columns + a matching workflow, built
 - `list_boards()` — List all boards.

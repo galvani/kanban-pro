@@ -1,0 +1,467 @@
+"""RoutingBackend — per-board adapter routing under one shared change-log.
+
+No network, ever: the routed side is a `FakeRemoteAdapter` (`BaseAdapter` subclass, the
+`FakeJiraClient` pattern from `test_jira_adapter.py` applied to a whole adapter) rather
+than `JiraAdapter` itself — this is routing's own contract, not Jira's.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+
+from kanban_pro import config
+from kanban_pro.adapters._base import BaseAdapter
+from kanban_pro.adapters.memory import MemoryBackend
+from kanban_pro.core.augment import AugmentingBackend
+from kanban_pro.core.changelog import ChangeLog
+from kanban_pro.core.polling import poll_once
+from kanban_pro.core.routing import (
+    AmbiguousCardId,
+    Route,
+    RoutingBackend,
+    readable_scope,
+    reset_readable_scope,
+)
+from kanban_pro.domain import (
+    Board,
+    Card,
+    Column,
+    Comment,
+    Placement,
+    Relation,
+)
+from kanban_pro.domain import RelationKind as RK
+from kanban_pro.ports import Capability, Conflict, NotFound
+
+# --- the fake remote (see module docstring) ---
+
+
+class FakeRemoteAdapter(BaseAdapter):
+    """A minimal `ContributesComments` + `PollsChanges` remote, entirely in memory."""
+
+    capabilities = frozenset({Capability.LABELS})
+
+    def __init__(self) -> None:
+        self.boards: dict[str, Board] = {}
+        self.cards: dict[str, Card] = {}
+        self.comments: dict[str, list[Comment]] = {}
+        self.changes: dict[str, list[Card]] = {}
+        self.calls: list[tuple[str, tuple[Any, ...]]] = []
+
+    async def list_boards(self) -> list[Board]:
+        self.calls.append(("list_boards", ()))
+        return list(self.boards.values())
+
+    async def get_board(self, board_id: str) -> Board:
+        self.calls.append(("get_board", (board_id,)))
+        try:
+            return self.boards[board_id]
+        except KeyError:
+            raise NotFound(f"no such board {board_id!r}") from None
+
+    async def list_cards(self, board_id: str, include_archived: bool = False) -> list[Card]:
+        self.calls.append(("list_cards", (board_id,)))
+        return [c for c in self.cards.values() if any(p.board_id == board_id for p in c.placements)]
+
+    async def get_card(self, card_id: str, board_id: str | None = None) -> Card:
+        self.calls.append(("get_card", (card_id, board_id)))
+        try:
+            return self.cards[card_id]
+        except KeyError:
+            raise NotFound(f"no such card {card_id!r}") from None
+
+    async def contributed_comments(self, card_id: str) -> list[Comment]:
+        self.calls.append(("contributed_comments", (card_id,)))
+        return self.comments.get(card_id, [])
+
+    async def changed_since(self, board_id: str, minutes: int) -> list[Card]:
+        self.calls.append(("changed_since", (board_id, minutes)))
+        return self.changes.get(board_id, [])
+
+
+def _remote_card(card_id: str, board_id: str, column_id: str) -> Card:
+    return Card(
+        id=card_id, title=card_id, placements=[Placement(board_id=board_id, column_id=column_id)]
+    )
+
+
+async def _world() -> tuple[MemoryBackend, FakeRemoteAdapter, RoutingBackend, dict[str, str]]:
+    """A native "default" board plus a routed "REM" board — remote ids shaped `REM-n`."""
+    default = MemoryBackend()
+    cols: dict[str, str] = {}
+    board = await default.create_board(
+        Board(id="default", name="default", columns=[Column(name="todo")])
+    )
+    cols["default"] = board.columns[0].id
+    await default.create_card(
+        Card(
+            id="d1",
+            title="d1",
+            placements=[Placement(board_id="default", column_id=cols["default"])],
+        )
+    )
+
+    remote = FakeRemoteAdapter()
+    remote.boards["REM"] = Board(id="REM", name="REM", columns=[Column(id="col", name="open")])
+    remote.cards["REM-1"] = _remote_card("REM-1", "REM", "col")
+
+    def owns(card_id: str) -> bool:
+        return card_id.startswith("REM-")
+
+    route = Route(backend=remote, boards=frozenset({"REM"}), owns_card_id=owns)
+    router = RoutingBackend(default, [route])
+    return default, remote, router, cols
+
+
+def test_list_boards_spans_default_and_routes() -> None:
+    asyncio.run(_list_boards_spans())
+
+
+async def _list_boards_spans() -> None:
+    _, _, router, _ = await _world()
+    ids = [b.id for b in await router.list_boards()]
+    assert ids == ["default", "REM"]  # default first
+
+
+def test_board_addressed_call_reaches_the_right_backend() -> None:
+    asyncio.run(_board_addressed())
+
+
+async def _board_addressed() -> None:
+    default, remote, router, _ = await _world()
+    board = await router.get_board("REM")
+    assert board.id == "REM"
+    assert ("get_board", ("REM",)) in remote.calls
+    native = await router.get_board("default")
+    assert native.id == "default"
+
+
+def test_card_addressed_call_reaches_the_right_backend_by_predicate() -> None:
+    asyncio.run(_card_addressed())
+
+
+async def _card_addressed() -> None:
+    default, remote, router, _ = await _world()
+    remote_card = await router.get_card("REM-1")
+    assert remote_card.title == "REM-1"
+    native_card = await router.get_card("d1")
+    assert native_card.title == "d1"
+
+
+def test_ambiguity_refuses_naming_both_boards() -> None:
+    asyncio.run(_ambiguity_refuses())
+
+
+async def _ambiguity_refuses() -> None:
+    """A native board whose `seq:` scheme mints the SAME shape a routed board uses."""
+    default, remote, _router, _cols = await _world()
+    # a second native board sharing the "REM" prefix — the DRILL/DRILL collision from Jan.
+    await default.create_board(
+        Board(id="also-rem", name="also-rem", id_scheme="seq:REM", columns=[Column(name="todo")])
+    )
+    route = Route(
+        backend=remote, boards=frozenset({"REM"}), owns_card_id=lambda c: c.startswith("REM-")
+    )
+    router = RoutingBackend(default, [route])
+    with pytest.raises(AmbiguousCardId) as excinfo:
+        await router.get_card("REM-1")
+    assert excinfo.value.candidates == frozenset({"REM", "also-rem"})
+    assert "board_id" in str(excinfo.value)
+
+
+def test_get_card_with_board_id_resolves_an_ambiguous_id() -> None:
+    asyncio.run(_ambiguous_but_board_id_given())
+
+
+async def _ambiguous_but_board_id_given() -> None:
+    default, remote, _router, _cols = await _world()
+    await default.create_board(
+        Board(id="also-rem", name="also-rem", id_scheme="seq:REM", columns=[Column(name="todo")])
+    )
+    route = Route(
+        backend=remote, boards=frozenset({"REM"}), owns_card_id=lambda c: c.startswith("REM-")
+    )
+    router = RoutingBackend(default, [route])
+    card = await router.get_card("REM-1", board_id="REM")
+    assert card.title == "REM-1"
+
+
+def test_scoped_ambiguity_resolves_when_only_one_candidate_is_readable() -> None:
+    asyncio.run(_scoped_resolves())
+
+
+async def _scoped_resolves() -> None:
+    default, remote, _router, _cols = await _world()
+    await default.create_board(
+        Board(id="also-rem", name="also-rem", id_scheme="seq:REM", columns=[Column(name="todo")])
+    )
+    route = Route(
+        backend=remote, boards=frozenset({"REM"}), owns_card_id=lambda c: c.startswith("REM-")
+    )
+    router = RoutingBackend(default, [route])
+    token = readable_scope(frozenset({"REM"}))  # this connection cannot see "also-rem"
+    try:
+        card = await router.get_card("REM-1")
+    finally:
+        reset_readable_scope(token)
+    assert card.title == "REM-1"
+
+
+def test_scoped_ambiguity_with_no_readable_candidate_is_not_found() -> None:
+    asyncio.run(_scoped_not_found())
+
+
+async def _scoped_not_found() -> None:
+    """Neither candidate is readable: NotFound, and the message names no board."""
+    default, remote, _router, _cols = await _world()
+    await default.create_board(
+        Board(id="also-rem", name="also-rem", id_scheme="seq:REM", columns=[Column(name="todo")])
+    )
+    route = Route(
+        backend=remote, boards=frozenset({"REM"}), owns_card_id=lambda c: c.startswith("REM-")
+    )
+    router = RoutingBackend(default, [route])
+    token = readable_scope(frozenset({"unrelated"}))
+    try:
+        with pytest.raises(NotFound) as excinfo:
+            await router.get_card("REM-1")
+    finally:
+        reset_readable_scope(token)
+    # the card id itself ("REM-1") is fine to echo — the caller supplied it. Nothing else
+    # may appear: naming either board would tell this connection something exists on a
+    # board it cannot read.
+    assert str(excinfo.value) == "card 'REM-1' not found"
+
+
+def test_scoped_ambiguity_with_two_readable_candidates_names_only_those() -> None:
+    asyncio.run(_scoped_narrowed_ambiguous())
+
+
+async def _scoped_narrowed_ambiguous() -> None:
+    default, remote, _router, _cols = await _world()
+    await default.create_board(
+        Board(id="also-rem", name="also-rem", id_scheme="seq:REM", columns=[Column(name="todo")])
+    )
+    await default.create_board(
+        Board(id="third", name="third", id_scheme="seq:OTHER", columns=[Column(name="todo")])
+    )
+    route = Route(
+        backend=remote, boards=frozenset({"REM"}), owns_card_id=lambda c: c.startswith("REM-")
+    )
+    router = RoutingBackend(default, [route])
+    token = readable_scope(frozenset({"REM", "also-rem"}))  # not "third" — irrelevant here anyway
+    try:
+        with pytest.raises(AmbiguousCardId) as excinfo:
+            await router.get_card("REM-1")
+    finally:
+        reset_readable_scope(token)
+    assert excinfo.value.candidates == frozenset({"REM", "also-rem"})
+
+
+def test_unconfined_connection_sees_the_full_ambiguity() -> None:
+    """No `readable_scope` bound at all — the raw, unnarrowed candidate set."""
+    asyncio.run(_unconfined_full_ambiguity())
+
+
+async def _unconfined_full_ambiguity() -> None:
+    default, remote, _router, _cols = await _world()
+    await default.create_board(
+        Board(id="also-rem", name="also-rem", id_scheme="seq:REM", columns=[Column(name="todo")])
+    )
+    route = Route(
+        backend=remote, boards=frozenset({"REM"}), owns_card_id=lambda c: c.startswith("REM-")
+    )
+    router = RoutingBackend(default, [route])
+    with pytest.raises(AmbiguousCardId) as excinfo:
+        await router.get_card("REM-1")
+    assert excinfo.value.candidates == frozenset({"REM", "also-rem"})
+
+
+def test_move_card_across_backends_refuses_and_writes_nothing() -> None:
+    asyncio.run(_move_across_backends_refuses())
+
+
+async def _move_across_backends_refuses() -> None:
+    default, remote, router, cols = await _world()
+    with pytest.raises(Conflict):
+        await router.move_card("d1", "REM", "col", 0)
+    # nothing moved: the native card is exactly where it started.
+    still = await default.get_card("d1")
+    assert still.placements[0].board_id == "default"
+
+
+def test_unresolvable_call_goes_to_the_default_unrefused() -> None:
+    asyncio.run(_unresolvable_goes_to_default())
+
+
+async def _unresolvable_goes_to_default() -> None:
+    default, remote, router, _cols = await _world()
+    created = await router.create_board(Board(id="fresh", name="fresh"))
+    assert created.id == "fresh"
+    assert await default.get_board("fresh")  # landed on the default, not refused
+
+
+# --- comment merge (AugmentingBackend.list_comments + ContributesComments) -----------
+
+
+async def _routed_comments_world() -> tuple[RoutingBackend, FakeRemoteAdapter, MemoryBackend]:
+    default = MemoryBackend()
+    await default.create_board(Board(id="default", name="default", columns=[Column(name="todo")]))
+    remote = FakeRemoteAdapter()
+    remote.boards["REM"] = Board(id="REM", name="REM", columns=[Column(id="col", name="open")])
+    remote.cards["REM-1"] = _remote_card("REM-1", "REM", "col")
+    overlay = MemoryBackend()
+    await overlay.create_board(Board(id="REM", name="REM", columns=[Column(id="col", name="open")]))
+    await overlay.create_card(_remote_card("REM-1", "REM", "col"), overwrite=True)
+    route_backend = AugmentingBackend(remote, overlay=overlay)
+    route = Route(
+        backend=route_backend,
+        boards=frozenset({"REM"}),
+        owns_card_id=lambda c: c.startswith("REM-"),
+    )
+    router = RoutingBackend(default, [route])
+    return router, remote, overlay
+
+
+def test_list_comments_merges_both_streams_in_time_order() -> None:
+    asyncio.run(_merge_in_time_order())
+
+
+async def _merge_in_time_order() -> None:
+    router, remote, overlay = await _routed_comments_world()
+    # Jira-shaped: offset-aware. Local: naive. Both in ONE list — this is the TypeError
+    # guard (see ContributesComments' docstring): remove the UTC normalisation and this
+    # raises instead of sorting.
+    remote.comments["REM-1"] = [
+        Comment(
+            id="c-jira",
+            card_id="REM-1",
+            author="reporter",
+            body="from jira",
+            created_at=datetime(2026, 1, 1, 12, 0, tzinfo=UTC),
+            ext={"origin": "jira"},
+        )
+    ]
+    await overlay.add_comment(
+        Comment(
+            id="c-local",
+            card_id="REM-1",
+            author="agent",
+            body="from us",
+            created_at=datetime(2026, 1, 1, 10, 0),  # naive, and EARLIER
+        )
+    )
+    comments = await router.list_comments("REM-1")
+    assert [c.id for c in comments] == ["c-local", "c-jira"]
+    assert comments[0].ext.get("origin") == "local"
+    assert comments[1].ext.get("origin") == "jira"
+
+
+def test_comment_with_no_created_at_sorts_last() -> None:
+    asyncio.run(_none_sorts_last())
+
+
+async def _none_sorts_last() -> None:
+    router, remote, overlay = await _routed_comments_world()
+    remote.comments["REM-1"] = [
+        Comment(
+            id="c-undated",
+            card_id="REM-1",
+            author="reporter",
+            body="?",
+            created_at=None,
+            ext={"origin": "jira"},
+        )
+    ]
+    await overlay.add_comment(
+        Comment(
+            id="c-dated",
+            card_id="REM-1",
+            author="agent",
+            body="dated",
+            created_at=datetime(2026, 1, 1),
+        )
+    )
+    comments = await router.list_comments("REM-1")
+    assert [c.id for c in comments] == ["c-dated", "c-undated"]
+
+
+def test_add_comment_on_routed_card_lands_in_overlay_not_remote() -> None:
+    asyncio.run(_add_comment_local_only())
+
+
+async def _add_comment_local_only() -> None:
+    router, remote, overlay = await _routed_comments_world()
+    remote.calls.clear()
+    added = await router.add_comment(
+        Comment(id="new", card_id="REM-1", author="agent", body="hello")
+    )
+    assert added.id == "new"
+    assert remote.calls == []  # zero calls to the remote — comments never reach Jira
+    assert (await overlay.list_comments("REM-1"))[0].id == "new"
+
+
+# --- add_relation across backends refuses ---------------------------------------------
+
+
+def test_add_relation_across_backends_refuses() -> None:
+    asyncio.run(_relation_across_backends())
+
+
+async def _relation_across_backends() -> None:
+    default, remote, router, _cols = await _world()
+    with pytest.raises(Conflict):
+        await router.add_relation(Relation(kind=RK.RELATES, from_card="d1", to_card="REM-1"))
+
+
+# --- polling ----------------------------------------------------------------------------
+
+
+def test_poll_once_appends_one_event_per_changed_card() -> None:
+    asyncio.run(_poll_appends())
+
+
+async def _poll_appends() -> None:
+    remote = FakeRemoteAdapter()
+    remote.boards["REM"] = Board(id="REM", name="REM", columns=[Column(id="col", name="open")])
+    route_backend = AugmentingBackend(remote)
+    route = Route(
+        backend=route_backend,
+        boards=frozenset({"REM"}),
+        owns_card_id=lambda c: c.startswith("REM-"),
+    )
+    changelog = ChangeLog(None)
+    state: dict[str, datetime] = {}
+
+    remote.changes["REM"] = [
+        _remote_card("REM-1", "REM", "col").model_copy(
+            update={"updated_at": datetime(2026, 1, 1, tzinfo=UTC)}
+        ),
+        _remote_card("REM-2", "REM", "col").model_copy(
+            update={"updated_at": datetime(2026, 1, 2, tzinfo=UTC)}
+        ),
+    ]
+    appended = await poll_once([route], changelog, state)
+    assert appended == 2
+    events = await changelog.since(0)
+    assert {e.entity_id for e in events} == {"REM-1", "REM-2"}
+    assert all(e.kind == "card.updated" for e in events)
+
+    # a second pass with nothing new appends nothing.
+    appended_again = await poll_once([route], changelog, state)
+    assert appended_again == 0
+
+
+def test_no_routes_file_guard_creates_no_route_and_makes_no_outbound_call() -> None:
+    asyncio.run(_no_routes_file())
+
+
+async def _no_routes_file() -> None:
+    """`open_stack()` under the suite-wide fixture (tests/conftest.py) must build a plain
+    stack — no `RoutingBackend` in it at all — the moment there is no routes.toml."""
+    stack = await config.open_stack("memory")
+    assert isinstance(stack.inner, AugmentingBackend)  # not RoutingBackend

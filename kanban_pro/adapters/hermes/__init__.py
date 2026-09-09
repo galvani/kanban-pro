@@ -99,7 +99,7 @@ class HermesAdapter(BaseAdapter):
         rows = await self._reader.tasks(board_id, include_archived=include_archived)
         return [mapping.card_from_row(board_id, r) for r in rows]
 
-    async def get_card(self, card_id: str) -> Card:
+    async def get_card(self, card_id: str, board_id: str | None = None) -> Card:
         slug, row = await self._reader.find_task(card_id)
         return mapping.card_from_row(slug, row)
 

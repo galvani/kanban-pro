@@ -413,8 +413,8 @@ class RecordingBackend:
     async def list_cards(self, board_id: str, include_archived: bool = False) -> list[Card]:
         return await self._inner.list_cards(board_id, include_archived)
 
-    async def get_card(self, card_id: str) -> Card:
-        return await self._inner.get_card(card_id)
+    async def get_card(self, card_id: str, board_id: str | None = None) -> Card:
+        return await self._inner.get_card(card_id, board_id)
 
     async def create_card(
         self, card: Card, *, idempotency_key: str | None = None, overwrite: bool = False

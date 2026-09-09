@@ -11,17 +11,16 @@ which is the required default. A project that fails the syntax check or is absen
 the whitelist is `NotFound`, worded as "no such board" — it is ABSENT, not refused, so a
 caller has no permission error to retry past.
 
-Beyond the port, this module exports two optional protocols the core probes for
-(docs/adapter-structure.md: "bulk never joins KanbanBackend itself" — the same pattern
-applies to anything else that must not become part of every backend's contract):
-`ContributesComments` and `PollsChanges`. `JiraAdapter` implements both; wiring the
-core to actually probe for and use them is a later change, owned elsewhere.
+Beyond the port, this adapter implements two optional protocols — `ContributesComments`
+and `PollsChanges`, defined on `kanban_pro.ports` (not here: core's augmenting layer and
+its poller probe for them, and core must not import a specific adapter package to do it).
+Re-exported below so a caller of this package sees the whole picture in one import.
 """
 
 from __future__ import annotations
 
 from time import monotonic
-from typing import Any, Protocol, runtime_checkable
+from typing import Any
 
 from kanban_pro.adapters._base import BaseAdapter
 from kanban_pro.adapters.jira import mapping
@@ -35,7 +34,7 @@ from kanban_pro.adapters.jira.client import (
     build_delta_jql,
 )
 from kanban_pro.domain import Board, Card, Column, Comment
-from kanban_pro.ports import NotFound
+from kanban_pro.ports import ContributesComments, NotFound, PollsChanges
 
 #: Jira status schemes change about never; a per-project TTL avoids a
 #: `project/{key}/statuses` round trip on every board/card read without risking a
@@ -93,7 +92,9 @@ class JiraAdapter(BaseAdapter):
         raw = await self._client.search(build_backlog_jql(project_key, status="any"))
         return [mapping.card(r, project_key, self._site.base_url) for r in raw]
 
-    async def get_card(self, card_id: str) -> Card:
+    async def get_card(self, card_id: str, board_id: str | None = None) -> Card:
+        # board_id: unused. The issue key alone names the project (_project_of_card), so
+        # there is no ambiguity for this adapter to resolve — only RoutingBackend has one.
         project_key = self._project_of_card(card_id)
         raw = await self._client.issue(card_id)
         if raw is None:
@@ -111,42 +112,6 @@ class JiraAdapter(BaseAdapter):
         project_key = self._project(board_id)
         raw = await self._client.search(build_delta_jql(project_key, minutes))
         return [mapping.card(r, project_key, self._site.base_url) for r in raw]
-
-
-@runtime_checkable
-class ContributesComments(Protocol):
-    """A backend that has comments of its own but is NOT their system of record.
-
-    `contributed_comments` feeds a MERGE the core's augmenting layer performs (not this
-    package): the Jira-origin comments returned here and kanban-pro's own polyfilled
-    comments are combined in TIME ORDER, interleaved by `created_at` — never Jira's
-    comments segregated under or after the local ones. A ticket reply has to sit where
-    it happened relative to the agents' own notes, or a nine-day-old question and
-    today's answer read in the wrong order.
-
-    Trap for whoever implements that merge: Jira's `created_at` values are offset-aware
-    (parsed from an ISO timestamp with a timezone), while a locally authored Comment's
-    `created_at` may be naive. Comparing an aware and a naive `datetime` raises
-    `TypeError` in Python — so a sort keyed directly on `created_at` works in every test
-    that only exercises one stream, and crashes `list_comments` the first time a
-    Jira-backed card actually has both kinds of comment, which is exactly when the
-    feature is doing its job. Normalise every timestamp to UTC before comparing. A
-    comment whose `created_at` is `None` must sort last, deterministically, rather than
-    entering the comparison at all.
-    """
-
-    async def contributed_comments(self, card_id: str) -> list[Comment]: ...
-
-
-@runtime_checkable
-class PollsChanges(Protocol):
-    """A backend with no webhooks, polled on the core's behalf.
-
-    The cursor and the change-feed append are the CORE's job, not the adapter's:
-    `changed_since` returns the list for one window and holds no state of its own.
-    """
-
-    async def changed_since(self, board_id: str, minutes: int) -> list[Card]: ...
 
 
 __all__ = ["ContributesComments", "JiraAdapter", "PollsChanges"]

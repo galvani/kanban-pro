@@ -251,7 +251,7 @@ class NativeStore:
                 ids = [r[0] for r in await cur.fetchall()]
             return [await self._load_card(db, cid) for cid in ids]
 
-    async def get_card(self, card_id: str) -> Card:
+    async def get_card(self, card_id: str, board_id: str | None = None) -> Card:
         async with aiosqlite.connect(self._path) as db:
             return await self._load_card(db, card_id)
 

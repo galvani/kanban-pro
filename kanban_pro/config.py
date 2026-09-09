@@ -13,12 +13,15 @@ from __future__ import annotations
 
 import asyncio
 import os
+import tomllib
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from kanban_pro.adapters.hermes import HermesAdapter
+from kanban_pro.adapters.jira import JiraAdapter
+from kanban_pro.adapters.jira.client import _ISSUE_KEY_RE, JiraSite
 from kanban_pro.adapters.memory import MemoryBackend
 from kanban_pro.adapters.native import NativeStore
 from kanban_pro.auth import Principal
@@ -33,13 +36,25 @@ from kanban_pro.core import (
     ExtStore,
     OperationPolicyBackend,
     RecordingBackend,
+    Route,
+    RoutingBackend,
     ScopedChangeLog,
+    warn_collisions,
 )
 from kanban_pro.ports import Capability, KanbanBackend
 
 PROFILE_ENV = "KANBAN_PRO_PROFILE"
 DB_ENV = "KANBAN_PRO_DB"
 ACTOR_ENV = "KANBAN_PRO_ACTOR"
+#: Per-board adapter routing config (deliverable 2, SPEC §5): a TOML file of
+#: `[routes.<name>]` tables, each naming an `adapter` and that adapter's own settings.
+#: Absent file (the default on every box that has never configured one) means no routing
+#: at all — see `routes_path`'s docstring for why that has to be exact, not approximate.
+ROUTES_ENV = "KANBAN_PRO_ROUTES"
+#: Adapter kinds `routes.toml` may name. A route naming anything else refuses at load,
+#: with this tuple in the message, rather than failing later on a typo'd string nobody
+#: connected to "route never fired."
+_ROUTE_ADAPTERS = ("jira",)
 
 
 def _data_dir() -> Path:
@@ -88,6 +103,80 @@ def ext_path(profile: str) -> Path | None:
     path = _data_dir() / f"ext-{profile}.db"
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def routes_path() -> Path:
+    """Where `routes.toml` lives: `$KANBAN_PRO_ROUTES`, else the XDG config dir.
+
+    An ABSENT file must produce today's exact stack — no `RoutingBackend`, not one — because
+    this feature's on switch is "a file exists," and this codebase has been burned by that
+    shape before: a switch like it turned the test suite into a live writer on the box where
+    someone finally created the file (`state/signals.yaml`, verde's journal). The fixture in
+    `tests/conftest.py` points this env var at an empty tmp path for every test for exactly
+    that reason — a developer's real `routes.toml`, if one ever exists, must never reach a
+    test run by accident.
+    """
+    if env := os.environ.get(ROUTES_ENV):
+        return Path(env)
+    config_home = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
+    return config_home / "kanban-pro" / "routes.toml"
+
+
+def _build_jira_route(
+    name: str, spec: dict[str, Any], overlay: KanbanBackend, ext_store: ExtStore
+) -> Route:
+    """One `[routes.<name>]` table with `adapter = "jira"` -> a `Route`.
+
+    `overlay` is the DEFAULT adapter, not a fresh store — Jira has nowhere to keep a
+    comment, a check or a work report, so those live in the same native store every
+    non-routed board already uses, keyed by the Jira issue key instead of a native card
+    id. Two AugmentingBackends sharing one overlay is deliberate, not incidental: it is
+    what makes `delete_comment`/`delete_relation` (unaddressable by board, so routing
+    always sends them to the default) land in the same place the data actually is.
+    """
+    try:
+        base_url = str(spec["base_url"])
+    except KeyError:
+        raise ValueError(f"routes.toml: route {name!r} (adapter=jira) needs a base_url") from None
+    project_keys = [str(k).strip().upper() for k in spec.get("project_keys", [])]
+    site = JiraSite(
+        base_url=base_url,
+        project_keys=project_keys,
+        email_env=str(spec.get("email_env", "GITLAB_PRO_JIRA_EMAIL")),
+        token_env=str(spec.get("token_env", "GITLAB_PRO_JIRA_TOKEN")),
+        poll_minutes=int(spec.get("poll_minutes", 5)),
+    )
+    backend = AugmentingBackend(JiraAdapter(site), overlay=overlay, ext_store=ext_store)
+    keys = frozenset(project_keys)
+
+    def owns_card_id(card_id: str, keys: frozenset[str] = keys) -> bool:
+        return bool(_ISSUE_KEY_RE.match(card_id)) and card_id.split("-", 1)[0] in keys
+
+    return Route(backend=backend, boards=keys, owns_card_id=owns_card_id)
+
+
+def _load_routes(
+    path: Path, overlay: KanbanBackend, ext_store_factory: Callable[[], ExtStore]
+) -> list[Route]:
+    """`routes.toml` -> every `Route` it names. `ext_store_factory` is called at most
+    once, and only if a route actually needs one — an absent file, the common case, must
+    never touch disk for it (see `routes_path`)."""
+    if not path.exists():
+        return []
+    with path.open("rb") as f:
+        data = tomllib.load(f)
+    ext_store = ext_store_factory()
+    routes: list[Route] = []
+    for name, spec in (data.get("routes") or {}).items():
+        kind = spec.get("adapter")
+        if kind == "jira":
+            routes.append(_build_jira_route(name, spec, overlay, ext_store))
+        else:
+            raise ValueError(
+                f"routes.toml: route {name!r} names unknown adapter {kind!r} "
+                f"(known: {', '.join(_ROUTE_ADAPTERS)})"
+            )
+    return routes
 
 
 async def _open_native() -> KanbanBackend:
@@ -161,7 +250,12 @@ class BackendStack:
         changelog: Any = self.changelog
         if write_boards is not None:
             readable = frozenset(write_boards | (read_boards or frozenset()))
-            changelog = ScopedChangeLog(changelog, readable, self.adapter.get_card)
+            # `self.inner.get_card`, NOT `self.adapter.get_card`: with routing, the raw
+            # adapter resolves only NATIVE cards, so a scoped connection's change feed
+            # could never resolve a routed board's card ids to their boards and would
+            # silently drop every one of that board's events (comment.added above all —
+            # see ScopedChangeLog's own docstring on why board-less events matter here).
+            changelog = ScopedChangeLog(changelog, readable, self.inner.get_card)
         recording = RecordingBackend(
             self.inner, changelog, actor, claims=self.claims, dedupe=self.dedupe
         )
@@ -198,10 +292,21 @@ async def open_stack(profile: str | None = None) -> BackendStack:
     ext_store = (
         None if Capability.CUSTOM_FIELDS in adapter.capabilities else ExtStore(ext_path(name))
     )
+    default_backend = AugmentingBackend(adapter, ext_store=ext_store)
+    # `ext_store` is reused for a route that needs one too — Jira's ext has nowhere else
+    # to live, and it is the same kind of data as the default's, just keyed by a Jira
+    # issue key instead of a native card id (see `_build_jira_route`). Built lazily: an
+    # absent routes.toml (routes_path's whole point) must never touch this file's disk
+    # even to CHECK whether it exists, when the default didn't already need it.
+    routes = _load_routes(routes_path(), adapter, lambda: ext_store or ExtStore(ext_path(name)))
+    inner: KanbanBackend = default_backend
+    if routes:
+        await warn_collisions(default_backend, routes)
+        inner = RoutingBackend(default_backend, routes)
     return BackendStack(
         profile=name,
         adapter=adapter,
-        inner=AugmentingBackend(adapter, ext_store=ext_store),
+        inner=inner,
         changelog=ChangeLog(changelog_path(name)),
         claims=ClaimStore(claims_path(name)),
         dedupe=DedupeStore(dedupe_path(name)),

@@ -26,6 +26,17 @@ Outermost layer in the core stack, outside ActorPolicyBackend:
 Unscoped (`boards=None`) it is a transparent pass-through, which is what every existing
 client gets — Jan's own connection included, so his UI, his moves and his copies between
 boards are untouched.
+
+THE SAME RULE APPLIES TO ROUTING. `core.routing.RoutingBackend` sits BELOW this layer and
+raises `AmbiguousCardId` naming every board that could own a colliding id — it has no way
+to know who is asking, so it cannot decide which of those names are safe to say out loud.
+Binding `readable_scope(self._read)` around every guarded call (`_guarded`, below) is what
+narrows that before it reaches a scoped caller: exactly one readable candidate resolves
+silently, none is `NotFound` (the card does not exist AS FAR AS THIS CONNECTION CAN TELL —
+never "there is something here you may not see"), and two or more readable candidates is
+the same ambiguity refusal, naming only the boards this connection could have read anyway.
+An unconfined connection never sets the scope at all (see `__getattr__`'s early return),
+so it keeps seeing the raw, unnarrowed candidate set — today's behaviour, unchanged.
 """
 
 from __future__ import annotations
@@ -35,6 +46,7 @@ from typing import Any
 
 from kanban_pro.core import addressing
 from kanban_pro.core.changelog import ChangeEvent, ChangeLog, WaitResult
+from kanban_pro.core.routing import readable_scope, reset_readable_scope
 from kanban_pro.ports import Conflict
 
 
@@ -99,12 +111,21 @@ class BoardScopeBackend:
     def _guarded(self, name: str, attr: Any) -> Any:
         @functools.wraps(attr)  # keep the real signature visible to anything stacked above
         async def call(*args: Any, **kwargs: Any) -> Any:
-            if name == "list_boards":
-                return [b for b in await attr(*args, **kwargs) if b.id in (self._read or ())]
-            if name == "list_work":
-                return await self._scoped_work(attr, *args, **kwargs)
-            await self._check(name, attr, args, kwargs)
-            return await attr(*args, **kwargs)
+            # Bound for the WHOLE call, not just the final dispatch: `self._check` below
+            # resolves boards through `get_card` too (addressing._card_boards), and that
+            # reaches RoutingBackend exactly the same way the call itself does. Without
+            # this, a scoped connection's own permission check could raise an unnarrowed
+            # AmbiguousCardId before the call it was checking ever ran.
+            token = readable_scope(self._read)
+            try:
+                if name == "list_boards":
+                    return [b for b in await attr(*args, **kwargs) if b.id in (self._read or ())]
+                if name == "list_work":
+                    return await self._scoped_work(attr, *args, **kwargs)
+                await self._check(name, attr, args, kwargs)
+                return await attr(*args, **kwargs)
+            finally:
+                reset_readable_scope(token)
 
         return call
 
@@ -247,11 +268,19 @@ class ScopedChangeLog:
             return str(event.board_id) in self._boards
         for card_id in self._card_ids(event):
             if card_id not in cache:
+                # Bound around the lookup, same as BoardScopeBackend's own guarded calls
+                # (see its module docstring): this reader reaches RoutingBackend too, and
+                # an id it cannot resolve unambiguously must never widen to "drop the
+                # event" over a board this connection could not see anyway when it WAS
+                # resolvable — narrow first, exactly like every other read.
+                token = readable_scope(self._boards)
                 try:
                     card = await self._get_card(card_id)
                     cache[card_id] = {str(p.board_id) for p in (card.placements or [])}
                 except Exception:
                     cache[card_id] = set()  # deleted/unreadable — cannot vouch for it
+                finally:
+                    reset_readable_scope(token)
             if cache[card_id] & self._boards:
                 return True
         return False  # nothing named a board we could check: drop it

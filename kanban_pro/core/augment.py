@@ -59,6 +59,7 @@ from kanban_pro.domain import (
 from kanban_pro.ports import (
     Capability,
     Conflict,
+    ContributesComments,
     Fulfilment,
     KanbanBackend,
     NotFound,
@@ -67,6 +68,18 @@ from kanban_pro.ports import (
 
 #: capabilities the overlay store can polyfill with its own data (Tier 2, v1 slice)
 _OVERLAY_CAPS = frozenset({Capability.COMMENTS, Capability.RELATIONS})
+
+
+def _comment_sort_key(comment: Comment) -> tuple[int, datetime, str]:
+    """Merge order for `list_comments` when a board has two comment streams: oldest
+    first, an absent `created_at` sorted last rather than raising (see
+    `ContributesComments`'s docstring on the naive/aware `TypeError` trap this exists to
+    avoid), ties broken by `origin` so the order is the same on every read."""
+    ts = comment.created_at
+    if ts is None:
+        return (1, datetime.max.replace(tzinfo=UTC), str((comment.ext or {}).get("origin") or ""))
+    aware = ts if ts.tzinfo is not None else ts.replace(tzinfo=UTC)
+    return (0, aware.astimezone(UTC), str((comment.ext or {}).get("origin") or ""))
 
 
 class AugmentingBackend:
@@ -137,6 +150,12 @@ class AugmentingBackend:
     def fulfilments(self) -> dict[Capability, Fulfilment]:
         """Per-capability fulfilment — the `capabilities` resource payload."""
         return dict(self._fulfilments)
+
+    @property
+    def adapter(self) -> KanbanBackend:
+        """The wrapped adapter — the thing a `ContributesComments`/`PollsChanges` probe
+        actually checks, since neither protocol is implemented by this decorator itself."""
+        return self._adapter
 
     def _route(self, cap: Capability) -> KanbanBackend:
         """The backend that fulfils a data capability: adapter, overlay, or nobody."""
@@ -408,8 +427,8 @@ class AugmentingBackend:
             for c in cards
         ]
 
-    async def get_card(self, card_id: str) -> Card:
-        return await self._with_ext(await self._adapter.get_card(card_id))
+    async def get_card(self, card_id: str, board_id: str | None = None) -> Card:
+        return await self._with_ext(await self._adapter.get_card(card_id, board_id))
 
     async def create_card(self, card: Card, *, overwrite: bool = False) -> Card:
         for placement in card.placements:
@@ -676,7 +695,15 @@ class AugmentingBackend:
     # --- comments / relations: capability-routed (adapter, overlay, or NotSupported) ---
 
     async def list_comments(self, card_id: str) -> list[Comment]:
-        return await self._route(Capability.COMMENTS).list_comments(card_id)
+        own = await self._route(Capability.COMMENTS).list_comments(card_id)
+        if not isinstance(self._adapter, ContributesComments):
+            return own
+        # `ContributesComments` present: this board has TWO streams, so an unlabelled
+        # comment would read as ambiguous provenance. Tag ours; the adapter already
+        # tags its own (see `ContributesComments`'s docstring on the merge contract).
+        local = [c.model_copy(update={"ext": {**(c.ext or {}), "origin": "local"}}) for c in own]
+        contributed = await self._adapter.contributed_comments(card_id)
+        return sorted(local + contributed, key=_comment_sort_key)
 
     async def add_comment(self, comment: Comment) -> Comment:
         return await self._route(Capability.COMMENTS).add_comment(comment)

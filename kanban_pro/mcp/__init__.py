@@ -563,12 +563,16 @@ async def list_cards(
 
 
 @mcp.tool(annotations=_RO)
-async def get_card(card_id: str) -> Card:
+async def get_card(card_id: str, board_id: str | None = None) -> Card:
     """Get one card (works for archived cards too).
+
+    `board_id` disambiguates a card id that could belong to more than one board — a routed
+    board (e.g. Jira) whose ids can collide with a native board's `seq:`/`prefix:` scheme.
+    Pass it when a bare `card_id` call refuses as ambiguous.
 
     A card carrying a lot of check EVIDENCE can exceed what an agent's bridge will show it —
     use `card_outline` when you need to be sure you have seen the whole verification contract."""
-    return await _call((await _get_backend()).get_card(card_id))
+    return await _call((await _get_backend()).get_card(card_id, board_id))
 
 
 @mcp.tool(annotations=_RO)

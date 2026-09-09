@@ -28,6 +28,7 @@ from kanban_pro.core.flow import (
     TransitionInfo,
 )
 from kanban_pro.core.operation_policy import DENIED_OPERATIONS_EXT_KEY, OperationPolicyBackend
+from kanban_pro.core.polling import poll_once
 from kanban_pro.core.recording import (
     ATTENTION_DEFAULT_SEVERITY,
     ATTENTION_EXT_KEY,
@@ -36,6 +37,7 @@ from kanban_pro.core.recording import (
     attention_blocks,
     auto_clear_columns,
 )
+from kanban_pro.core.routing import AmbiguousCardId, Route, RoutingBackend, warn_collisions
 from kanban_pro.core.stack import CoreBackend
 from kanban_pro.core.work import Claim, ClaimStore, WorkItem, WorkQueue
 from kanban_pro.ports import Conflict, KanbanBackend, NotFound
@@ -44,15 +46,20 @@ __all__ = [
     "ANONYMOUS_WRITES_EXT_KEY",
     "CoreBackend",
     "ActorPolicyBackend",
+    "AmbiguousCardId",
     "BoardScopeBackend",
     "DENIED_OPERATIONS_EXT_KEY",
     "GRANTABLE_OPERATIONS",
     "OperationPolicyBackend",
+    "Route",
+    "RoutingBackend",
     "ScopeViolation",
     "ScopedChangeLog",
     "anonymous_writes_allowed",
     "is_anonymous",
+    "poll_once",
     "unwrap",
+    "warn_collisions",
     "ATTENTION_DEFAULT_SEVERITY",
     "ATTENTION_EXT_KEY",
     "ATTENTION_SEVERITIES",
