@@ -138,7 +138,7 @@ You administer it — workers only follow it.
 - `add_comment(card_id?, body?, author?, comment?, idempotency_key?)` — Add a comment to a card: pass `card_id` and `body`. `author` (a User id) defaults
 - `add_placement(card_id, placement)` — Put a card on an additional board (one placement per board; errors if already on it).
 - `add_relation(relation, idempotency_key?)` — Link two cards with a typed relation. Subtask = kind 'child' from parent card.
-- `answer_work_report_question(card_id, question_id, answer, hold_roles?)` — Answer one work_report question and mirror the answer as a normal comment.
+- `answer_work_report_question(card_id, question_id, answer, hold_roles?)` — Answer a work_report question; return the updated work report.
 - `archive_card(card_id)` — Archive a card (soft, recoverable — the default way to remove one).
 - `archive_stale(board_id, days?, categories?, dry_run?)` — Archive cards on this board that nobody has touched in `days`, and report which.
 - `card_outline(card_id)` — The card with its bulk removed and NAMED — use this when you must be certain you have
@@ -173,7 +173,7 @@ You administer it — workers only follow it.
 - `move_card(card_id, to_board_id, to_column_id, position?, force?)` — Move a card within a board it's already on (re-column / re-position).
 - `raise_attention(card_id, reason, for_actor?, severity?)` — Flag a card as needing a decision or input (e.g. a question only a human or a
 - `record_check_result(card_id, key, status, evidence, idempotency_key?)` — Record what happened when you ran a declared check. `status` + `evidence`, against a `key`.
-- `record_work_report(card_id, section, item, op?, idempotency_key?)` — Update one structured work_report section/item on a card.
+- `record_work_report(card_id, section, item, op?, idempotency_key?)` — Update a work_report section/item; return the updated work report.
 - `release_claim(card_id, owner?)` — Release your lease (done or giving up). `owner` overrides the actor
 - `remove_placement(card_id, board_id)` — Take a card off one board (its other placements stay). The last placement can't
 - `retract_check(card_id, key, reason)` — Remove a declared check from a card. Requires a reason; permanently audited.

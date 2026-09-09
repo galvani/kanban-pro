@@ -640,8 +640,8 @@ async def record_work_report(
     item: dict[str, object] | str,
     op: str = "upsert",
     idempotency_key: str | None = None,
-) -> Card:
-    """Update one structured work_report section/item on a card.
+) -> dict[str, object]:
+    """Update a work_report section/item; return the updated work report.
 
     Current state lives in card.ext["work_report"]; every successful call also emits a
     work_report.updated changelog event. Use this instead of rewriting the whole ext
@@ -652,7 +652,7 @@ async def record_work_report(
     updates one row rather than appending a second. Supply your own `id` when you intend
     to revise an item later: a derived id changes when the text does.
     """
-    return await _call(
+    card = await _call(
         _record_work_report(
             await _get_backend(),
             card_id,
@@ -662,13 +662,14 @@ async def record_work_report(
             idempotency_key=idempotency_key,
         )
     )
+    return dict(card.ext.get("work_report", {}))
 
 
 @mcp.tool(annotations=_WRITE)
 async def answer_work_report_question(
     card_id: str, question_id: str, answer: str, hold_roles: list[str] | None = None
-) -> Card:
-    """Answer one work_report question and mirror the answer as a normal comment.
+) -> dict[str, object]:
+    """Answer a work_report question; return the updated work report.
 
     `hold_roles` makes the answer BINDING: it writes a dispatch hold on those roles
     (`ext["kanban_pro.hold"]`, reason `"<question id>: <answer>"`), after which no agent can
@@ -677,11 +678,12 @@ async def answer_work_report_question(
     card ("drop review, hand me the rest" → `hold_roles=["reviewer"]`). Only a human (`human:*`)
     can lift a hold; an agent may add to one, never remove it.
     """
-    return await _call(
+    card = await _call(
         _answer_work_report_question(
             await _get_backend(), card_id, question_id, answer, hold_roles=hold_roles
         )
     )
+    return dict(card.ext.get("work_report", {}))
 
 
 @mcp.tool(annotations=_IDEMPOTENT)
