@@ -1,5 +1,30 @@
 # kanban-pro — Journal
 
+## 2026-09-09 — A capped line inside a full-width block leaves a hole, and a silent cut hides the rest
+
+Every prose block on the card page ended at 92 characters inside a box spanning 1450px, so half of
+each row was empty; the dashboard's story rows and attention cards did the same at 644 of 1634.
+The measure is right for a column of prose and wrong for a block that owns the row — the leftover
+reads as a hole, not as whitespace. All of those caps are gone, along with the spec pane's 860px.
+Prose now fills the block it sits in.
+
+Two neighbours of the same wrong assumption about width went with it. The numbers row gave the
+estimate a third of the block, which wrapped a size written as a sentence mid-phrase while two
+cells held a dash: the estimate cell now takes three shares, and a value longer than 26 characters
+drops out of 19px mono into normal text. And every silent truncation now runs through one `clip`
+helper that ends in an ellipsis — the findings rows were the worst of them, cutting a 405-character
+finding at 200 with no marker because the row rendered `f.detail` under an empty head when the
+finding only carried `text`.
+
+The Links block was one row on cards that have no stamped ticket, which reads as "no links exist".
+It now names what it cannot resolve: the ticket (from the card's stamp, or a key in the title
+resolved against the board's own `kanban_pro.ticket_base` or a sibling card's stamped url), the
+address of the message we actually sent, the MR or the branch waiting for one, and the card. A
+comment recorded as posted with no address says exactly that.
+
+Blocks fold on their header, remembered per block id — the grip stays the only drag handle, and a
+click that ends a text selection does not fold.
+
 ## 2026-09-07 — A waiting lane needs the message the person was sent, not just their name
 
 Eight AIR-3102 cards sat in `waiting` "on Ivo" behind a Jira comment that named him and Michal

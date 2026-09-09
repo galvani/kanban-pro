@@ -556,7 +556,6 @@
      packed next to another one, and the grid also left ragged whitespace under the shorter card
      of each pair. The CARD is full width; the PROSE inside it is capped at a readable measure,
      which is a different thing (see .attnCard .why / .updCard .uSay). */
-  .attnCard .why, .attnCard .q, .updCard .uSay, .updCard .uNext, .updCard .uQuote { max-width: 108ch; }
   /* --- UPDATES: one tile per CARD, not one row per write --------------------------------
      The change-feed answered "which writes happened", which nobody reads a card by. A tile says
      who worked it, what that produced, and the one sentence for where it now stands — the SAME
@@ -608,8 +607,7 @@
               border-bottom: 1px solid oklch(0.225 0.008 260); }
   .storyRow .t { text-align: right; font-family: var(--mono);
                  font-size: 10.5px; color: oklch(0.52 0.01 260); padding-top: 2px; }
-  /* 90ch: full width is not a licence to run a sentence across a 1900px monitor */
-  .storyRow .sBody { min-width: 0; max-width: 90ch; font-size: 12.5px; color: oklch(0.8 0.008 260); }
+  .storyRow .sBody { min-width: 0; font-size: 12.5px; color: oklch(0.8 0.008 260); }
   /* WHICH work first, then what happened to it — a 400px column cannot carry a full card title
      inside a sentence, and the sentence is what stops being readable when it tries. */
   .storyRow .sCard { font-size: 12.5px; font-weight: 650; line-height: 1.4;
@@ -945,7 +943,6 @@
   dialog .desc { color: var(--text); margin: 10px 0; }
   /* a spec runs to thousands of characters; at the pane's full width it wraps at ~140 characters,
      which is roughly twice a comfortable measure */
-  #cardDlg #paneSpec { max-width: 860px; }
   #cardDlg #dlgDesc { font-size: 14px; line-height: 1.62; color: oklch(0.87 0.006 260); }
   /* A spec is now a DOCUMENT — measurement tables, decisions-not-to-revisit, risks — and rendered
      whole it pushed the work report, the checks and the verdict a full screen below the fold. So
@@ -1531,6 +1528,11 @@
   /* --- blocks: fixed hue+glyph identity everywhere (--sp-h drives every hue below) --- */
   .sp-blocks { display: flex; flex-direction: column; }
   .sp-blockWrap { position: relative; }
+  .sp-fold { flex: none; width: 12px; font-size: 11px; color: oklch(0.55 0.02 260); transition: transform .15s; }
+  .sp-blockWrap.sp-folded .sp-fold { transform: rotate(-90deg); }
+  .sp-blockWrap.sp-folded .sp-block > *:not(.sp-blockHead) { display: none; }
+  .sp-blockWrap.sp-folded .sp-blockHead { padding-bottom: 0; margin-bottom: 0; border-bottom: 0; }
+  .sp-blockWrap.sp-folded .sp-block { padding-bottom: 12px; }
   .sp-blockWrap.sp-dragging { opacity: .4; }
   .sp-dropline { height: 3px; margin: 4px 0; border-radius: 2px;
     background: var(--accent); box-shadow: 0 0 8px oklch(0.72 0.14 250 / 0.7); }
@@ -1545,7 +1547,7 @@
   .sp-deskItem { padding: 10px 0; border-top: 1px solid var(--border); }
   .sp-deskItem:first-of-type { border-top: none; padding-top: 0; }
   .sp-blockHead { display: flex; align-items: center; gap: 9px; padding-bottom: 9px; margin-bottom: 13px;
-    border-bottom: 2px solid oklch(0.5 0.12 var(--sp-h, 260) / 0.45); }
+    cursor: pointer; border-bottom: 2px solid oklch(0.5 0.12 var(--sp-h, 260) / 0.45); }
   /* the ONLY drag handle: text anywhere else on the block selects, it never moves the block */
   .sp-grip { margin-left: auto; flex: none; padding: 0 4px; font-size: 15px; line-height: 1;
     color: oklch(0.5 0.02 260); cursor: grab; user-select: none; }
@@ -1593,10 +1595,8 @@
   .sp-needDim { opacity: .5; }
   /* --- decision --- */
   .sp-attnReason { margin-bottom: 10px; }
-  /* prose never runs the full width of a wide page: ~90 characters is where a line stays readable,
-     the block itself still spans the page */
-  .sp-prose, .sp-desc, .sp-attnReason, .sp-deskItem, .sp-lede, .sp-block .md-p, .sp-block p,
-  .sp-block li { max-width: 92ch; }
+  /* no reading measure here: a line capped inside a block that spans the row leaves the rest of
+     the row empty, and the hole reads worse than the long line does */
   .sp-prose p { margin: 0 0 8px; }
   .sp-q { border-top: 1px solid var(--border); padding: 12px 0 2px; }
   .sp-q:first-of-type { border-top: none; padding-top: 0; }
@@ -1624,10 +1624,12 @@
   .sp-linkList dt { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
                     color: oklch(0.62 0.02 260); white-space: nowrap; }
   .sp-linkList dd { margin: 0; min-width: 0; display: flex; align-items: baseline; gap: 10px; }
+  .sp-linkList .sp-linkCopy { margin-left: auto; }
   .sp-linkList a { color: var(--accent); font-weight: 600; text-decoration: none;
                    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sp-linkList a:hover { text-decoration: underline; }
   .sp-linkMeta { font-size: 12px; color: var(--dim); white-space: nowrap; }
+  .sp-linkNone { color: oklch(0.62 0.02 260); font-weight: 600; }
   .sp-linkCopy { font: inherit; font-size: 10.5px; padding: 1px 7px; border-radius: 6px; cursor: pointer;
                  color: oklch(0.7 0.02 260); background: oklch(0.26 0.012 260); border: 1px solid oklch(0.34 0.01 260); }
   .sp-linkCopy:hover { color: var(--text); border-color: oklch(0.45 0.02 260); }
@@ -1637,13 +1639,17 @@
   /* --- numbers --- */
   .sp-nums { display: flex; flex-wrap: wrap; gap: 0; border: 1px solid var(--border); border-radius: 10px;
              overflow: hidden; }
-  .sp-numCell { flex: 1 1 200px; padding: 12px 16px; border-right: 1px solid var(--border); }
+  .sp-numCell { flex: 1 1 180px; padding: 12px 16px; border-right: 1px solid var(--border); }
+  .sp-numCell:first-child { flex: 3 1 460px; }
   .sp-numCell:last-child { border-right: none; }
   .sp-numLbl { font-size: 10.5px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase;
     color: var(--dim); }
   .sp-numVal { font-family: var(--mono); font-size: 19px; margin: 5px 0 2px; }
+  /* a size written as a sentence is prose, not a figure — mono at 19px wraps it mid-phrase */
+  .sp-numVal.long { font-family: inherit; font-size: 14.5px; line-height: 1.45; font-weight: 600; }
   .sp-numVal.dim { color: var(--dim); font-size: 15px; }
   .sp-numSub { font-size: 11.5px; color: var(--dim); }
+  .sp-clamp3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .sp-numCell details { margin-top: 8px; }
   .sp-numCell summary { cursor: pointer; font-size: 11px; font-weight: 700; letter-spacing: .05em;
     text-transform: uppercase; color: var(--accent); }
@@ -2009,6 +2015,8 @@ function ageOpacity(ts) {
 }
 //: a uuid is unreadable in a feed; 8 chars is enough to recognise and to click
 const shortId = id => { const s = String(id || ""); return s.length > 12 ? s.slice(0, 8) + "…" : s; };
+//: a silent cut reads as the end of the sentence — every truncation ends in an ellipsis
+const clip = (t, n) => { const s = String(t ?? ""); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
 /* The change-log spans the whole PROFILE, so a feed row can name a lane on a board we are not
    looking at. A hermes column id is "<board>:<lane>" — say the lane, not the id. */
 const laneOf = colId =>
@@ -3806,7 +3814,7 @@ function renderReportList(title, rows, cardId, kind) {
           const label = esc(k.replace(/_/g, " "));
           const val = typeof v === "string" ? md(v) : Array.isArray(v)
             ? v.map(renderInlineItem).join("<br>")
-            : esc(JSON.stringify(v, null, 1).slice(0, 200));
+            : esc(clip(JSON.stringify(v, null, 1), 200));
           return `<span class="objKey">${label}</span><span class="objVal">${val}</span>`;
         }).join("")}</div>`
       : "";
@@ -3995,7 +4003,7 @@ function statusLine(card, ext, claim, missing) {
      two panes away is what makes a card feel like it suggests nothing. */
   const ho = wr.handoff && typeof wr.handoff === "object" ? wr.handoff : {};
   // stripMd: this sentence is plain text (esc'd on render), so raw `**`/backticks would show
-  const short = t => { t = stripMd(t); return t.length > 150 ? t.slice(0, 148) + "…" : t; };
+  const short = t => clip(stripMd(t), 150);
   const doNext = ho.explicit_instruction || ho.instruction || ho.next || ho.text || "";
   const nextActor = ho.next_actor ? String(ho.next_actor).split(":").pop() : "";
   /* The gate is `card.checks` — the declared contract, resolved with evidence. `wr.checks` is
@@ -4769,7 +4777,7 @@ function renderOverview(card, ext, activity, sessions, claim, ticketKey) {
 
   const aboutLine = isReportSectionEmpty(wr.about) ? "" : stripMd(reportText(wr.about)).replace(/\s+/g, " ").trim();
   if (ticketKey || aboutLine) {
-    const short = aboutLine.length > 200 ? aboutLine.slice(0, 198) + "…" : aboutLine;
+    const short = clip(aboutLine, 200);
     blocks.push(`<div class="ovLabel">${ticketKey ? `<span class="ovKey">${esc(ticketKey)}</span>` : ""}${
       short ? `<span class="ovLabelText">${esc(short)}</span>` : ""}</div>`);
   }
@@ -6007,7 +6015,7 @@ function digest(e, audit = false) {
   const card = dashCards.find(c => c.id === cardId);
   const lane = (lastBoard ? lastBoard.columns : []).find(c => c.id === d.column_id);
   const kind = `${e.entity}.${e.op}`;
-  const short = s => { s = String(s || ""); return s.length > 90 ? s.slice(0, 88) + "…" : s; };
+  const short = s => clip(s, 90);
   switch (kind) {
     case "card.moved":
       return { label: d.forced ? "FORCED" : "moved", hue: d.forced ? 25 : 220, cardId,
@@ -6352,7 +6360,7 @@ function storyBeat(e) {
   const cardId = d.card_id || e.entity_id;
   const who = String(e.actor || "?").split(":").pop();
   const beat = (verb, hue, extra = {}) => ({ who, verb, hue, cardId, e, ...extra });
-  const short = t => { t = stripMd(String(t || "")); return t.length > 100 ? t.slice(0, 98) + "…" : t; };
+  const short = t => clip(stripMd(t), 100);
   switch (`${e.entity}.${e.op}`) {
     case "card.created":  return beat("created it", 200, { fold: "created" });
     // `claimed` is deliberately NOT a beat: the lease shows up twice already — live in ACTIVE
@@ -6901,7 +6909,7 @@ function logEntryEl(e) {
   if (JSON_LINE.test(text) || /^\s*"[\w_]+":/.test(text) || /^\s*[\]}],?\s*$/.test(text)) {
     div.classList.add("raw");
     div.innerHTML = clock + `<div class="lebody">${head}<code>${
-      esc(text.length > 160 ? text.slice(0, 158) + "…" : text)}</code></div>`;
+      esc(clip(text, 160))}</code></div>`;
     return div;
   }
   div.innerHTML = clock + `<div class="lebody">${head}<div class="lemd">${md(text)}</div></div>`;
@@ -7327,7 +7335,7 @@ function spReferencesPanel(ctx, questions) {
   if (!tokens.length) return "";
   const rows = tokens.map(t => {
     const v = spResolveToken(ctx, t);
-    return `<dt>${esc(t)}</dt><dd>${v ? esc(String(v)).slice(0, 220) : "<i>unresolved</i>"}</dd>`;
+    return `<dt>${esc(t)}</dt><dd>${v ? esc(clip(v, 220)) : "<i>unresolved</i>"}</dd>`;
   }).join("");
   return `<div class="sp-refs"><h5>References — what the codes mean</h5><dl>${rows}</dl></div>`;
 }
@@ -7397,11 +7405,11 @@ function spContextPanel(ctx) {
       const col = colsById.get((e.data || {}).column_id);
       rows.push({ ts: e.ts, actor: e.actor, what: `moved to "${col ? col.name : "?"}"` });
     } else if (e.entity === "attention" && e.op === "raised") {
-      rows.push({ ts: e.ts, actor: e.actor, what: `raised attention — ${stripMd(String((e.data || {}).reason || "")).slice(0, 80)}` });
+      rows.push({ ts: e.ts, actor: e.actor, what: `raised attention — ${clip(stripMd((e.data || {}).reason || ""), 300)}` });
     }
   }
   for (const c of comments || []) {
-    if (c.created_at) rows.push({ ts: c.created_at, actor: c.author, what: `commented: "${stripMd(String(c.body || "")).slice(0, 80)}"` });
+    if (c.created_at) rows.push({ ts: c.created_at, actor: c.author, what: `commented: "${clip(stripMd(c.body || ""), 300)}"` });
   }
   rows.sort((a, b) => new Date(a.ts) - new Date(b.ts));
   const tlRows = rows.slice(-6).map(r =>
@@ -7417,7 +7425,8 @@ function spContextPanel(ctx) {
 
 function spHeader(id, title, sub) {
   const bid = SP_BID[id] || [260, "•"];
-  return `<div class="sp-blockHead" style="--sp-h:${bid[0]}">
+  return `<div class="sp-blockHead" style="--sp-h:${bid[0]}" title="click to fold this block">
+    <span class="sp-fold">▾</span>
     <span class="sp-chip">${bid[1]}</span><span class="sp-blockTitle">${esc(title)}</span>
     ${sub ? `<span class="sp-blockSub">${esc(sub)}</span>` : ""}
     <span class="sp-grip" title="drag to move this block">⠿</span>
@@ -7651,7 +7660,7 @@ function spNumbers(ctx) {
         ${rows.length ? `<table class="sp-tbl">${rows.map(r => `<tr><td>${esc(r[0])}</td><td class="mono">${esc(r[1])}</td></tr>`).join("")}</table>` : ""}
         ${foot ? `<div class="sp-detFoot">${esc(foot)}</div>` : ""}</details>`;
     }
-    cells.push(`<div class="sp-numCell"><div class="sp-numLbl">Estimate</div><div class="sp-numVal">${esc(head) || "—"}</div>${sub ? `<div class="sp-numSub">${esc(sub)}</div>` : ""}${details}</div>`);
+    cells.push(`<div class="sp-numCell"><div class="sp-numLbl">Estimate</div><div class="sp-numVal${String(head).length > 26 ? " long" : ""}">${esc(head) || "—"}</div>${sub ? `<div class="sp-numSub">${esc(sub)}</div>` : ""}${details}</div>`);
   } else {
     cells.push(`<div class="sp-numCell"><div class="sp-numLbl">Estimate</div><div class="sp-numVal dim">—</div><div class="sp-numSub">no estimate filed</div></div>`);
   }
@@ -7689,7 +7698,7 @@ function spVerification(ctx) {
       return `<div class="sp-chk">${pill(meta, status)}
         ${c.key ? `<span class="mono">${esc(c.key)}</span>` : ""}
         <span class="sp-chkTxt">${c.text ? esc(c.text) : ""}</span>
-        <span class="sp-chkEv">${c.evidence ? esc(stripMd(String(c.evidence)).slice(0, 200)) : "no evidence recorded"}</span>
+        <span class="sp-chkEv">${c.evidence ? esc(clip(stripMd(c.evidence), 300)) : "no evidence recorded"}</span>
       </div>`;
     }).join("");
   }
@@ -7707,10 +7716,11 @@ function spWork(ctx) {
   const cap = 8, shown = findings.slice(0, cap);
   const findRows = shown.map(f => {
     const sev = SEV[normStatus(f.severity || f.sev)];
-    const head = f.title || f.summary || "";
-    const body = f.detail || f.details || f.text || f.scenario || "";
+    const detail = f.detail || f.details || f.text || f.scenario || "";
+    const head = f.title || f.summary || detail;
+    const body = (f.title || f.summary) ? detail : "";
     return `<tr><td>${sev ? pill(sev, f.severity || f.sev) : ""}</td><td class="mono">${esc(f.id || "")}</td>
-      <td>${esc(head)}${body ? `<div class="sp-numSub">${esc(String(body).slice(0, 200))}</div>` : ""}</td></tr>`;
+      <td>${esc(head)}${body ? `<div class="sp-numSub sp-clamp3">${esc(body)}</div>` : ""}</td></tr>`;
   }).join("");
   const more = findings.length > cap ? `<div class="sp-numSub">+${findings.length - cap} more</div>` : "";
   const plan = planRows(wr.plan || []);
@@ -7907,39 +7917,78 @@ const SP_BLOCKS = {
    request, the card's own tailnet address, and whatever else was attached. The ticket comes
    from ext.jira, then the origin stamp, then a /browse/ attachment; the MR from the report
    (deriveMrInfo). Rendered only when there is at least one link. */
+/* A bare ticket key becomes a link only from an address the board already holds: the board's own
+   `kanban_pro.ticket_base`, or another card's stamped url with the same key prefix. No key prefix
+   is ever mapped to a tracker in here. */
+function ticketBaseFor(key) {
+  const pfx = String(key || "").split("-")[0];
+  if (!pfx) return "";
+  const boardBase = ((lastBoard || {}).ext || {})["kanban_pro.ticket_base"];
+  if (boardBase) return String(boardBase).replace(/\/*$/, "/");
+  for (const c of dashCards || []) {
+    const m = String(((c.ext || {}).jira || {}).url || "").match(/^(https?:\/\/.+\/browse\/)([A-Z][A-Z0-9]+)-\d+/);
+    if (m && m[2] === pfx) return m[1];
+  }
+  return "";
+}
+
+/* Where a message about this card was actually sent: the address recorded on the ask itself, on
+   the waiting stamp, or on a reply the card posted. A reply marked posted with no address is
+   reported as exactly that — the send happened, the pointer to it was never written down. */
+function spAskLink(card, ext, wr) {
+  for (const q of (wr.questions || [])) if (q && q.url) return { url: String(q.url), label: `the ask (${q.id || "question"})`, meta: q.asked_at ? `asked ${String(q.asked_at).slice(0, 10)}` : "" };
+  const stamp = ext["kanban_pro.waiting"] || {};
+  if (stamp.url) return { url: String(stamp.url), label: "the ask", meta: stamp.on ? `waiting on ${String(stamp.on).split(":").pop()}` : "" };
+  const pc = ((wr.handoff && typeof wr.handoff === "object" ? wr.handoff : {}).proposed_comment) || {};
+  const state = String(pc.state || "").toLowerCase();
+  if (pc.url) return { url: String(pc.url), label: "our comment", meta: state };
+  if (state === "posted") return { url: "", label: "our comment went out", meta: `${pc.target ? `on ${pc.target}, ` : ""}address not recorded` };
+  if (state === "draft" && pc.text) return { url: "", label: "a reply is drafted", meta: "not sent yet" };
+  return null;
+}
+
 function spLinks(ctx) {
   const { card, ext, wr } = ctx;
   const rows = [];
   const atts = Array.isArray(card.attachments) ? card.attachments : [];
   const jira = ext.jira || {};
   const origin = ext["kanban_pro.origin"] || {};
-  const ticketUrl = jira.url || (origin.url && /\/browse\//.test(origin.url) ? origin.url : "")
+  const key = jira.key || (card.title.match(/\b([A-Z]{2,}-\d+)\b/) || [])[1] || "";
+  let ticketUrl = jira.url || (origin.url && /\/browse\//.test(origin.url) ? origin.url : "")
     || ((atts.find(a => /\/browse\//.test(String(a.url || ""))) || {}).url || "");
-  if (ticketUrl) {
-    const key = jira.key || (ticketUrl.match(/\/browse\/([A-Z][A-Z0-9]+-\d+)/) || [])[1] || "ticket";
+  if (!ticketUrl && key) ticketUrl = (b => b ? b + key : "")(ticketBaseFor(key));
+  if (ticketUrl || key) {
     const meta = [jira.status, jira.assignee ? `assigned ${jira.assignee}` : ""].filter(Boolean).join(" · ");
-    rows.push(["Jira", ticketUrl, key, meta]);
+    rows.push({ what: "Ticket", url: ticketUrl, label: key || "ticket",
+                meta: ticketUrl ? meta : "no address on this card or this board" });
   }
+  const ask = spAskLink(card, ext, wr);
+  if (ask) rows.push({ what: "Ask", url: ask.url, label: ask.label, meta: ask.meta });
   const ho = wr.handoff && typeof wr.handoff === "object" ? wr.handoff : {};
   const { mrIid, mrState, mrLink } = deriveMrInfo(ho, card);
   if (mrLink) {
     const form = isCreateForm(mrLink);
-    rows.push(["MR", mrLink, form ? "not opened yet — creation form" : (mrIid ? `!${mrIid}` : "merge request"),
-               form ? "" : String(mrState || "")]);
+    rows.push({ what: "MR", url: mrLink, label: form ? "not opened yet — creation form" : (mrIid ? `!${mrIid}` : "merge request"),
+                meta: form ? "" : String(mrState || "") });
+  } else if (ho.branch) {
+    rows.push({ what: "MR", url: "", label: "no merge request yet", meta: `branch ${ho.branch}` });
   }
-  rows.push(["Card", `${location.origin}/#board=${encodeURIComponent(boardId)}&card=${encodeURIComponent(card.id)}`,
-             card.id.slice(0, 12), "this card, by address"]);
+  rows.push({ what: "Card", url: `${location.origin}/#board=${encodeURIComponent(boardId)}&card=${encodeURIComponent(card.id)}`,
+              label: card.id.slice(0, 12), meta: "this card, by address" });
   for (const a of atts) {
     const url = String(a.url || "");
     if (!url || url === ticketUrl || url === mrLink) continue;
-    rows.push(["Also", url, a.title || url.replace(/^https?:\/\//, ""), ""]);
+    rows.push({ what: "Also", url, label: a.title || url.replace(/^https?:\/\//, ""), meta: "" });
   }
   return `<div class="sp-block sp-links">
-    ${spHeader("links", "Links", "the ticket, the MR, this card")}
-    <dl class="sp-linkList">${rows.map(([what, url, label, meta]) => `
-      <dt>${esc(what)}</dt>
-      <dd><a href="${esc(url)}" target="_blank" rel="noopener">${esc(label)}</a>${meta ? `<span class="sp-linkMeta">${esc(meta)}</span>` : ""}
-          <button type="button" class="sp-linkCopy" data-url="${esc(url)}" title="copy the address">copy</button></dd>`).join("")}
+    ${spHeader("links", "Links", "the ticket, the ask, the MR, this card")}
+    <dl class="sp-linkList">${rows.map(r => `
+      <dt>${esc(r.what)}</dt>
+      <dd>${r.url
+        ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.label)}</a>`
+        : `<span class="sp-linkNone">${esc(r.label)}</span>`}${
+        r.meta ? `<span class="sp-linkMeta">${esc(r.meta)}</span>` : ""}${
+        r.url ? `<button type="button" class="sp-linkCopy" data-url="${esc(r.url)}" title="copy the address">copy</button>` : ""}</dd>`).join("")}
     </dl>
   </div>`;
 }
@@ -7967,8 +8016,11 @@ function spRenderOrder(situation, tmpl, interrupt, promote, needsOnDesk) {
   return { order: resolved, custom: true };
 }
 
+//: folded blocks are remembered by block id, so a section you never read stays shut on every card
+const SP_FOLD_KEY = "kanban-pro-sp-folded";
 function spBlockWrap(id, html) {
-  return `<div class="sp-blockWrap" data-block-id="${esc(id)}">${html}</div>`;
+  const folded = storedSet(SP_FOLD_KEY).has(id) ? " sp-folded" : "";
+  return `<div class="sp-blockWrap${folded}" data-block-id="${esc(id)}">${html}</div>`;
 }
 
 function renderSituationPage() {
@@ -8031,6 +8083,13 @@ function renderSituationPage() {
 
 function spWireBlockActions(ctx) {
   const cardId = ctx.card.id;
+  document.querySelectorAll("#spBlocks .sp-blockHead").forEach(h => {
+    h.addEventListener("click", ev => {
+      if (ev.target.closest(".sp-grip") || String(getSelection() || "").length) return;
+      const wrap = h.closest(".sp-blockWrap"), id = wrap.dataset.blockId;
+      wrap.classList.toggle("sp-folded", toggleStored(SP_FOLD_KEY, id).has(id));
+    });
+  });
   // every confirm() repeats the SAME sentence the button's own dim consequence line already
   // shows — Jan's complaint was not knowing what a press would do, so the two must never drift
   document.querySelectorAll("#spBlocks .sp-optBtn").forEach(b => {
