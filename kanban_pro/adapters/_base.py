@@ -75,7 +75,7 @@ class BaseAdapter:
     async def get_card(self, card_id: str) -> Card:
         raise self._not_supported("get_card")
 
-    async def create_card(self, card: Card) -> Card:
+    async def create_card(self, card: Card, *, overwrite: bool = False) -> Card:
         raise self._not_supported("create_card")
 
     async def update_card(self, card_id: str, patch: CardPatch) -> Card:
