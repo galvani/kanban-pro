@@ -148,7 +148,7 @@ class RoutingBackend:
                 return route.backend
         return self._default
 
-    def capabilities_for(self, board_id: str) -> frozenset[Capability]:
+    async def capabilities_for(self, board_id: str) -> frozenset[Capability]:
         """The HONEST per-board answer. `self.capabilities` alone is the default's —
         an unresolved call goes there, so it is the right thing to advertise as THE
         capability set, but it is not what a routed board actually offers."""

@@ -150,6 +150,7 @@ update_card(card_id, {"ext": {"session": {
 - `answer_work_report_question(card_id, question_id, answer, hold_roles?)` — Answer a work_report question; return the updated work report.
 - `archive_card(card_id)` — Archive a card (soft, recoverable — the default way to remove one).
 - `archive_stale(board_id, days?, categories?, dry_run?)` — Archive cards on this board that nobody has touched in `days`, and report which.
+- `capabilities(board_id?)` — Per-capability fulfilment: `native`, `polyfilled`, or `unavailable` (SPEC decision 2).
 - `card_outline(card_id)` — The card with its bulk removed and NAMED — use this when you must be certain you have
 - `card_part(card_id, part)` — One piece `card_outline` withheld: `check:<key>` or `work_report:<section>`.
 - `claim_card(card_id, ttl_seconds?, owner?)` — Atomically lease a card so no other agent picks it up (visible in list_work).

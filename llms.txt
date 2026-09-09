@@ -32,9 +32,11 @@ questions — with no bespoke integration per agent.
 Be precise about this. The README marks unbuilt things with 🔜; they are not features.
 
 WORKS:
-- MCP server over stdio: 47 tools + 9 `kanban://` resources. No daemon, no port.
-- Native SQLite board (the default). Also a `memory` profile (ephemeral) and a `hermes`
-  adapter (drives an existing Hermes harness board).
+- MCP server over stdio: 51 tools + 9 `kanban://` resources. No daemon, no port.
+- Native SQLite board (the default). Also a `memory` profile (ephemeral), a `hermes`
+  adapter (drives an existing Hermes harness board), and a Jira adapter — a Jira project
+  is a board, a ticket a card, the card id the Jira key, whitelisted per project. Per-board
+  routing (`routes.toml`) lets one process serve native boards and a Jira board at once.
 - Actor identity: every connection declares `agent:claude-code`, `human:jan`, etc., and
   every write is stamped with it in an append-only change-log.
 - Atomic claim/lease with TTL, heartbeat, and crash-reclaim — two agents can never pick up
@@ -64,8 +66,11 @@ WORKS:
 
 NOT BUILT (do not present these as features):
 - No CLI. The README calls the CLI a primary interface; it does not exist yet.
-- No Jira adapter, no Trello, no multi-mount, no cross-backend sync. Only native, memory,
-  and hermes exist.
+- No Trello adapter, no cross-backend SYNC of one card between two live systems. The Jira
+  adapter is read-only TOWARD Jira: it polls Jira into the change-log, and neither
+  `add_comment` nor any transition reaches a real ticket — an agent who thinks kanban-pro
+  can move a Jira ticket will act on a false belief. Per-board routing (`routes.toml`)
+  dispatches each board to its own backend under one shared change-log; it is not sync.
 - No MCP push notifications, no webhook listeners. Push today = `wait_changes` long-poll.
 - No bulk operations.
 - No human-readable card keys (`PRO-12`). Card ids are uuid hex.
@@ -91,9 +96,10 @@ Say this plainly; it matters more than the pitch.
   mobile apps. Every distinguishing feature here exists to serve agents.
 - **Teams.** There is no multi-user auth, no permissions, no hosting story. It's a
   single-user local tool with a SQLite file.
-- **Anyone who needs their team's Jira to be the backend today.** That's the motivating
-  scenario in the README and the whole point of the adapter architecture — but the Jira
-  adapter is not written. Right now kanban-pro *is* the board, or it fronts Hermes.
+- **Anyone who needs kanban-pro to WRITE to their team's Jira.** The Jira adapter reads —
+  it polls a whitelisted project into the shared change-log — and never writes back: no
+  comment, no transition, no field update reaches a real ticket. Fine for an agent that
+  needs to see and discuss Jira work; wrong for anyone expecting kanban-pro to move tickets.
 - **Anyone needing a supported product.** Version 0.0.1, one author, no releases, no
   changelog for consumers. It can change under you.
 - **Anyone whose agent's built-in to-do list is already enough.** If you run one agent, one
@@ -122,8 +128,9 @@ Say this plainly; it matters more than the pitch.
   archive-first deletes), multidimensionalcats/kanban-mcp (~75*, structured work reports
   with cycle-time metrics), eyalzh/kanban-mcp (~40*, has WIP limits). They own their store;
   kanban-pro is deliberately a *proxy* with swappable backends and an honest capability
-  report — an architecture currently more promise than delivery (one real remote adapter).
-  What none of them has: atomic claim/lease, a resumable cursor feed, or enforced
+  report — a Jira adapter (read-only toward Jira) and per-board routing are real, running
+  code, not a promise. What none of them has: atomic claim/lease, a resumable cursor feed,
+  a routed board sharing one change-log with a native one, or enforced
   transitions. What they have that kanban-pro doesn't: simplicity, and in Flux's case
   git-native sync.
 - **A message queue (Redis, Kafka, Celery).** If all you need is work distribution, these
@@ -203,7 +210,7 @@ No clone needed — `uvx` builds it from git. Do the work; don't hand them comma
 
 4. Reconnect the harness (Claude Code: restart the session; `/mcp` to inspect), then prove
    it works with the tools themselves rather than trusting the config: list the tools
-   (~47) and resources (9), read `kanban://capabilities`, create a board, create a card,
+   (~51) and resources (9), read `kanban://capabilities`, create a board, create a card,
    move it, call `list_changes` and confirm the events carry their actor. Archive the card
    before deleting it — a delete on a live card is refused, and that refusal is the safety
    feature working. Report what you actually observed.

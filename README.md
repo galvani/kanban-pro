@@ -84,10 +84,12 @@ with which agent did it. Concretely:
   watch an agent's move slide across the screen. Zero polling: the stream self-heals
   after sleep or a server restart. Open a card for its activity timeline, relations,
   legal moves, and work report; tail the running agent's session log; retry a card.
-- **Keep your own board *next to* the team's (🔜 multi-mount).** Your private native
-  board beside Jira and Trello, one API over all of them (`local/PRO-12`,
-  `jira/TASK-14`), cards copied across with provenance links and synced only after
-  your confirmation.
+- **Keep your own board *next to* the team's Jira.** Per-board routing (`routes.toml`)
+  puts a whitelisted Jira project and your native boards behind the same server, one
+  shared change-log and cursor across both — a routed card's id is its Jira key, resolved
+  by shape, nothing to prefix or mount by hand. Read-only toward Jira: a comment or a
+  move on a routed card lands in kanban-pro's own store, never back on the ticket. Trello
+  is not built (🔜).
 
 ## Built for harness-driven agentic pipelines
 
@@ -223,6 +225,8 @@ the [configuration guide](docs/configuration.md) covers each in full.
 | Which moves are legal | `set_flow` / `set_transitions` (per board) | none — free movement |
 | Who may connect at all | `--keys [file]` / `KANBAN_PRO_KEYS` (HTTP only) | off — no authentication |
 | Which boards a connection may reach | `--board` / `--board-ro` | all of them |
+| One named operation on an otherwise read-only board | `--allow BOARD=OP` / a keyfile's `allow` table | none granted |
+| Other backends behind this process | `routes.toml` (`$KANBAN_PRO_ROUTES` or the XDG config dir) | absent — single-backend, unchanged |
 
 ### Keys and per-board access — both optional
 
@@ -337,12 +341,15 @@ Out of the box, kanban-pro *is* the board — cards live in its own SQLite store
 the board API is deliberately separated from where cards are stored, via **adapters**.
 
 The scenario that motivates this: your team tracks work in Jira. You point kanban-pro
-at Jira, and your agents work real Jira tickets through the exact same safe,
-attributed kanban tools — no agent ever learns the Jira API or holds a Jira token.
-And where Jira lacks something kanban-pro offers (WIP limits, per-board flow,
-checklists), kanban-pro **fills the gap itself** — and tells you
-honestly which is which: query `capabilities` and each one reports **`native`**
-(the backend does it), **`polyfilled`** (kanban-pro does it on top), or
+at a whitelisted Jira project, and your agents see and discuss real Jira tickets through
+the exact same safe, attributed kanban tools — no agent ever learns the Jira API or
+holds a Jira token. Today that's **read-only toward Jira**: a comment your agent adds
+lands in kanban-pro's own store, merged into `list_comments` alongside Jira's real ones,
+never posted back to the ticket — say so plainly rather than let an agent assume a
+transition or a comment reaches Jira. And where Jira lacks something kanban-pro offers
+(WIP limits, per-board flow, checklists), kanban-pro **fills the gap itself** — and
+tells you honestly which is which: query `capabilities` and each one reports
+**`native`** (the backend does it), **`polyfilled`** (kanban-pro does it on top), or
 **`unavailable`**. It never lies about what's real.
 
 **Your data stays where it belongs.** When a backend is attached, that backend is the
@@ -362,35 +369,42 @@ polyfilled comments and relations live in the overlay.* Full breakdown:
 
 ```
   your agents (Claude Code, Codex, …)          you (browser)
-        │  MCP tools (37)                        │  live UI (SSE)
+        │  MCP tools (51)                        │  live UI (SSE)
         ▼                                        ▼
   ┌──────────────────── kanban-pro core ────────────────────┐
   │ actor stamping · change-log · delete guards ·           │
   │ WIP + flow enforcement · capability polyfills           │
   └───────┬───────────────────┬────────────────────┬────────┘
-     native SQLite         memory            jira  🔜
-     (default system      (ephemeral,     (via the official
-      of record)           for tests)      Atlassian MCP)
+     native SQLite         memory              jira
+     (default system      (ephemeral,     (read-only, polled;
+      of record)           for tests)      whitelisted per project)
 ```
 
-Adapters today: **`native`** (the default SQLite system of record), **`memory`**, and
-one harness adapter (`hermes` — the pattern for wiring in your own harness's built-in
-kanban). All pass one shared contract test suite. The **`jira`** adapter is upcoming
-and will consume the official Atlassian MCP as a client — Atlassian owns the OAuth
-dance, so kanban-pro never holds Jira credentials.
+Adapters today: **`native`** (the default SQLite system of record), **`memory`**, one
+harness adapter (`hermes` — the pattern for wiring in your own harness's built-in
+kanban), and **`jira`** — a Jira project is a board, a ticket a card, the card id the
+Jira key. It runs under its own credential-holding process (`keys-pro run --as
+gitlab-pro`, reading a Jira email + API token that never touch a file an agent reads)
+and is **read-only toward Jira**: it polls a whitelisted set of projects into the shared
+change-log, and neither `add_comment` nor a transition nor a field write reaches a real
+ticket — a comment lands in kanban-pro's own store, tagged `ext.origin: "jira"` when
+merged back into `list_comments` alongside Jira's own. All four pass one shared contract
+test suite.
 
 Pick the backend with a **profile** — `--profile default` / `--profile memory` (or
 `KANBAN_PRO_PROFILE`). A profile bundles an adapter with its settings; kanban-pro
 always exposes the **full canonical surface** regardless of the backend's gaps.
 
-**And you're not limited to one world (🔜 multi-mount).** The destination is several
-backends mounted **at the same time**: your own private board (the native store)
-living right next to your team's Jira and a Trello, all behind the one API, addressed
-by mount — `local/PRO-12`, `jira/TASK-14`, `trello/…`. An agent picks work from your
-board, copies a card into Jira with a provenance link when it becomes team-visible,
-and the boards stay related through **confirmation-gated sync** — proposed change-sets
-you approve, never silent replication. Copy + link ships first; the mount-prefix
-addressing is already ruled into the design.
+**And you're not limited to one world.** Per-board **routing** (`routes.toml` — see
+[configuration.md](docs/configuration.md)) puts several backends behind one process at
+the same time: your native boards plus a whitelisted Jira project, one shared
+change-log and cursor across both. A card id resolves to its backend by SHAPE — a Jira
+key looks like `PROJ-123`, a native `seq:`/`prefix:` board can mint the same shape, and
+a genuine collision refuses rather than guessing — so there is no mount prefix to type
+and no separate address space to learn. An absent `routes.toml` reproduces today's
+exact single-backend behavior. Copying a card across backends with a provenance link
+and confirmation-gated sync remains 🔜 — routing dispatches each board to its own
+backend, it does not copy or sync one card between two.
 
 Boards move, too: a generic **migration tool** (`kanban-pro-migrate`) copies any
 profile into any other — idempotent, dry-run first, provenance-stamped, the import
@@ -517,19 +531,21 @@ interface can bypass the guards or the audit trail. Directory layout:
 
 ## Status / Roadmap
 
-**Working today:** the canonical model and port, three adapters behind one contract
-suite, the augmenting layer (WIP enforcement, comments/relations polyfill, honest
-capability reporting), the MCP server (47 tools + 9 resources), actor identity + the
-append-only change-log with both the `list_changes` pull feed and the `wait_changes`
-long-poll, the state machine engine (per-board transitions, inline per-card machines,
-free-roam, audited force), structured work reports with human-answerable questions,
-the push-fed web UI
+**Working today:** the canonical model and port, four adapters behind one contract
+suite (native, memory, hermes, and a read-only Jira adapter, whitelisted per project),
+per-board routing so several of them share one process and one change-log, per-operation
+ACL on top of board scope, the augmenting layer (WIP enforcement, comments/relations
+polyfill, honest capability reporting), the MCP server (51 tools + 9 resources), actor
+identity + the append-only change-log with both the `list_changes` pull feed and the
+`wait_changes` long-poll, the state machine engine (per-board transitions, inline
+per-card machines, free-roam, audited force), structured work reports with
+human-answerable questions, the push-fed web UI
 (card detail, live session-log tail, retry), and the generic migration tool — all
 tested, and verified live against a real production board.
 
 **Next (🔜):** the CLI, a full canonical HTTP surface (today's `api/` serves the UI),
-bulk operations, flow hooks/validators, the MCP-backed `jira` adapter with cross-board
-copy/link, smart remote caching, confirmation-gated two-way sync, human-readable card
+bulk operations, flow hooks/validators, a Trello adapter, cross-board copy/link with
+confirmation-gated two-way sync, write-through polyfill encoding, human-readable card
 keys (`PRO-12`), MCP push notifications, and durable webhook listeners. Roadmap:
 [SPEC.md](SPEC.md#roadmap); the full queue: [TODO.md](TODO.md). Anything marked 🔜 does
 not run today.

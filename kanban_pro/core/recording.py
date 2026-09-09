@@ -40,6 +40,7 @@ from .augment import AugmentingBackend
 from .augment import fulfilments as _fulfilments
 from .dedupe import DedupeStore
 from .flow import FREE_ROAM, SCHEME_EXT_KEY, TransitionInfo
+from .routing import RoutingBackend
 from .work import Claim, ClaimStore, WorkItem, WorkQueue
 
 #: ext key the work report lives under. Duplicated from core.work_report (which imports THIS
@@ -112,6 +113,15 @@ class RecordingBackend:
 
     def fulfilments(self) -> dict[Capability, Fulfilment]:
         return _fulfilments(self._inner)
+
+    async def capabilities_for(self, board_id: str) -> frozenset[Capability]:
+        """Delegates to `RoutingBackend.capabilities_for` — meaningful only when routing is
+        configured. `__getattr__` cannot carry this like it does everything not defined here
+        explicitly, because this class defines no such fallback; every method that must cross
+        this layer is named, same as `fulfilments` above and `transitions` below."""
+        if not isinstance(self._inner, RoutingBackend):
+            raise NotSupported("capabilities_for needs a routed backend")
+        return await self._inner.capabilities_for(board_id)
 
     async def transitions(self, card_id: str, board_id: str | None = None) -> TransitionInfo:
         """Read-only — delegated to the augmenting layer, never recorded."""

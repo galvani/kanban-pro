@@ -208,6 +208,45 @@ fails open, and a scope that silently leaks is worse than none.
 
 Omit both flags and the connection is unconfined, which is what every client gets by default.
 
+### Routing — serving more than one backend from one process
+
+By default a process serves exactly one backend: whatever `--profile` names. `routes.toml`
+adds others alongside it — today, a whitelisted Jira project — so one process can serve
+native boards and a Jira board at once, sharing the same change-log and cursor:
+
+```toml
+# ~/.config/kanban-pro/routes.toml   — path is $KANBAN_PRO_ROUTES, or the XDG config dir
+[routes.PROJ]
+adapter = "jira"
+base_url = "https://your-domain.atlassian.net"
+project_keys = ["PROJ"]            # whitelist; empty (or the key omitted) refuses everything
+email_env = "GITLAB_PRO_JIRA_EMAIL"    # default shown — the env var naming the account email
+token_env = "GITLAB_PRO_JIRA_TOKEN"    # default shown — the env var naming the API token
+poll_minutes = 5                   # default shown — how often changed issues are polled in
+```
+
+**An absent `routes.toml` reproduces today's exact single-backend behavior** — this is a
+deliberate on switch, not a default worth relying on by omission: no route is built, no
+`RoutingBackend` layer exists, and nothing here is even read from disk.
+
+The Jira adapter is **read-only toward Jira**. It polls (`core/polling.py` — no webhooks)
+the whitelisted projects into the shared change-log; it does not declare the `comments`
+capability toward Jira, so `add_comment` on a routed card polyfills into kanban-pro's own
+store instead of posting to the ticket, merged back into `list_comments` in time order and
+tagged `ext.origin: "jira"` so the two streams stay distinguishable. It does not declare
+`custom_fields` either — Jira has nowhere to hold kanban-pro's `ext`.
+
+**Credentials never sit in a file an agent reads.** The process serving a Jira board needs
+`GITLAB_PRO_JIRA_EMAIL` and `GITLAB_PRO_JIRA_TOKEN` (or whatever `email_env`/`token_env`
+name) in its environment — run it under a secrets manager (e.g. `keys-pro run --as
+gitlab-pro -- kanban-pro-mcp …`), never inline in `routes.toml` or the shell profile.
+
+A card id resolves to its backend by SHAPE: a Jira issue key (`PROJ-123`) and a native
+`seq:`/`prefix:` board's minted id can look identical, so a genuine collision refuses and
+names every board it could be — narrowed to what the caller may see, never revealing a
+board outside its scope. Pass `board_id` to `get_card` to say which one you mean and skip
+the ambiguity check entirely.
+
 ### Where state is kept
 
 Beside the board itself, kanban-pro keeps three per-profile SQLite files in the same data

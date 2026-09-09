@@ -152,6 +152,17 @@ async def _card_addressed() -> None:
     assert native_card.title == "d1"
 
 
+def test_capabilities_for_reports_the_routed_boards_own_set() -> None:
+    asyncio.run(_capabilities_for())
+
+
+async def _capabilities_for() -> None:
+    default, remote, router, _ = await _world()
+    assert await router.capabilities_for("REM") == remote.capabilities
+    assert await router.capabilities_for("default") == default.capabilities
+    assert remote.capabilities != default.capabilities  # the two answers must actually differ
+
+
 def test_ambiguity_refuses_naming_both_boards() -> None:
     asyncio.run(_ambiguity_refuses())
 

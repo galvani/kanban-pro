@@ -4,7 +4,7 @@ Every operation exists once in `core/` over the `KanbanBackend` port and is proj
 three surfaces (SPEC decision 5 + "Consuming kanban-pro"):
 
 - **MCP tools** (primary) — one tool per operation, schema generated from the domain
-  models. **47 tools + 9 resources today.**
+  models. **51 tools + 9 resources today.**
 - **CLI** (primary) — `kanban-pro <resource> <verb> [flags]`. _(planned — no `cli/` yet)_
 - **HTTP** (secondary) — `kanban_pro/api/` exists but serves the **web UI** (board
   snapshot, SSE, card detail, move/comment/answer/retry), not the full canonical
@@ -439,12 +439,12 @@ everything at connect time — no per-backend code.
 
 ### Tools (one per operation)
 
-Snake-case names matching the operations above — **47 tools**, the live surface:
+Snake-case names matching the operations above — **51 tools**, the live surface:
 
 ```
 list_boards, get_board, create_board, update_board, delete_board,
 list_columns, create_column, update_column, delete_column,
-list_cards, get_card, create_card, update_card,
+list_cards, get_card, create_card, update_card, card_outline, card_part,
 declare_checks, record_check_result, retract_check,
 record_work_report, answer_work_report_question, finish_card,
 move_card, list_transitions, list_flows,
@@ -454,7 +454,7 @@ list_comments, add_comment, delete_comment,
 list_relations, add_relation, delete_relation,
 list_work, claim_card, heartbeat_claim, release_claim,
 raise_attention, clear_attention,
-list_changes, wait_changes
+list_changes, wait_changes, capabilities
 ```
 
 Each event on the feed carries `seq` (next cursor), `ts`, `actor` (decision 10),

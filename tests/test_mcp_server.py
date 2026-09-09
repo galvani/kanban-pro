@@ -15,10 +15,11 @@ from mcp.server.fastmcp.exceptions import ToolError
 
 import kanban_pro.mcp as kmcp
 from kanban_pro.adapters.memory import MemoryBackend
-from kanban_pro.core import AugmentingBackend, ChangeLog, RecordingBackend
+from kanban_pro.core import AugmentingBackend, ChangeLog, RecordingBackend, Route, RoutingBackend
 from kanban_pro.core.protected import internal_write
 from kanban_pro.core.work_report import WORK_REPORT_VERSION
 from kanban_pro.domain import Board, Card, CardPatch, CheckStatus, Column, Comment, Placement
+from kanban_pro.ports import Capability
 
 
 @pytest.fixture(autouse=True)
@@ -61,7 +62,7 @@ def test_tools_registered_match_methods_doc() -> None:
         "list_changes", "list_transitions", "list_flows",
         "set_flow", "set_transitions", "clear_flow", "init_board", "set_check_gate",
         "list_work", "claim_card", "heartbeat_claim", "release_claim",
-        "raise_attention", "clear_attention", "wait_changes",
+        "raise_attention", "clear_attention", "wait_changes", "capabilities",
     }  # fmt: skip
     assert tools == expected
 
@@ -403,6 +404,63 @@ async def _capabilities_resource_reports_fulfilment() -> None:
 
 def test_capabilities_resource_reports_fulfilment() -> None:
     asyncio.run(_capabilities_resource_reports_fulfilment())
+
+
+async def _capabilities_tool_matches_resource_process_wide() -> None:
+    resource = json.loads(await kmcp.capabilities_resource())
+    assert await kmcp.capabilities() == resource["capabilities"]
+
+
+def test_capabilities_tool_matches_resource_process_wide() -> None:
+    asyncio.run(_capabilities_tool_matches_resource_process_wide())
+
+
+async def _capabilities_tool_without_routing_falls_back_to_process_wide() -> None:
+    """No `routes.toml` means no `RoutingBackend` layer at all (see `config.routes_path`), so
+    `capabilities_for` does not exist anywhere in the stack. board_id must still get an
+    honest answer — the process-wide one, since there is only one backend to ask."""
+    board = await kmcp.create_board(Board(name="B", columns=[Column(name="todo")]))
+    assert await kmcp.capabilities(board.id) == await kmcp.capabilities()
+
+
+def test_capabilities_tool_without_routing_falls_back_to_process_wide() -> None:
+    asyncio.run(_capabilities_tool_without_routing_falls_back_to_process_wide())
+
+
+async def _capabilities_tool_without_routing_still_checks_the_board_exists() -> None:
+    with pytest.raises(ToolError):
+        await kmcp.capabilities("no-such-board")
+
+
+def test_capabilities_tool_without_routing_still_checks_the_board_exists() -> None:
+    asyncio.run(_capabilities_tool_without_routing_still_checks_the_board_exists())
+
+
+class _FakeRoutedAdapter:
+    """Just enough of a backend for `RoutingBackend.capabilities_for`: it never calls
+    anything but `.capabilities` when resolving by board id."""
+
+    capabilities = frozenset({Capability.LABELS})
+
+
+async def _capabilities_tool_answers_per_routed_board() -> None:
+    default = MemoryBackend()
+    await default.create_board(Board(id="default", name="default", columns=[Column(name="todo")]))
+    route = Route(
+        backend=_FakeRoutedAdapter(), boards=frozenset({"REM"}), owns_card_id=lambda cid: False
+    )
+    router = RoutingBackend(default, [route])
+    kmcp.configure(RecordingBackend(router, ChangeLog(), "agent:test"), "memory")
+
+    default_caps = await kmcp.capabilities("default")
+    routed_caps = await kmcp.capabilities("REM")
+    assert default_caps != routed_caps
+    assert routed_caps["labels"] == "native"
+    assert routed_caps["comments"] == "unavailable"  # the fake route never declares it
+
+
+def test_capabilities_tool_answers_per_routed_board() -> None:
+    asyncio.run(_capabilities_tool_answers_per_routed_board())
 
 
 def test_server_ships_orientation_instructions() -> None:

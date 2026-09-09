@@ -49,6 +49,7 @@ _READS = frozenset(
         "list_work",
         "transitions",
         "fulfilments",
+        "capabilities_for",
         "heartbeat_claim",  # renews an existing lease; it asserts no new fact about the world
     }
 )

@@ -1,11 +1,12 @@
 # kanban-pro — adapter structure
 
 How adapters are organized so that adding a backend (Hermes, Jira, Trello…) is a small,
-consistent job. Grounded in the two existing adapters (`memory`, `native`).
+consistent job. Grounded in the existing adapters (`memory`, `native`, `hermes`, `jira`).
 **Status:** `BaseAdapter` (`adapters/_base.py`), the augmenting layer
 (`core/augment.py` — WIP enforcement + comments/relations overlay slice), and the shared
-contract suite (`tests/contract_suite.py`) are implemented; remote-adapter layout and
-rate-limit descriptors apply from the first remote adapter on.
+contract suite (`tests/contract_suite.py`) are implemented; the remote-adapter package
+layout and rate-limit descriptors below apply as of `jira`, the first adapter built to
+this exact shape.
 
 ## Two kinds of adapter
 
@@ -148,5 +149,7 @@ we guarantee every adapter behaves identically at the port.
 
 1. `core/` augmenting layer + `BaseAdapter` (unblocks thin adapters).
 2. Extract the shared contract test suite; point memory + native at it.
-3. First remote adapter = `hermes` (after confirming its real API surface).
-4. Then `jira` (package layout, the workflow/transition-rich case).
+3. First remote adapter = `hermes`.
+4. Then `jira` (package layout, the workflow/transition-rich case) — read-only toward
+   Jira, whitelisted per project; per-board routing (`core/routing.py`) lets it and the
+   native boards share one process and one change-log.

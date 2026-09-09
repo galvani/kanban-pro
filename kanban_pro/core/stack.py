@@ -28,7 +28,7 @@ from typing import Protocol
 from kanban_pro.core.flow import TransitionInfo
 from kanban_pro.core.work import Claim, WorkQueue
 from kanban_pro.domain import Board, Card, Column, Comment, Relation
-from kanban_pro.ports import KanbanBackend
+from kanban_pro.ports import Capability, KanbanBackend
 
 
 class CoreBackend(KanbanBackend, Protocol):
@@ -65,6 +65,9 @@ class CoreBackend(KanbanBackend, Protocol):
         force: bool = False,
     ) -> Card: ...
     async def transitions(self, card_id: str, board_id: str | None = None) -> TransitionInfo: ...
+
+    # --- routing: the honest per-board answer `capabilities` (the attribute) can't give ---
+    async def capabilities_for(self, board_id: str) -> frozenset[Capability]: ...
 
     # --- attention: the routable "a human has to decide this" flag ---
     async def raise_attention(

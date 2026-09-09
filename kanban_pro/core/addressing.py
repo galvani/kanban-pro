@@ -36,6 +36,7 @@ BOARD_PARAM = {
     "list_relations_for_board": "board_id",
     "move_card": "to_board_id",
     "remove_placement": "board_id",
+    "capabilities_for": "board_id",
 }
 
 #: Methods addressed by a card id — resolved to boards through the card's placements.

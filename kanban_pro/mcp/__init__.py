@@ -12,7 +12,7 @@ event notifications (decision 9) land at v1/v2.
 Runs on stdio: `kanban-pro-mcp [--profile NAME]` or `python -m kanban_pro.mcp`.
 Logs go to stderr (stdout is the JSON-RPC channel — never print to it).
 
-Two tool surfaces exist. The default (`kanban-pro-mcp`) exposes the full 47-tool set. The
+Two tool surfaces exist. The default (`kanban-pro-mcp`) exposes the full 51-tool set. The
 worker surface (`kanban-pro-mcp-lite`, or `kanban-pro-mcp --surface worker`) trims it to the
 read/comment/move + claim/check/report/finish loop a card worker needs — no board/column/flow
 management, no card create/delete — and ships a matching short instructions block, so the
@@ -33,6 +33,7 @@ import shutil
 from collections.abc import Awaitable
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
@@ -95,7 +96,7 @@ from kanban_pro.domain import (
     Placement,
     Relation,
 )
-from kanban_pro.ports import KanbanError, NotFound, Unauthorized
+from kanban_pro.ports import KanbanError, NotFound, NotSupported, Unauthorized
 
 logger = logging.getLogger("kanban_pro.mcp")
 
@@ -201,16 +202,21 @@ You may be confined to certain boards, and you cannot widen it:
   there is no argument, board setting or `force` that changes them.
 - A board you may READ but not write refuses writes and says which; a board outside your
   scope is not listed by `list_boards`, not in your `list_work`, and not in the change feed.
-  So a board you cannot see is a board you should treat as none of your business.
+  So a board you cannot see is a board you should treat as none of your business. A key can
+  also be granted single named operations (e.g. `add_comment`) on a board it otherwise only
+  reads — call `capabilities(board_id)` if you are unsure what a board actually lets you do.
+- A board can refuse a specific operation outright, for every key including an unconfined
+  one — that is the board's own setting, not your scope, and no grant overrides it.
 - `list_boards` returning [] means you were granted no board at all — that is a
   misconfigured key, not an empty server. Say so and stop; do not go looking for a way in.
 - If a call is refused for scope, that is the board working. Report it, name the board you
   needed, and let the operator fix the grant.
 
 Reading the world: `kanban://capabilities` says what this backend can actually do
-(native / polyfilled / unavailable), and reports the server's `version`. `list_changes(since)`
-and `wait_changes(since)` are the event feed — `since=-1` probes the current cursor without
-replaying history.
+(native / polyfilled / unavailable), and reports the server's `version`; the `capabilities`
+tool answers the same question mid-task, and for one board when passed `board_id`.
+`list_changes(since)` and `wait_changes(since)` are the event feed — `since=-1` probes the
+current cursor without replaying history.
 """
 
 #: The worker-facing instructions. Same rules as INSTRUCTIONS, minus everything a card worker
@@ -254,7 +260,7 @@ class _Surface:
 
     `tools=None` means the full surface (everything registered at import). Applied in `main()`
     at startup, so the import-time instance — what the UI, the tool-ref generator and the
-    tool-count test read — always stays the full 47-tool set regardless of this."""
+    tool-count test read — always stays the full 51-tool set regardless of this."""
 
     tools: frozenset[str] | None
     instructions: str
@@ -379,7 +385,7 @@ def _apply_surface(name: str) -> None:
     Called from `main()` at startup, before the server runs. It mutates the module-level
     `mcp` instance only for THIS process, so a server launched with `--surface worker` exposes
     the worker tool set and a short worker instructions, while the import-time instance that the
-    UI, the tool-ref generator and the tool-count test read stays the full 47-tool set. That is
+    UI, the tool-ref generator and the tool-count test read stays the full 51-tool set. That is
     what keeps a lite server from drifting the generated docs or the suite.
 
     It rebuilds the live tool map from the import-time snapshot (original objects, original
@@ -1403,6 +1409,32 @@ async def wait_changes(
     )
 
 
+@mcp.tool(annotations=_RO)
+async def capabilities(board_id: str | None = None) -> dict[str, str]:
+    """Per-capability fulfilment: `native`, `polyfilled`, or `unavailable` (SPEC decision 2).
+
+    Omit `board_id` for the process-wide answer `kanban://capabilities` also carries — a
+    harness reads that resource once, on connect. Pass `board_id` mid-task to ask about one
+    board instead, honestly: a routed board (a Jira project, say) can offer a different set
+    than the process's default, and this is how you find out before relying on an operation
+    it does not actually support."""
+    backend = await _get_backend()
+    if board_id is None:
+        fulfilments = core.fulfilments(backend)
+    else:
+        try:
+            board_caps = await backend.capabilities_for(board_id)
+        except NotSupported:
+            # No routes.toml, so no RoutingBackend layer exists to answer per board — every
+            # board shares the one backend. `get_board` still confirms board_id is real and
+            # in THIS connection's scope, the same way any other board-addressed read would.
+            await _call(backend.get_board(board_id))
+            fulfilments = core.fulfilments(backend)
+        else:
+            fulfilments = core.fulfilments(SimpleNamespace(capabilities=board_caps))
+    return {cap.name.lower(): fulfilment.name.lower() for cap, fulfilment in fulfilments.items()}
+
+
 # --- resources ---
 
 
@@ -1850,7 +1882,7 @@ def main(default_surface: str = "full") -> None:
         default=default_surface,
         choices=sorted(SURFACES),
         help=(
-            "which tools this connection exposes. 'full' (default) is the whole 47-tool "
+            "which tools this connection exposes. 'full' (default) is the whole 51-tool "
             "surface. 'worker' trims it to the read/comment/move + claim/check/report/finish "
             "loop a card worker needs — no board/column/flow management, no card create/delete "
             "— cutting the on-connect context roughly in half. 'planner' is the worker set plus "

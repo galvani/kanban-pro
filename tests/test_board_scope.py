@@ -19,6 +19,7 @@ from kanban_pro.core import (
     BoardScopeBackend,
     ChangeLog,
     RecordingBackend,
+    RoutingBackend,
     ScopedChangeLog,
     ScopeViolation,
     WorkQueue,
@@ -100,6 +101,30 @@ async def _own_board_works() -> None:
     assert made.id
     ok = await conn.add_comment(Comment(card_id="v1", author="agent:verde", body="hi"))
     assert ok.card_id == "v1"
+
+
+def test_capabilities_for_answers_for_a_readable_board() -> None:
+    asyncio.run(_capabilities_for_readable())
+
+
+async def _capabilities_for_readable() -> None:
+    store, _ = await _world()
+    router = RoutingBackend(store)
+    conn = _scoped(router)
+    assert await conn.capabilities_for("verde") == store.capabilities
+
+
+def test_capabilities_for_refuses_a_board_outside_the_scope() -> None:
+    asyncio.run(_capabilities_for_out_of_scope())
+
+
+async def _capabilities_for_out_of_scope() -> None:
+    """Same rule as every other board-addressed read: out of scope is refused, not answered
+    and not silently narrowed — a caller must not learn what an unreachable board offers."""
+    store, _ = await _world()
+    router = RoutingBackend(store)
+    conn = _scoped(router)
+    await _refused(lambda: conn.capabilities_for("default"))
 
 
 def test_a_card_on_both_boards_is_reachable() -> None:
