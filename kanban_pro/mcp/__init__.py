@@ -50,6 +50,7 @@ from kanban_pro.auth import (
     current_principal,
     default_keys_path,
     issue_key,
+    validate_grants,
 )
 from kanban_pro.config import ACTOR_ENV, PROFILE_ENV, PrincipalBackends, build_backend
 from kanban_pro.core.actor_policy import ANONYMOUS_WRITES_EXT_KEY
@@ -334,6 +335,7 @@ _profile: str | None = None
 _actor: str | None = None
 _write_boards: frozenset[str] | None = None
 _read_boards: frozenset[str] | None = None
+_allow: frozenset[tuple[str, str]] = frozenset()
 #: Set only when this process serves API keys. Then the actor and the board scope come from
 #: the key on each request instead of from the flags above — see `kanban_pro.auth`.
 _principals: PrincipalBackends | None = None
@@ -346,15 +348,17 @@ def configure(
     write_boards: frozenset[str] | None = None,
     read_boards: frozenset[str] | None = None,
     keyed: bool = False,
+    allow: frozenset[tuple[str, str]] = frozenset(),
 ) -> None:
     """Bind the backend tools dispatch to (startup wiring + tests).
 
     `keyed=True` switches this process to per-request identity: every call must then arrive
     with a principal bound, and the flags above stop being the identity of anything.
     """
-    global _backend, _profile, _actor, _write_boards, _read_boards, _principals
+    global _backend, _profile, _actor, _write_boards, _read_boards, _allow, _principals
     _backend, _profile, _actor = backend, profile, actor
     _write_boards, _read_boards = write_boards, read_boards
+    _allow = allow
     # Rebuilt rather than kept: a reconfigure that left the old per-principal backends in
     # place would serve the previous process wiring to any key already seen — and in tests,
     # the previous test's store.
@@ -414,7 +418,7 @@ async def _get_backend() -> core.CoreBackend:
             )
         return await _principals.get(principal)
     if _backend is None:
-        _backend = await build_backend(_profile, _actor, _write_boards, _read_boards)
+        _backend = await build_backend(_profile, _actor, _write_boards, _read_boards, _allow)
         logger.info(
             "backend built: profile=%s actor=%s rw=%s ro=%s",
             _profile or "default",
@@ -1882,6 +1886,18 @@ def main(default_surface: str = "full") -> None:
         ),
     )
     parser.add_argument(
+        "--allow",
+        action="append",
+        default=None,
+        metavar="BOARD=OPERATION",
+        help=(
+            "grant this connection one operation (repeatable) on a board it can otherwise "
+            "only READ (--board-ro) — e.g. --allow signals=add_comment. `--board` already "
+            "grants every operation on its own boards, so naming one of those here is "
+            "refused rather than silently narrowing nothing"
+        ),
+    )
+    parser.add_argument(
         "--print-config",
         choices=["claude", "codex", "opencode", "hermes"],
         default=None,
@@ -1992,11 +2008,23 @@ def main(default_surface: str = "full") -> None:
     write_boards = frozenset(args.board) if args.board else None
     read_boards = frozenset(args.board_ro) if args.board_ro else None
 
+    allow_grants: dict[str, list[str]] = {}
+    for item in args.allow or []:
+        board, sep, op = item.partition("=")
+        if not sep or not board or not op:
+            parser.error(f"--allow needs BOARD=OPERATION, got {item!r}")
+        allow_grants.setdefault(board, []).append(op)
+    allow: frozenset[tuple[str, str]] = frozenset()
+    try:
+        allow = validate_grants(allow_grants, write_boards, read_boards)
+    except KeyRingError as exc:
+        parser.error(str(exc))
+
     if args.issue_key:
         actor = args.actor or os.environ.get(ACTOR_ENV)
         if not actor:
             parser.error("--issue-key needs the --actor the key will write as")
-        print(issue_key(args.issue_key, actor, args.board, args.board_ro))
+        print(issue_key(args.issue_key, actor, args.board, args.board_ro, allow_grants))
         return
 
     # stderr only — stdout carries JSON-RPC.
@@ -2018,7 +2046,15 @@ def main(default_surface: str = "full") -> None:
             parser.error(str(exc))
 
     _apply_surface(args.surface)
-    configure(None, args.profile, args.actor, write_boards, read_boards, keyed=keyring is not None)
+    configure(
+        None,
+        args.profile,
+        args.actor,
+        write_boards,
+        read_boards,
+        keyed=keyring is not None,
+        allow=allow,
+    )
     if args.http:
         # Refuse anonymous writes at STARTUP rather than at the first write. Over
         # stdio an actorless server is merely useless; over HTTP it is a listening

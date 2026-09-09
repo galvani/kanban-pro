@@ -66,6 +66,7 @@ from typing import Any
 from urllib.parse import unquote
 
 from kanban_pro.core import is_anonymous
+from kanban_pro.core.addressing import COMPOSITE_OPERATIONS, GRANTABLE_OPERATIONS
 from kanban_pro.ports import Unauthorized
 
 logger = logging.getLogger("kanban_pro.auth")
@@ -108,6 +109,11 @@ class Principal:
     #: None = unconfined (no scope written in the keyfile). See the module docstring.
     write_boards: frozenset[str] | None = None
     read_boards: frozenset[str] | None = None
+    #: (board_id, operation) pairs this key may perform on a board it can otherwise only
+    #: READ. A frozenset of tuples, not a dict — `Principal` is frozen and hashed as the
+    #: backend cache key, and a dict is unhashable. Never widens a read; `write` already
+    #: grants every operation on its own boards, so this only ever narrows a `read` board.
+    allow: frozenset[tuple[str, str]] = frozenset()
 
     @property
     def scope_summary(self) -> str:
@@ -263,19 +269,19 @@ def _parse_entry(label: str, entry: Any, path: str | Path) -> tuple[Principal, s
             f'keyfile {path}: [keys.{label}] needs `actor = "kind:name"` '
             f"(e.g. agent:verde, human:jan); got {actor!r}"
         )
-    write, read = entry.get("write"), entry.get("read")
+    write, read, allow = entry.get("write"), entry.get("read"), entry.get("allow")
     for field, value in (("write", write), ("read", read)):
         if value is not None and not _is_str_list(value):
             raise KeyRingError(
                 f"keyfile {path}: [keys.{label}] `{field}` must be a list of board ids"
             )
-    unknown = set(entry) - {"token", "actor", "write", "read"}
+    unknown = set(entry) - {"token", "actor", "write", "read", "allow"}
     if unknown:
         # Silently ignoring `writes = [...]` would leave a key with the scope the operator
         # THINKS they wrote nowhere in effect — the failure this module exists to prevent.
         raise KeyRingError(
             f"keyfile {path}: [keys.{label}] has unknown field(s) {sorted(unknown)}; "
-            f"known: token, actor, write, read"
+            f"known: token, actor, write, read, allow"
         )
 
     write, read = list(write or ()), list(read or ())
@@ -288,12 +294,79 @@ def _parse_entry(label: str, entry: Any, path: str | Path) -> tuple[Principal, s
             f'`write`. "read every board, write some" is not supported — either list the '
             f'boards to read, or use `write = ["{ALL_BOARDS}"]` for an unconfined key.'
         )
+    try:
+        grants = validate_grants(allow, None if ALL_BOARDS in write else write, read)
+    except KeyRingError as exc:
+        raise KeyRingError(f"keyfile {path}: [keys.{label}] {exc}") from exc
     if ALL_BOARDS in write:
         # The ONLY way to be unconfined, and it has to be typed out. See the module docstring.
-        return Principal(label, actor, None, None), token
+        return Principal(label, actor, None, None, grants), token
     # No boards named = no boards reachable. NOT "every board": a key whose scope the operator
     # forgot, mistyped, or has not written yet must reach nothing at all.
-    return Principal(label, actor, frozenset(write), frozenset(read)), token
+    return Principal(label, actor, frozenset(write), frozenset(read), grants), token
+
+
+def validate_grants(
+    allow: Any,
+    write: Iterable[str] | None,
+    read: Iterable[str] | None,
+) -> frozenset[tuple[str, str]]:
+    """Validate a `board -> [operation, …]` table against a key's write/read scope, and
+    flatten it into the `(board, operation)` pairs `BoardScopeBackend` enforces.
+
+    `write=None` means unconfined (`write = ["*"]` in a keyfile, or no `--board` at the
+    stdio flags). Shared by the keyfile loader and `--allow` so the two paths cannot drift
+    into disagreeing about what a grant means.
+    """
+    if not allow:
+        return frozenset()
+    if not isinstance(allow, dict) or not all(
+        isinstance(board, str) and _is_str_list(ops) for board, ops in allow.items()
+    ):
+        raise KeyRingError("`allow` must be a table of board id -> list of operation names")
+    if write is None:
+        # An unconfined key can already do everything `allow` would name, so `allow` beside
+        # it narrows nothing — the operator almost certainly believed it did.
+        raise KeyRingError(
+            "`allow` beside an unconfined write scope grants nothing new. Confine `write` "
+            "to only the boards that should stay fully open, and use `allow` for the rest."
+        )
+    write_set, read_set = set(write), set(read or ())
+    grants: set[tuple[str, str]] = set()
+    for board, ops in allow.items():
+        if board in write_set:
+            # `write` already grants every operation on this board, so `allow` beside it
+            # narrows nothing — the fix is to move the board, not to keep both.
+            raise KeyRingError(
+                f"`allow` names board {board!r}, which is already in `write` — `write` "
+                f"already grants every operation there. Move {board!r} from `write` to "
+                f"`read` to make `allow` the whole grant."
+            )
+        if board not in read_set:
+            raise KeyRingError(
+                f"`allow` names board {board!r}, which is in neither `read` nor `write` — "
+                f"add it to `read` first."
+            )
+        for op in ops:
+            if op in COMPOSITE_OPERATIONS:
+                # It loads, it reads as a grant, and it would enforce nothing — the guard is
+                # an attribute decorator and this name is not an attribute. Refuse, and name
+                # the calls it is actually made of.
+                raise KeyRingError(
+                    f"`allow` names {op!r} for board {board!r}, which is not a single gated "
+                    f"operation: it is composed of calls the guard sees under their own names "
+                    f"({', '.join(sorted(GRANTABLE_OPERATIONS)[:3])}, …). Granting it would "
+                    f"grant nothing at all. Name the operations it performs instead."
+                )
+            if op not in GRANTABLE_OPERATIONS:
+                sample = ", ".join(sorted(GRANTABLE_OPERATIONS)[:5])
+                raise KeyRingError(
+                    f"`allow` names unknown operation {op!r} for board {board!r}; a grantable "
+                    f"operation is one this layer can resolve to a board — valid names include "
+                    f"{sample}, …"
+                )
+            grants.add((board, op))
+    return frozenset(grants)
 
 
 def _is_str_list(value: Any) -> bool:
@@ -314,6 +387,7 @@ def issue_key(
     actor: str,
     write: Iterable[str] | None = None,
     read: Iterable[str] | None = None,
+    allow: dict[str, list[str]] | None = None,
 ) -> str:
     """A keyfile stanza with a fresh token, for `--issue-key`.
 
@@ -334,6 +408,12 @@ def issue_key(
         lines.append("read = [" + ", ".join(f'"{b}"' for b in sorted(read)) + "]")
     if boards == [ALL_BOARDS]:
         lines.append(f"# `{ALL_BOARDS}` = every board. Name boards instead to confine this key.")
+    if allow:
+        stanzas = []
+        for board, ops in sorted(allow.items()):
+            op_list = ", ".join(f'"{op}"' for op in sorted(ops))
+            stanzas.append(f'"{board}" = [{op_list}]')
+        lines.append(f"allow = {{ {', '.join(stanzas)} }}")
     return "\n".join(lines)
 
 
@@ -470,4 +550,5 @@ __all__ = [
     "issue_key",
     "reset_principal",
     "set_principal",
+    "validate_grants",
 ]

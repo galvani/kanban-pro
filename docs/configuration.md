@@ -106,6 +106,12 @@ read  = ["shared"]           # may read only
 token = "kp_…"
 actor = "agent:reporter"
 read  = ["shared"]           # `read` with no `write` = a read-only key
+
+[keys.triage]
+token = "kp_…"
+actor = "agent:triage"
+read  = ["shared"]           # read-only on `shared`, EXCEPT for one grant:
+allow = { shared = ["add_comment"] }   # may add_comment there, nothing else
 ```
 
 **Two rules, and they are the whole policy.**
@@ -123,6 +129,22 @@ from `list_boards`, from `list_work` and from the change feed — a confined age
 know it exists. `read` with no `write` is a read-only key. "Read every board, write some" is
 not expressible in the scope layer, so `read = ["*"]` alongside a narrower `write` is
 refused at load rather than quietly granted as something narrower.
+
+**`allow` — one operation on an otherwise read-only board.** `write = [board]` still grants
+every operation there; `allow` is for the narrower case, a key that may only comment, or
+only move cards, on a board it can otherwise only read. Each board in `allow` must already
+be in `read` (add it there first) and must NOT also be in `write` (that grants everything
+already, so `allow` beside it narrows nothing — the keyfile is refused at load rather than
+silently doing less than it looks like). The operation names are the same ones the server
+resolves a call to a board by; an unresolvable one is refused rather than accepted as dead
+text. Over stdio the equivalent is `--allow BOARD=OPERATION` (repeatable), validated by the
+same rules.
+
+**A board can refuse an operation outright, and no key overrides it.** Set
+`board.ext["kanban_pro.denied_operations"]` (via `update_board`) to a list of operation
+names, and that board refuses them from every caller — an unconfined key included. It is a
+property of the board, not of any key, so it lives beside the board's other settings
+(`update_board`), not in the keyfile.
 
 Generate a key rather than inventing one — the stanza is printed, never written, because
 the file is yours and holds other secrets:

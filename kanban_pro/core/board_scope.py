@@ -31,62 +31,11 @@ boards are untouched.
 from __future__ import annotations
 
 import functools
-import inspect
 from typing import Any
 
-from kanban_pro.core.actor_policy import _READS
+from kanban_pro.core import addressing
 from kanban_pro.core.changelog import ChangeEvent, ChangeLog, WaitResult
 from kanban_pro.ports import Conflict
-
-#: Methods that take the board id as a parameter — name of that parameter.
-#: `move_card` names it `to_board_id`; a move is checked against BOTH the card's current
-#: boards and the destination, so a scoped agent cannot push a card out of its own lane.
-_BOARD_PARAM = {
-    "get_board": "board_id",
-    "update_board": "board_id",
-    "delete_board": "board_id",
-    "list_columns": "board_id",
-    "create_column": "board_id",
-    "set_flow": "board_id",
-    "list_cards": "board_id",
-    "list_relations_for_board": "board_id",
-    "move_card": "to_board_id",
-    "remove_placement": "board_id",
-}
-
-#: Methods addressed by a card id — resolved to boards through the card's placements.
-#: Covers the decorator stack above the port (checks, work reports, attention), which is
-#: why this is a set of NAMES rather than anything derived from the port protocol.
-_CARD_PARAM = {
-    "get_card": "card_id",
-    "update_card": "card_id",
-    "archive_card": "card_id",
-    "unarchive_card": "card_id",
-    "delete_card": "card_id",
-    "add_placement": "card_id",
-    "list_comments": "card_id",
-    "list_relations": "card_id",
-    "claim_card": "card_id",
-    "release_claim": "card_id",
-    "heartbeat_claim": "card_id",
-    "finish_card": "card_id",
-    "declare_checks": "card_id",
-    "retract_check": "card_id",
-    "record_check_result": "card_id",
-    "record_work_report": "card_id",
-    "answer_work_report_question": "card_id",
-    "raise_attention": "card_id",
-    "clear_attention": "card_id",
-    "set_check_gate": "card_id",
-    "transitions": "card_id",
-    "list_transitions": "card_id",
-    "fulfilments": "card_id",
-    "copy_card": "card_id",
-    "add_relation": "card_id",
-}
-
-#: Reads that name nothing and leak nothing — safe to pass through untouched.
-_UNADDRESSED_READS = frozenset({"capabilities"})
 
 
 class ScopeViolation(Conflict):
@@ -105,6 +54,12 @@ class BoardScopeBackend:
     `write_boards=None` means unconfined (every existing client, including Jan's own).
     `read_boards` defaults to the writable set and is always a SUPERSET of it: a board you
     may write is a board you may read.
+
+    `allow` narrows the OTHER direction: `(board_id, operation)` pairs this connection may
+    perform on a board it can otherwise only READ — see `kanban_pro.auth` for how a keyfile
+    or `--allow` populates it. It never widens a read; only `_require`'s write path consults
+    it. `label` names the key in a refusal, when known, so "may only X on Y" points at the
+    key to fix rather than at "this connection".
     """
 
     def __init__(
@@ -112,6 +67,8 @@ class BoardScopeBackend:
         inner: Any,
         write_boards: frozenset[str] | None,
         read_boards: frozenset[str] | None = None,
+        allow: frozenset[tuple[str, str]] = frozenset(),
+        label: str | None = None,
     ) -> None:
         self._inner = inner
         self._write = write_boards
@@ -120,6 +77,8 @@ class BoardScopeBackend:
         self._read = (
             None if write_boards is None else frozenset(write_boards | (read_boards or frozenset()))
         )
+        self._allow = allow
+        self._label = label
         self.write_boards = self._write
         self.read_boards = self._read
         self.capabilities = inner.capabilities
@@ -133,7 +92,7 @@ class BoardScopeBackend:
         attr = getattr(self._inner, name)
         if self._write is None or name.startswith("_") or not callable(attr):
             return attr
-        if name in _UNADDRESSED_READS:
+        if name in addressing.UNADDRESSED_READS:
             return attr
         return self._guarded(name, attr)
 
@@ -149,90 +108,39 @@ class BoardScopeBackend:
 
         return call
 
-    def _needs_write(self, name: str) -> bool:
-        """Reads are named; everything else is a write.
-
-        Default-deny again, and it reuses ActorPolicyBackend's own list so the two layers
-        cannot drift into disagreeing about what a read is. A method added later counts as a
-        write until someone says otherwise, which is the safe direction to be wrong in.
-        """
-        return name not in _READS
-
-    def _bound(self, attr: Any, args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
-        """Bind the call so a parameter can be read whether it was passed by position
-        or by keyword. Reading `kwargs['board_id']` alone would miss `list_cards('default')`
-        — the positional form every caller actually uses."""
-        try:
-            bound = inspect.signature(attr).bind_partial(*args, **kwargs)
-        except (TypeError, ValueError):
-            return None
-        bound.apply_defaults()
-        return bound.arguments
-
     # ── the decision ────────────────────────────────────────────────────────────
     async def _check(
         self, name: str, attr: Any, args: tuple[Any, ...], kwargs: dict[str, Any]
     ) -> None:
-        bound = self._bound(attr, args, kwargs)
-
-        if name in _BOARD_PARAM and bound is not None:
-            board = bound.get(_BOARD_PARAM[name])
-            if isinstance(board, str):
-                # move_card also has to satisfy the card's own placements, or a scoped
-                # agent could move a card it may not touch INTO its own board.
-                if name == "move_card" and (card_id := bound.get("card_id")):
-                    await self._require_card(name, str(card_id))
-                self._require(name, {board}, self._needs_write(name))
-                return
-
-        if name in _CARD_PARAM and bound is not None:
-            card_id = bound.get(_CARD_PARAM[name])
-            if isinstance(card_id, str):
-                await self._require_card(name, card_id)
-                # add_placement carries the destination board in its Placement object.
-                if name == "add_placement" and (p := bound.get("placement")) is not None:
-                    self._require(name, {str(getattr(p, "board_id", ""))}, True)
-                if name == "add_relation" and (r := bound.get("relation")) is not None:
-                    for end in ("from_card", "to_card"):
-                        if other := getattr(r, end, None):
-                            await self._require_card(name, str(other))
-                return
-
-        if name == "create_card" and bound is not None:
-            card = bound.get("card")
-            placements = getattr(card, "placements", None) or []
-            if placements:
-                self._require(name, {str(p.board_id) for p in placements}, True)
-                return
-
-        if name == "add_comment" and bound is not None:
-            comment = bound.get("comment")
-            if (card_id := getattr(comment, "card_id", None)) is not None:
-                await self._require_card(name, str(card_id))
-                return
-
-        # Unresolvable — refuse. See the module docstring on default-deny.
-        raise ScopeViolation(
-            f"refusing {name!r}: this connection is scoped to {sorted(self._read or ())} and this "
-            f"call could not be resolved to a board, so allowing it would be allowing an "
-            f"unchecked one. If it is legitimate, it needs an entry in core/board_scope.py "
-            f"saying which argument names the board — not a widening of the scope."
-        )
-
-    async def _require_card(self, name: str, card_id: str, need_write: bool | None = None) -> None:
-        """Resolve a card to its boards through placements, and require an overlap.
-
-        A card can sit on several boards at once, so the test is INTERSECTION, not equality:
-        a card on both `verde` and `default` is legitimately verde's to touch.
-        """
-        card = await self._inner.get_card(card_id)
-        write = self._needs_write(name) if need_write is None else need_write
-        self._require(name, {str(p.board_id) for p in (card.placements or [])}, write)
+        reqs = await addressing.requirements(name, attr, args, kwargs, self._inner.get_card)
+        if reqs is None:
+            # Unresolvable — refuse. See the module docstring on default-deny.
+            raise ScopeViolation(
+                f"refusing {name!r}: this connection is scoped to {sorted(self._read or ())} and "
+                f"this call could not be resolved to a board, so allowing it would be allowing an "
+                f"unchecked one. If it is legitimate, it needs an entry in core/addressing.py "
+                f"saying which argument names the board — not a widening of the scope."
+            )
+        for req in reqs:
+            self._require(name, set(req.boards), req.need_write)
 
     def _require(self, name: str, boards: set[str], need_write: bool) -> None:
         allowed = set((self._write if need_write else self._read) or ())
         if boards & allowed:
             return
+        if need_write:
+            granted_here = {b for b, op in self._allow if op == name} & boards
+            if granted_here:
+                return
+            # A grant exists for this board, just not for THIS operation — say precisely
+            # what the key may do instead of the generic "out of scope" refusal below.
+            grants_elsewhere = sorted({op for b, op in self._allow if b in boards})
+            if grants_elsewhere:
+                who = f"key {self._label!r}" if self._label else "this connection"
+                ops = " or ".join(repr(op) for op in grants_elsewhere)
+                raise ScopeViolation(
+                    f"refusing {name!r}: {who} may only {ops} on {sorted(boards)}."
+                )
         reached = sorted(boards) or "no board this layer could name"
         # Say WHICH of the two limits bit. "not writable" and "not visible at all" are
         # different problems with different fixes, and a caller told only "out of scope"
@@ -272,7 +180,7 @@ class BoardScopeBackend:
         while looking like it filtered. Rebuild the queue, and refuse anything whose board
         cannot be read rather than letting it through.
         """
-        bound = self._bound(attr, args, kwargs) or {}
+        bound = addressing.bind(attr, args, kwargs) or {}
         if isinstance(asked := bound.get("board_id"), str):
             self._require("list_work", {asked}, need_write=False)
         queue = await attr(*args, **kwargs)

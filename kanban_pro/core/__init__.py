@@ -15,6 +15,7 @@ from kanban_pro.core.actor_policy import (
     is_anonymous,
     unwrap,
 )
+from kanban_pro.core.addressing import GRANTABLE_OPERATIONS
 from kanban_pro.core.augment import AugmentingBackend, fulfilments
 from kanban_pro.core.board_scope import BoardScopeBackend, ScopedChangeLog, ScopeViolation
 from kanban_pro.core.changelog import ChangeEvent, ChangeLog, WaitResult
@@ -26,6 +27,7 @@ from kanban_pro.core.flow import (
     SCHEME_EXT_KEY,
     TransitionInfo,
 )
+from kanban_pro.core.operation_policy import DENIED_OPERATIONS_EXT_KEY, OperationPolicyBackend
 from kanban_pro.core.recording import (
     ATTENTION_DEFAULT_SEVERITY,
     ATTENTION_EXT_KEY,
@@ -43,6 +45,9 @@ __all__ = [
     "CoreBackend",
     "ActorPolicyBackend",
     "BoardScopeBackend",
+    "DENIED_OPERATIONS_EXT_KEY",
+    "GRANTABLE_OPERATIONS",
+    "OperationPolicyBackend",
     "ScopeViolation",
     "ScopedChangeLog",
     "anonymous_writes_allowed",

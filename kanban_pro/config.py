@@ -31,6 +31,7 @@ from kanban_pro.core import (
     CoreBackend,
     DedupeStore,
     ExtStore,
+    OperationPolicyBackend,
     RecordingBackend,
     ScopedChangeLog,
 )
@@ -138,14 +139,18 @@ class BackendStack:
         actor: str,
         write_boards: frozenset[str] | None = None,
         read_boards: frozenset[str] | None = None,
+        allow: frozenset[tuple[str, str]] = frozenset(),
+        label: str | None = None,
     ) -> BoardScopeBackend:
         """The identity half of the stack:
 
-            BoardScope(ActorPolicy(Recording(<shared inner>, changelog, actor), actor), boards)
+            BoardScope(OperationPolicy(ActorPolicy(Recording(<shared inner>, ...))), boards)
 
         — recording = every write stamped into the per-profile change-log with the actor
         (decisions 9 & 10); actor-policy = an unidentified connection may read but not write
-        (decision 10); board-scope = confinement to the boards this caller may reach.
+        (decision 10); operation-policy = a board's own denylist, which no key or flag can
+        widen past; board-scope = confinement to the boards this caller may reach, narrowed
+        per-operation by `allow`.
         """
         # The change feed is per-PROFILE, so it spans every board in the store. A scoped
         # connection reading it raw would see the other boards' history — and `list_changes`
@@ -163,10 +168,14 @@ class BackendStack:
         # an unidentified connection may read, but its writes would land in the log as
         # `actor: unknown` — audited-looking and unattributable. Refused unless a board opts in.
         identified = ActorPolicyBackend(recording, actor)
+        # Inside the scope layer on purpose: a board the caller cannot even see is refused
+        # for being out of scope, not for being denied — never a pass-through, an unconfined
+        # key is bound here too. See the module docstring in core/operation_policy.py.
+        policed = OperationPolicyBackend(identified)
         # OUTERMOST, and outside the actor layer on purpose: a call outside the scope must be
         # refused before anything asks whether its author was identified. `boards=None` (every
         # existing client, Jan's own connection included) is a transparent pass-through.
-        return BoardScopeBackend(identified, write_boards, read_boards)
+        return BoardScopeBackend(policed, write_boards, read_boards, allow, label)
 
 
 async def open_stack(profile: str | None = None) -> BackendStack:
@@ -204,11 +213,13 @@ async def build_backend(
     actor: str | None = None,
     write_boards: frozenset[str] | None = None,
     read_boards: frozenset[str] | None = None,
+    allow: frozenset[tuple[str, str]] = frozenset(),
+    label: str | None = None,
 ) -> BoardScopeBackend:
     """One process, one identity — the stdio path, and every caller that predates keys."""
     stack = await open_stack(profile)
     return stack.for_principal(
-        actor or os.environ.get(ACTOR_ENV) or "unknown", write_boards, read_boards
+        actor or os.environ.get(ACTOR_ENV) or "unknown", write_boards, read_boards, allow, label
     )
 
 
@@ -238,7 +249,11 @@ class PrincipalBackends:
         # Recomputing under contention is harmless — the decorators are stateless and the
         # state they wrap is the shared stack either way — so no second lock here.
         backend = stack.for_principal(
-            principal.actor, principal.write_boards, principal.read_boards
+            principal.actor,
+            principal.write_boards,
+            principal.read_boards,
+            principal.allow,
+            principal.label,
         )
         self._cache[principal] = backend
         return backend
