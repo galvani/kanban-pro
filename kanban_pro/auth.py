@@ -397,7 +397,11 @@ def issue_key(
     token = TOKEN_PREFIX + secrets.token_urlsafe(32)
     # Always emits a scope. A stanza with none would authenticate and reach no board, and the
     # operator would read the silence as "the key is broken" rather than "I granted nothing".
-    boards = sorted(write or ()) or [ALL_BOARDS]
+    # A read scope with no write one is READ-ONLY: `["*"]` there would hand it every board,
+    # and beside an `allow` the stanza would not even load.
+    boards = sorted(write or ())
+    if not boards and not read:
+        boards = [ALL_BOARDS]
     lines = [
         f"[keys.{label}]",
         f'token = "{token}"',

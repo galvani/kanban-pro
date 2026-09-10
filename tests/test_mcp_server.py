@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import socket
 
 import pytest
 from mcp.server.fastmcp.exceptions import ToolError
@@ -600,3 +601,87 @@ async def _add_comment_refuses_an_ambiguous_or_cardless_call() -> None:
 
 def test_add_comment_refuses_an_ambiguous_or_cardless_call() -> None:
     asyncio.run(_add_comment_refuses_an_ambiguous_or_cardless_call())
+
+
+def test_board_ro_alone_is_read_only_not_unconfined(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`--board-ro X` reads as "may only read X". An unwritten write scope means EVERY
+    board, so leaving it unset here granted the opposite of what the flag says."""
+    seen: dict[str, object] = {}
+    monkeypatch.setattr(
+        kmcp,
+        "configure",
+        lambda *a, **k: seen.update(write=a[3], read=a[4], allow=k.get("allow")),
+    )
+    monkeypatch.setattr(kmcp.mcp, "run", lambda transport="stdio": None)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "kanban-pro-mcp",
+            "--http",
+            "--port",
+            "0",
+            "--actor",
+            "agent:jay",
+            "--board-ro",
+            "signals",
+            "--allow",
+            "signals=add_comment",
+        ],
+    )
+
+    kmcp.main()
+
+    assert seen["write"] == frozenset()
+    assert seen["read"] == frozenset({"signals"})
+    assert seen["allow"] == frozenset({("signals", "add_comment")})
+
+
+def test_several_bind_addresses_become_several_sockets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One keyed server is reached from several container bridges, and uvicorn takes one
+    host — so each address needs its own listening socket, and each its own allowed Host
+    header or the handshake fails after the port answers."""
+    bound: list[tuple[str, int]] = []
+    monkeypatch.setattr(kmcp, "_listen", lambda host, port: bound.append((host, port)))
+    served: dict[str, object] = {}
+
+    class _Server:
+        def __init__(self, config: object) -> None:
+            served["config"] = config
+
+        def run(self, sockets: object = None) -> None:
+            served["sockets"] = sockets
+
+    monkeypatch.setattr("uvicorn.Server", _Server)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "kanban-pro-mcp",
+            "--http",
+            "--port",
+            "8775",
+            "--actor",
+            "agent:verde",
+            "--host",
+            "127.0.0.1",
+            "--host",
+            "172.28.12.1",
+        ],
+    )
+
+    kmcp.main()
+
+    assert bound == [("127.0.0.1", 8775), ("172.28.12.1", 8775)]
+    assert "sockets" in served
+    allowed = kmcp.mcp.settings.transport_security.allowed_hosts
+    assert "127.0.0.1:8775" in allowed
+    assert "172.28.12.1:8775" in allowed
+    assert "host.docker.internal:8775" in allowed
+
+
+def test_a_bind_address_that_is_taken_says_so_and_stops() -> None:
+    """Two servers on one address is a silent half-migration: the old one keeps serving and
+    the new one dies. Name the address that could not be bound."""
+    with socket.create_server(("127.0.0.1", 0)) as taken:
+        port = taken.getsockname()[1]
+        with pytest.raises(SystemExit, match=f"127.0.0.1:{port}"):
+            kmcp._listen("127.0.0.1", port)

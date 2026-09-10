@@ -20,7 +20,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from kanban_pro.api import create_app
-from kanban_pro.auth import COOKIE_NAME, KEYS_CONTENT_ENV, KeyRing, KeyRingError, Principal
+from kanban_pro.auth import (
+    COOKIE_NAME,
+    KEYS_CONTENT_ENV,
+    KeyRing,
+    KeyRingError,
+    Principal,
+    issue_key,
+)
 
 JAN = "kp_" + "j" * 40
 VERDE = "kp_" + "v" * 40
@@ -404,3 +411,26 @@ def test_no_env_and_no_file_says_both_are_missing(monkeypatch, tmp_path) -> None
     monkeypatch.delenv(KEYS_CONTENT_ENV, raising=False)
     with pytest.raises(KeyRingError, match="does not exist"):
         KeyRing.load_if_configured(tmp_path / "nope.toml")
+
+
+def test_a_read_only_key_with_a_grant_can_be_minted_and_loaded() -> None:
+    """`--issue-key` for a read + one-operation key: the shape a confined agent needs.
+
+    `write = ["*"]` here would hand the key every board, and beside an `allow` the stanza
+    is refused at load — so a mint that emitted it produced a key that could not be used
+    and, with the allow line dropped, one that was unconfined.
+    """
+    stanza = issue_key(
+        "jay",
+        "agent:jay",
+        read=["signals"],
+        allow={"signals": ["add_comment"]},
+    )
+    assert "write = []" in stanza
+    assert '"*"' not in stanza
+
+    ring = KeyRing.loads(stanza, "test")
+    principal = next(iter(ring._by_token.values()))
+    assert principal.write_boards == frozenset()
+    assert principal.read_boards == frozenset({"signals"})
+    assert principal.allow == frozenset({("signals", "add_comment")})

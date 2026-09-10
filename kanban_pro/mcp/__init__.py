@@ -30,6 +30,7 @@ import json
 import logging
 import os
 import shutil
+import socket
 from collections.abc import Awaitable
 from dataclasses import dataclass
 from pathlib import Path
@@ -1862,6 +1863,18 @@ def _print_config(
         print(json.dumps(cmd))
 
 
+def _listen(host: str, port: int) -> socket.socket:
+    """A listening socket on one address, for a server that binds several.
+
+    Bound here rather than by uvicorn because uvicorn takes ONE host: a keyed server reached
+    from several container bridges has to hold one socket per gateway address.
+    """
+    try:
+        return socket.create_server((host, port), reuse_port=False)
+    except OSError as exc:
+        raise SystemExit(f"cannot bind {host}:{port} — {exc}") from exc
+
+
 def main(default_surface: str = "full") -> None:
     """Entry point: parse args, then serve MCP over stdio or streamable-HTTP.
 
@@ -2003,8 +2016,14 @@ def main(default_surface: str = "full") -> None:
     )
     parser.add_argument(
         "--host",
-        default="127.0.0.1",
-        help="bind address for --http (default 127.0.0.1; loopback even with --keys — see notes)",
+        action="append",
+        default=None,
+        help=(
+            "bind address for --http (repeatable; default 127.0.0.1; loopback or a private "
+            "bridge even with --keys — see notes). One keyed server reached from several "
+            "container networks names each bridge gateway here, so no client has to dial an "
+            "address outside its own network"
+        ),
     )
     parser.add_argument(
         "--allowed-host",
@@ -2043,7 +2062,9 @@ def main(default_surface: str = "full") -> None:
         _install_skills(Path(args.install_skills).expanduser())
         return
 
-    write_boards = frozenset(args.board) if args.board else None
+    # `--board-ro X` alone is a read-only connection. None means "no scope written", which
+    # means every board — so a read-only flag set must not leave it None.
+    write_boards = frozenset(args.board) if args.board else (frozenset() if args.board_ro else None)
     read_boards = frozenset(args.board_ro) if args.board_ro else None
 
     allow_grants: dict[str, list[str]] = {}
@@ -2103,7 +2124,8 @@ def main(default_surface: str = "full") -> None:
             parser.error(
                 f"--http requires --actor (or ${ACTOR_ENV}) — one server per actor — or --keys"
             )
-        mcp.settings.host = args.host
+        hosts = list(args.host or ["127.0.0.1"])
+        mcp.settings.host = hosts[0]
         mcp.settings.port = args.port
         # DNS-rebinding protection is ON by default in the MCP SDK and ships with an
         # EMPTY allowlist, which in practice means only `localhost:<port>` is accepted:
@@ -2118,7 +2140,7 @@ def main(default_surface: str = "full") -> None:
         # BROWSER into the client, and a browser on a page the attacker controls can be
         # made to carry a key it already holds.
         allowed = list(args.allowed_host) or [
-            f"{args.host}:{args.port}",
+            *(f"{host}:{args.port}" for host in hosts),
             f"localhost:{args.port}",
             f"host.docker.internal:{args.port}",
         ]
@@ -2127,25 +2149,25 @@ def main(default_surface: str = "full") -> None:
             allowed_origins=allowed,
         )
         logger.info(
-            "kanban-pro MCP server starting on http://%s:%d (profile=%s, identity=%s)",
-            args.host,
+            "kanban-pro MCP server starting on %s:%d (profile=%s, identity=%s)",
+            ",".join(hosts),
             args.port,
             args.profile or "default",
             f"{len(keyring)} key(s): {', '.join(keyring.labels)}" if keyring else args.actor,
         )
-        if keyring is None:
+        if keyring is None and len(hosts) == 1:
             mcp.run(transport="streamable-http")
             return
-        # Serve the SDK's own ASGI app behind the key guard rather than mcp.run(), which
-        # builds and serves it in one step with nothing to wrap.
+        # Serve the SDK's own ASGI app rather than mcp.run(), which builds and serves it in
+        # one step: there is nothing to wrap with the key guard, and nothing to hand a second
+        # listening socket to.
         import uvicorn
 
-        uvicorn.run(
-            PrincipalMiddleware(mcp.streamable_http_app(), keyring),
-            host=args.host,
-            port=args.port,
-            log_level="info",
-        )
+        app: Any = mcp.streamable_http_app()
+        if keyring is not None:
+            app = PrincipalMiddleware(app, keyring)
+        sockets = [_listen(host, args.port) for host in hosts]
+        uvicorn.Server(uvicorn.Config(app, log_level="info")).run(sockets=sockets)
         return
     logger.info(
         "kanban-pro MCP server starting (profile=%s, actor=%s)",
