@@ -217,3 +217,122 @@ def test_an_empty_field_list_still_yields_identifiable_cards():
 
     got = project_cards([_card("c1", "t"), _card("c2", "u")], [])
     assert got == [{"id": "c1"}, {"id": "c2"}]
+
+
+def _watched(cid: str, *, branch: str, mr_state: str, ext_kb: int = 40) -> Card:
+    """A card shaped the way `verde-mr-watch` meets one: two short strings it needs, buried
+    under a work report that is three orders of magnitude bigger."""
+    return Card(
+        id=cid,
+        title=f"[BUILD] VLM-{cid}: something",
+        placements=[Placement(board_id="vlm", column_id="vlm:running", position=0)],
+        ext={
+            "work_report": {
+                "handoff": {"branch": branch, "mr_state": mr_state},
+                "findings": [{"body": "x" * (ext_kb * 1024)}],
+            },
+            "session": {"log": "y" * 4096},
+        },
+    )
+
+
+def test_a_dotted_path_narrows_ext_to_one_subtree():
+    from kanban_pro.core.outline import project_cards
+
+    got = project_cards(
+        [_watched("c1", branch="chore/LETU-371/x", mr_state="open")],
+        ["title", "placements", "ext.work_report.handoff"],
+    )
+
+    assert got[0]["ext"] == {"work_report": {"handoff": {"branch": "chore/LETU-371/x",
+                                                        "mr_state": "open"}}}
+
+
+def test_naming_ext_alone_narrows_nothing_and_a_path_is_the_difference():
+    """The regression this exists for. `verde-mr-watch` listed ["title", "placements", "ext"]
+    to read two strings per card, which LOOKS projected and ships the whole board: past 1 MiB
+    the SSE client refuses the event, the call fails as "SSE stream ended without a response",
+    and the pass stops arming MR subscriptions on every board that has grown."""
+    from kanban_pro.core.outline import project_cards
+
+    board = [_watched(f"c{i}", branch=f"b{i}", mr_state="open", ext_kb=50) for i in range(21)]
+    named_whole = len(json.dumps(project_cards(board, ["title", "placements", "ext"])))
+    by_path = len(json.dumps(
+        project_cards(board, ["title", "placements", "ext.work_report.handoff"])))
+
+    assert named_whole > 1024 * 1024, "the fixture must reach the ceiling that broke mr-watch"
+    assert by_path < 5_000
+
+
+def test_a_path_that_does_not_resolve_is_absent_rather_than_an_error():
+    """`ext` has no schema and most cards carry no work report at all, so refusing an
+    unresolved path would refuse the ordinary card rather than the typo. The opposite rule
+    holds one level up, where the root IS a model field and a typo is checkable."""
+    from kanban_pro.core.outline import project_cards
+
+    got = project_cards([_card("c1", "t")], ["ext.work_report.handoff"])
+
+    assert got == [{"id": "c1", "ext": {}}]
+
+
+def test_a_path_into_a_field_that_is_not_a_mapping_raises():
+    from kanban_pro.core.outline import project_cards
+
+    with pytest.raises(KeyError) as e:
+        project_cards([_card("c1", "t")], ["checks.key"])
+
+    assert "checks" in e.value.args[0] and "ext" in e.value.args[0]
+
+
+def test_an_unknown_root_still_raises_when_it_carries_a_path():
+    from kanban_pro.core.outline import project_cards
+
+    with pytest.raises(KeyError) as e:
+        project_cards([_card("c1", "t")], ["exts.work_report"])
+
+    assert "exts" in e.value.args[0]
+
+
+def test_the_whole_field_wins_over_a_path_into_it():
+    """Order must not decide it: a caller that asks for both wants everything, whichever way
+    round it named them."""
+    from kanban_pro.core.outline import project_cards
+
+    card = _watched("c1", branch="b", mr_state="open", ext_kb=0)
+    first = project_cards([card], ["ext", "ext.work_report.handoff"])
+    second = project_cards([card], ["ext.work_report.handoff", "ext"])
+
+    assert first == second
+    assert "session" in first[0]["ext"], "the whole field means the whole field"
+
+
+def test_a_malformed_path_raises_rather_than_silently_meaning_something_else():
+    from kanban_pro.core.outline import project_cards
+
+    for bad in ("ext.", ".ext", "ext..work_report"):
+        with pytest.raises(KeyError):
+            project_cards([_card("c1", "t")], [bad])
+
+
+def test_a_dotted_key_inside_ext_is_matched_whole():
+    """`ext`'s own top-level keys are namespaced and carry dots — `verde.project`,
+    `estes.signal` — so a dot in a path is not reliably a descent. The longest literal key at
+    each level wins, which reads the stamp as the one key it is with no escaping syntax."""
+    from kanban_pro.core.outline import project_cards
+
+    card = Card(
+        id="c1",
+        title="t",
+        placements=[Placement(board_id="vlm", column_id="vlm:running", position=0)],
+        ext={
+            "verde.project": {"name": "letuska-crew", "gitlab": "web/letuska-crew"},
+            "work_report": {"handoff": {"branch": "b"}, "findings": ["x" * 4096]},
+        },
+    )
+
+    got = project_cards([card], ["ext.verde.project", "ext.work_report.handoff"])
+
+    assert got[0]["ext"] == {
+        "verde.project": {"name": "letuska-crew", "gitlab": "web/letuska-crew"},
+        "work_report": {"handoff": {"branch": "b"}},
+    }

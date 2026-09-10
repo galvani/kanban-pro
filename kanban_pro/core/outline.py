@@ -23,7 +23,7 @@ without a server, a store or a transport.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, get_origin
 
 from kanban_pro.domain import Card
 
@@ -130,14 +130,65 @@ def card_part(card: Card, part: str) -> dict[str, Any]:
     raise KeyError(f"unknown part {part!r} — expected 'check:<key>' or 'work_report:<section>'")
 
 
-#: Every name `project_cards` accepts — the canonical Card's own fields, read from the model
-#: rather than kept by hand so a field added to `Card` is selectable the same day and one
-#: removed stops being accepted.
+#: Every name `project_cards` accepts as a path ROOT — the canonical Card's own fields, read
+#: from the model rather than kept by hand so a field added to `Card` is selectable the same day
+#: and one removed stops being accepted.
 CARD_FIELDS: frozenset[str] = frozenset(Card.model_fields)
+
+#: The roots a dotted path may narrow: the model fields that are mappings. `ext` is the one that
+#: matters — it is free-form and it is most of a board's bytes — but deriving the set from the
+#: model means another mapping field is pathable the day it appears.
+MAPPING_FIELDS: frozenset[str] = frozenset(
+    name for name, f in Card.model_fields.items() if get_origin(f.annotation) is dict
+)
+
+
+def _narrow(value: Any, paths: list[tuple[str, ...]]) -> dict[str, Any]:
+    """`value` carrying only the named sub-paths.
+
+    A path that does not resolve is simply ABSENT, which is the opposite of the rule for root
+    names one level up — and deliberately. A root is a model field, so a typo is checkable and
+    is refused. `ext` has no schema at all: every card fills it differently, and most carry no
+    work report, so refusing an unresolved path would refuse the ordinary card rather than the
+    typo. Callers already read these through `(c.get("ext") or {}).get(...)`.
+
+    THE LONGEST LITERAL KEY WINS AT EACH LEVEL, because a dot in `ext` is not reliably a
+    descent: its top-level keys are namespaced and carry dots of their own — `verde.project`,
+    `estes.signal`. Joining the longest prefix first reads `ext.verde.project` as the single
+    stamp key it actually is, and still reads `ext.work_report.handoff` as two levels, with no
+    second escaping syntax for a caller to get wrong.
+    """
+    out: dict[str, Any] = {}
+    deeper: dict[str, list[tuple[str, ...]]] = {}
+    for path in paths:
+        for cut in range(len(path), 0, -1):
+            head = ".".join(path[:cut])
+            if head not in value:
+                continue
+            if rest := path[cut:]:
+                deeper.setdefault(head, []).append(rest)
+            else:
+                out[head] = value[head]
+            break
+    for head, rest in deeper.items():
+        if head in out:  # asking for the whole subtree beats asking for part of it
+            continue
+        sub = value[head]
+        out[head] = _narrow(sub, rest) if isinstance(sub, dict) else {}
+    return out
 
 
 def project_cards(cards: list[Card], fields: list[str]) -> list[dict[str, Any]]:
     """The listed cards carrying only the named fields (plus `id`, always).
+
+    A name may be a DOTTED PATH into a mapping field — `ext.work_report.handoff` — and then only
+    that subtree is sent. Naming `ext` alone does not narrow anything, and a caller that needs
+    one nested value out of it was still shipping the whole blob: the projection looked applied
+    and bought nothing. That is not a hypothetical saving. `verde-mr-watch` asks each card for
+    `ext.work_report.handoff.{branch,mr_state}` to know which branches are awaiting a merge; it
+    listed three fields including `ext`, went back over the 1 MiB ceiling below as boards filled,
+    and stopped arming subscriptions on three boards — the same failure its own comment records
+    having fixed once already, in the same call, for the same reason.
 
     THE SAME BULK `card_outline` STRIPS FROM ONE CARD, stripped from a whole board — and for a
     harder reason than context. A caller that lists a board to match a title or pick out one
@@ -155,16 +206,42 @@ def project_cards(cards: list[Card], fields: list[str]) -> list[dict[str, Any]]:
     `id` IS ALWAYS INCLUDED, named or not: a projection you cannot act on is not worth
     returning, and a caller that forgets it would get a list it can only count.
 
-    AN UNKNOWN NAME RAISES, the same way `card_part` refuses an unknown part and for the same
+    AN UNKNOWN ROOT RAISES, the same way `card_part` refuses an unknown part and for the same
     reason — a typo silently dropped would return cards missing the very field the caller is
     about to branch on, and "the field is empty" must never be indistinguishable from "you
-    asked for something that does not exist".
+    asked for something that does not exist". So does a dotted path on a root that is not a
+    mapping, which cannot mean anything. Segments BELOW the root are the exception and
+    `_narrow` says why.
     """
-    unknown = sorted(set(fields) - CARD_FIELDS)
+    whole: set[str] = set()
+    nested: dict[str, list[tuple[str, ...]]] = {}
+    for f in fields:
+        parts = f.split(".")
+        if any(not p for p in parts):
+            raise KeyError(f"malformed field path {f!r}: empty segment")
+        if len(parts) == 1:
+            whole.add(parts[0])
+        else:
+            nested.setdefault(parts[0], []).append(tuple(parts[1:]))
+
+    unknown = sorted((whole | set(nested)) - CARD_FIELDS)
     if unknown:
         raise KeyError(
             f"no such card field(s): {', '.join(unknown)}; "
             f"choose from: {', '.join(sorted(CARD_FIELDS))}"
         )
-    keep = set(fields) | {"id"}
-    return [c.model_dump(mode="json", include=keep) for c in cards]
+    flat = sorted(set(nested) - MAPPING_FIELDS)
+    if flat:
+        raise KeyError(
+            f"cannot take a path into non-mapping field(s): {', '.join(flat)}; "
+            f"a dotted path narrows one of: {', '.join(sorted(MAPPING_FIELDS))}"
+        )
+
+    keep = whole | set(nested) | {"id"}
+    out = [c.model_dump(mode="json", include=keep) for c in cards]
+    for root, paths in nested.items():
+        if root in whole:  # `ext` and `ext.a` together: the whole field wins
+            continue
+        for card in out:
+            card[root] = _narrow(card.get(root) or {}, paths)
+    return out

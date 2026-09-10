@@ -544,6 +544,12 @@ async def list_cards(
     on is not worth returning. An unknown name is refused rather than ignored: a silently
     dropped typo would return cards missing the field the caller is about to branch on.
 
+    A name may be a DOTTED PATH into `ext` — `ext.work_report.handoff` — and then only that
+    subtree is sent. Reach for it whenever you want one nested value: naming `ext` alone
+    narrows NOTHING and hands you the whole blob, which is the wall below wearing the
+    appearance of a projection. Segments beneath the root are not checked, because `ext` has
+    no schema, so a path that does not resolve is absent rather than an error.
+
     ASK FOR THIS WHENEVER YOU ARE FILTERING. A card's size is dominated by `ext` (work
     reports, findings, session records) and check `evidence` — the same bulk `card_outline`
     exists to strip from a single card — and neither shrinks as a board ages. Measured on a
