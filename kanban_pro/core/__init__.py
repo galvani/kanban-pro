@@ -18,6 +18,7 @@ from kanban_pro.core.actor_policy import (
 from kanban_pro.core.addressing import GRANTABLE_OPERATIONS
 from kanban_pro.core.augment import AugmentingBackend, fulfilments
 from kanban_pro.core.board_scope import BoardScopeBackend, ScopedChangeLog, ScopeViolation
+from kanban_pro.core.card_links import URL_EXT_KEY, CardLinks, card_url, ui_base
 from kanban_pro.core.changelog import ChangeEvent, ChangeLog, WaitResult
 from kanban_pro.core.dedupe import DedupeStore
 from kanban_pro.core.ext_store import ExtStore
@@ -47,7 +48,9 @@ __all__ = [
     "CoreBackend",
     "ActorPolicyBackend",
     "AmbiguousCardId",
+    "URL_EXT_KEY",
     "BoardScopeBackend",
+    "CardLinks",
     "DENIED_OPERATIONS_EXT_KEY",
     "GRANTABLE_OPERATIONS",
     "OperationPolicyBackend",
@@ -59,6 +62,7 @@ __all__ = [
     "is_anonymous",
     "poll_once",
     "unwrap",
+    "ui_base",
     "warn_collisions",
     "ATTENTION_DEFAULT_SEVERITY",
     "ATTENTION_EXT_KEY",
@@ -82,6 +86,7 @@ __all__ = [
     "WaitResult",
     "WorkItem",
     "WorkQueue",
+    "card_url",
     "fulfilments",
     "delete_card_guarded",
     "delete_board_guarded",

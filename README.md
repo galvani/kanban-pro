@@ -221,6 +221,7 @@ the [configuration guide](docs/configuration.md) covers each in full.
 | Which backend | `--profile <name>` / `KANBAN_PRO_PROFILE` | `default` (native SQLite) |
 | Who is writing | `--actor <kind:name>` / `KANBAN_PRO_ACTOR` | none — **required for writes** (per-board opt-out: `ext["anonymous_writes"] = "allow"`) |
 | Where the board lives | `KANBAN_PRO_DB` | `~/.local/share/kanban-pro/kanban.db` |
+| Where the board UI answers | `KANBAN_PRO_UI_URL` | unset — cards carry no link |
 | What a card id looks like | `board.id_scheme` (per board) | `uuid` — 32 hex chars |
 | Which moves are legal | `set_flow` / `set_transitions` (per board) | none — free movement |
 | Who may connect at all | `--keys [file]` / `KANBAN_PRO_KEYS` (HTTP only) | off — no authentication |

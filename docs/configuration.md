@@ -21,10 +21,28 @@ Every setting has a flag, an env var, or both. Flags win over env vars.
 | Who is writing | `--actor <kind:name>` | `KANBAN_PRO_ACTOR` | none — **required for writes** |
 | Where the board lives | — | `KANBAN_PRO_DB` | `~/.local/share/kanban-pro/kanban.db` |
 | API keys (HTTP only) | `--keys [file]` | `KANBAN_PRO_KEYS` | off — no authentication |
+| Where the board UI answers | — | `KANBAN_PRO_UI_URL` | unset — cards carry no link |
 | Boards this connection may reach | `--board` / `--board-ro` | — | all of them |
 
 `~/.local/share` follows `XDG_DATA_HOME`, and `~/.config` follows `XDG_CONFIG_HOME`, if
 you set them.
+
+### The link a card carries
+
+`KANBAN_PRO_UI_URL` is the origin the board UI answers on, scheme and port included:
+
+```
+KANBAN_PRO_UI_URL=https://board.example:8747
+```
+
+Set it, and every card leaving the server carries `ext["kanban_pro.url"]` — the UI's own
+route for that card, on the board it was read from. Leave it unset and nothing is stamped.
+
+It exists so that nobody downstream has to compose one. The UI keeps its state in the
+URL's **hash** (`#board=…&card=…`), which is not the shape an agent guesses; the shape it
+guesses is a REST path, and a REST path 404s. Hand it the answer and there is nothing to
+guess. The value is derived on the way out and stripped on the way in, so a card copied
+from another card never carries one server's hostname into the store.
 
 ### Profiles — which backend the board lives in
 

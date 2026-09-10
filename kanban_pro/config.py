@@ -29,6 +29,7 @@ from kanban_pro.core import (
     ActorPolicyBackend,
     AugmentingBackend,
     BoardScopeBackend,
+    CardLinks,
     ChangeLog,
     ClaimStore,
     CoreBackend,
@@ -39,6 +40,7 @@ from kanban_pro.core import (
     Route,
     RoutingBackend,
     ScopedChangeLog,
+    ui_base,
     warn_collisions,
 )
 from kanban_pro.ports import Capability, KanbanBackend
@@ -266,10 +268,13 @@ class BackendStack:
         # for being out of scope, not for being denied — never a pass-through, an unconfined
         # key is bound here too. See the module docstring in core/operation_policy.py.
         policed = OperationPolicyBackend(identified)
+        # Directly under the scope layer: a card is stamped with its board-UI link after the
+        # last layer that could have refused it. Unset `KANBAN_PRO_UI_URL` = pass-through.
+        linked = CardLinks(policed, ui_base())
         # OUTERMOST, and outside the actor layer on purpose: a call outside the scope must be
         # refused before anything asks whether its author was identified. `boards=None` (every
         # existing client, Jan's own connection included) is a transparent pass-through.
-        return BoardScopeBackend(policed, write_boards, read_boards, allow, label)
+        return BoardScopeBackend(linked, write_boards, read_boards, allow, label)
 
 
 async def open_stack(profile: str | None = None) -> BackendStack:

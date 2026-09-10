@@ -1,5 +1,32 @@
 # kanban-pro — Journal
 
+## 2026-09-10 — A link an agent has never seen is a link it invents
+
+Jan was handed `http://<host>:8747/boards/letuska-crew?card=fw1fp69q` and got a 404. The path is a
+guess: the board UI keeps its whole state in the hash (`#board=…&card=…`), and it answers over
+HTTPS on the tailnet, so the pasted link was wrong twice. Nothing had produced it — `verde-wake`
+builds its Slack links from `VERDE_CARD_URL` and gets them right, and no card comment in the store
+has ever carried a board link. It was composed on the spot by an agent that had never been shown
+one, because nothing anywhere states the shape.
+
+Stating it in prose was the obvious fix and the wrong one. verde's blocks deliberately hold no
+hosts or paths; a prompt naming this box goes stale the day the host moves, and a model misremembers
+a string it was merely told. So the server hands the answer over instead. `KANBAN_PRO_UI_URL` names
+the origin the UI answers on, and `core/card_links.py` stamps every card leaving the stack with
+`ext["kanban_pro.url"]` — the card's own route, on the board it was read from. `list_work` uses the
+board the item was offered from rather than `placements[0]`, so a card on two boards links to the
+one the work is on. Unset, the layer is a pass-through and every response is byte-for-byte what it
+was.
+
+The value is derived on the way out and stripped on the way in. `copy_card` reads a card and creates
+another from it, which is the path that would otherwise persist one server's hostname into the store
+and outlive the server.
+
+The layer sits directly under `BoardScopeBackend`: below every interface, so no consumer can forget
+it, and above nothing that writes. verde's `rules/boards` block gained the matching rule, host-free —
+copy the key, never assemble a link, and if the key is absent say the card id instead, because an
+invented link is worse than none.
+
 ## 2026-09-09 — A capped line inside a full-width block leaves a hole, and a silent cut hides the rest
 
 Every prose block on the card page ended at 92 characters inside a box spanning 1450px, so half of
