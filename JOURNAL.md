@@ -1,5 +1,31 @@
 # kanban-pro — Journal
 
+## 2026-09-14 — An estimate is read by what it means, not by how it is spelled
+
+The Numbers block on VLM-119 showed "S" over a sub-line of raw words — "prepare minutes spent
+15 · chain minutes 40 · reserve percent 35 …" — and no total; Jan said the estimate showed wrong.
+The readers knew two spellings of the effort keys, `effort.{prepare_min, chain_min, reserve_min,
+reserve_pct, total_min}` and the flat `effort_chain_min` / `effort_total_min`, and a comment
+called those the documented keys. Nothing documents them: no schema in kanban-pro and no prompt
+in verde names them, so every prepare run spells them as it likes. A survey of the boards found
+some thirty spellings on about sixty cards — `chain_minutes`, `prepare_minutes_spent`,
+`reserve_percent`, `spent_so_far_min`, `still_ahead_min`, `chain_worker_runs`, an
+`effort_minutes: {prepare, chain, reserve, total}` object — and each fell into the "unknown
+keys" tail the readers print verbatim, which is what Jan was looking at.
+
+One reader now, `estimateEffort`, matches a key by concept and unit: `chain_min`,
+`effort_chain_min` and `chain_minutes` are one number, a container named for the unit lends it
+to bare keys, a nested value wins over a flat one. The Numbers block, the card dialog's strip,
+the header's facts chip, the story's "against an estimate of" line, the ask's cost line and the
+disposition and outcome leads all read from it, where each used to pick keys by hand. Checked on
+six cards covering every family found: each shows its size, its total and a prepare / chain /
+reserve / remaining breakdown.
+
+The writer side is untouched. verde's own Slack cost line still reads only the two older
+spellings, and until the shape is fixed where it is written — a documented block in the prepare
+persona, or normalisation in `record_work_report` — this reader is a net under a source that
+keeps inventing.
+
 ## 2026-09-14 — A Situation Room block is as wide as you drag it
 
 The page stacked every block full-width, one per row, and the only layout control was the

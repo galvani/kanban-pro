@@ -4692,43 +4692,61 @@ function deriveWorkSpan(activity, sessions, claim) {
 /* Minutes → "2h2m"; anything non-numeric passes through untouched. */
 function fmtMinutes(v) { return Number.isFinite(+v) ? fmtDuration(+v * 60000) : String(v); }
 
-/* A nested object as words, never JSON — the estimate's `effort` was rendered as
-   `{"prepare_min":60,…}` in running text and Jan called it unreadable. The documented
-   keys (work_report.py) get real phrasing; unknown scalar keys ride along as `key value`
-   pairs so nothing is swallowed; a deeper object degrades to its own pairs, not braces. */
+/* Nothing fixes the estimate's key spelling, so a field is matched by concept and unit:
+   `chain_min`, `effort_chain_min` and `chain_minutes` are one number. A nested `effort`
+   value wins over a flat one, a container named for the unit (`effort_minutes: {chain: 55}`)
+   lends it to bare keys, and `known` holds every key that was read. */
+const EFFORT_FIELDS = [
+  ["totalMin",     /^(total_)?min(utes)?$/],
+  ["chainMin",     /^chain_min(utes)?$/],
+  ["reserveMin",   /^reserve_min(utes)?$/],
+  ["prepareMin",   /^(prepare|spent|already_spent|spent_so_far)_min(utes)?(_spent)?$/],
+  ["remainingMin", /^(remaining|remaining_forward|still_ahead|ahead)_min(utes)?$/],
+  ["reservePct",   /^reserve_(pct|percent)$/],
+  ["chainRuns",    /^chain_(worker_)?runs$/],
+];
+function estimateEffort(estimate) {
+  const out = { totalMin: null, chainMin: null, reserveMin: null, prepareMin: null, remainingMin: null,
+                reservePct: null, chainRuns: null, known: new Set() };
+  if (!estimate || typeof estimate !== "object") return out;
+  const num = v => { const n = typeof v === "string" ? parseFloat(v) : v; return Number.isFinite(n) ? n : null; };
+  const scan = (obj, unitInContainer) => {
+    for (const [key, v] of Object.entries(obj)) {
+      let k = key.replace(/^effort_/, "");
+      if (unitInContainer && !/_(min|minutes|pct|percent|runs)$/.test(k)) k += "_min";
+      const hit = EFFORT_FIELDS.find(([, re]) => re.test(k));
+      if (!hit) continue;
+      out.known.add(key);
+      if (out[hit[0]] == null && v != null) out[hit[0]] = num(v);
+    }
+  };
+  for (const ck of ["effort", "effort_minutes", "effort_min"]) {
+    if (!estimate[ck] || typeof estimate[ck] !== "object") continue;
+    scan(estimate[ck], ck !== "effort");
+    if (ck !== "effort") out.known.add(ck);
+  }
+  scan(estimate, false);
+  return out;
+}
+function effortBits(e) {
+  const bits = [];
+  if (e.prepareMin != null) bits.push(`prepare ${fmtMinutes(e.prepareMin)}`);
+  if (e.chainMin != null) bits.push(`chain ${fmtMinutes(e.chainMin)}${e.chainRuns ? ` × ${e.chainRuns} runs` : ""}`);
+  if (e.reserveMin != null) bits.push(`reserve ${fmtMinutes(e.reserveMin)}${e.reservePct ? ` (${e.reservePct}%)` : ""}`);
+  if (e.remainingMin != null) bits.push(`remaining ${fmtMinutes(e.remainingMin)}`);
+  return bits;
+}
+function effortExtras(obj, known) {
+  return Object.entries(obj || {})
+    .filter(([k, v]) => !known.has(k) && v != null && v !== "")
+    .map(([k, v]) => `${k.replace(/_/g, " ")} ${typeof v === "object" ? effortPhrase(v) : v}`);
+}
+/* A nested object as words, never JSON: effort fields are phrased, the rest ride along as `key value`. */
 function effortPhrase(eff) {
   if (eff == null) return "";
   if (typeof eff !== "object") return String(eff);
-  const bits = [];
-  if (eff.prepare_min != null) bits.push(`prepare ${fmtMinutes(eff.prepare_min)}`);
-  if (eff.chain_min != null)
-    bits.push(`chain ${fmtMinutes(eff.chain_min)}${eff.chain_runs ? ` × ${eff.chain_runs} runs` : ""}`);
-  if (eff.reserve_min != null)
-    bits.push(`reserve ${fmtMinutes(eff.reserve_min)}${eff.reserve_pct ? ` (${eff.reserve_pct}%)` : ""}`);
-  const known = new Set(["prepare_min", "chain_min", "chain_runs", "reserve_min", "reserve_pct", "total_min"]);
-  for (const [k, v] of Object.entries(eff)) {
-    if (known.has(k) || v == null || v === "") continue;
-    bits.push(`${k.replace(/_/g, " ")} ${typeof v === "object" ? effortPhrase(v) : v}`);
-  }
-  return bits.join(" · ");
-}
-
-/* Two producers write two different estimate shapes: kanban-pro's own renderer nests
-   effort under `estimate.effort.{chain_min,total_min}`, verde's writer stamps it flat as
-   `estimate.effort_chain_min`/`effort_total_min` (see verde's
-   test_the_ask_carries_the_tickets_words_and_the_parents_estimate). One function so the
-   Numbers block and the header's facts strip read the same two numbers off either shape
-   instead of each growing its own branch. `remainingMin` is the chain estimate — what's
-   left to build+review — `totalMin` the whole-card figure. */
-function estimateEffortMinutes(estimate) {
-  if (!estimate || typeof estimate !== "object") return { remainingMin: null, totalMin: null };
-  const eff = estimate.effort && typeof estimate.effort === "object" ? estimate.effort : null;
-  const remainingMin = eff && eff.chain_min != null ? eff.chain_min
-    : (estimate.effort_chain_min != null ? estimate.effort_chain_min : null);
-  const totalMin = eff && eff.total_min != null ? eff.total_min
-    : (estimate.effort_total_min != null ? estimate.effort_total_min
-       : (estimate.total_min != null ? estimate.total_min : null));
-  return { remainingMin, totalMin };
+  const e = estimateEffort({ effort: eff });
+  return [...effortBits(e), ...effortExtras(eff, e.known)].join(" · ");
 }
 
 /* THE COST LINE ON THE ASK ITSELF.
@@ -4743,12 +4761,7 @@ function estimateEffortMinutes(estimate) {
 function askCostLine(card) {
   const est = ((card.ext || {})["work_report"] || {}).estimate;
   if (!est || typeof est !== "object") return "";
-  const eff = est.effort && typeof est.effort === "object" ? est.effort : est;
-  const pick = (a, b) => (eff[a] != null ? eff[a] : (est[b] != null ? est[b] : null));
-  const total = pick("total_min", "effort_total_min");
-  const spent = pick("prepare_min", "effort_prepare_min");
-  const chain = pick("chain_min", "effort_chain_min");
-  const reserve = pick("reserve_min", "effort_reserve_min");
+  const { totalMin: total, prepareMin: spent, chainMin: chain, reserveMin: reserve } = estimateEffort(est);
   if (total == null && chain == null) return "";
   const parts = [];
   if (spent != null) parts.push(`${fmtMinutes(spent)} already spent on planning`);
@@ -4772,16 +4785,17 @@ function numbersStrip(estimate, activity, sessions, claim) {
          confidence go on the sub-line; every PROSE field (working_set, the *_note pair,
          calibration, ticket_estimate, anything unknown) gets its own labelled row below
          the strip instead of being joined into one run-on paragraph. */
-      const { totalMin } = estimateEffortMinutes(estimate);
-      const total = totalMin != null ? `~${fmtMinutes(totalMin)}` : "";
+      const e = estimateEffort(estimate);
+      const total = e.totalMin != null ? `~${fmtMinutes(e.totalMin)}` : "";
       const head = [estimate.size, total].filter(Boolean).join(" · ");
-      const sub = [effortPhrase(estimate.effort),
+      const effObj = estimate.effort && typeof estimate.effort === "object" ? estimate.effort : null;
+      const sub = [[...effortBits(e), ...effortExtras(effObj, e.known)].join(" · "),
                    estimate.confidence ? `confidence ${esc(String(estimate.confidence))}` : ""]
         .filter(Boolean).join(" · ");
       tiles.push(`<div class="ovNum"><span class="ovNumLabel">Estimate</span>
         <span class="ovNumVal${head ? "" : " loose"}">${esc(head) || "—"}</span>
         ${sub ? `<span class="ovNumSub">${esc(sub)}</span>` : ""}</div>`);
-      const known = new Set(["size", "effort", "confidence"]);
+      const known = new Set(["size", "effort", "confidence", ...e.known]);
       const rows = Object.entries(estimate)
         .filter(([k, v]) => !known.has(k) && v != null && v !== "")
         .map(([k, v]) => [k, typeof v === "object" ? effortPhrase(v) : String(v)]);
@@ -4867,10 +4881,10 @@ function renderFactsStrip(card, ext, activity, sessions, claim) {
   const handoff = wr.handoff;
   const ho = handoff && typeof handoff === "object" ? handoff : {};
 
-  const { remainingMin, totalMin } = estimateEffortMinutes(wr.estimate);
-  if (remainingMin != null || totalMin != null) {
+  const { chainMin, totalMin } = estimateEffort(wr.estimate);
+  if (chainMin != null || totalMin != null) {
     const bits = [];
-    if (remainingMin != null) bits.push(`chain ${fmtMinutes(remainingMin)}`);
+    if (chainMin != null) bits.push(`chain ${fmtMinutes(chainMin)}`);
     if (totalMin != null) bits.push(`total ${fmtMinutes(totalMin)}`);
     chips.push(`<span class="factChip"><span class="factLabel">Est</span>${esc(bits.join(" · "))}</span>`);
   }
@@ -6524,9 +6538,9 @@ function timeClause(beat) {
   const span = spanCache.get(beat.cardId);
   if (span === undefined) return "";                    // not fetched yet; the repaint fills it in
   const card = (feedCard(beat.cardId) || {}).card;
-  const { remainingMin, totalMin } = estimateEffortMinutes(((card || {}).ext || {}).work_report
+  const { totalMin, remainingMin, chainMin } = estimateEffort(((card || {}).ext || {}).work_report
     ? (card.ext.work_report || {}).estimate : null);
-  const estMin = totalMin != null ? totalMin : remainingMin;
+  const estMin = totalMin != null ? totalMin : remainingMin != null ? remainingMin : chainMin;
   if (span && span.runCount) {
     const est = estMin != null ? ` against an estimate of ${esc(fmtMinutes(estMin))}` : "";
     return `<span class="sTime">took ${span.maybeTruncated ? "at least " : ""}${esc(fmtDuration(span.wallMs))}
@@ -7543,7 +7557,7 @@ function spDisposition(ctx) {
   const { wr, trans } = ctx;
   const about = isReportSectionEmpty(wr.about) ? "" : stripMd(reportText(wr.about));
   const est = wr.estimate && typeof wr.estimate === "object" ? wr.estimate : null;
-  const { totalMin } = estimateEffortMinutes(wr.estimate);
+  const { totalMin } = estimateEffort(wr.estimate);
   const estLine = est ? [est.size, totalMin != null ? `~${fmtMinutes(totalMin)}` : "",
     est.confidence ? `confidence ${est.confidence}` : ""].filter(Boolean).join(" · ") : "";
   return `<div class="sp-block sp-lead">
@@ -7653,7 +7667,7 @@ function spOutcome(ctx) {
   const ho = wr.handoff && typeof wr.handoff === "object" ? wr.handoff : {};
   const { status, summary } = verdictParts(wr.verdict);
   const { mrLink, mrIid } = deriveMrInfo(ho, card);
-  const { totalMin } = estimateEffortMinutes(wr.estimate);
+  const { totalMin } = estimateEffort(wr.estimate);
   const agent = deriveAgentTime(sessions);
   const tkey = (card.title || "").match(/\b([A-Z][A-Z0-9]+-\d+)\b/);
   const human = tkey ? humanMinutesByTicket[tkey[1]] : null;
@@ -7691,19 +7705,17 @@ function spNumbers(ctx) {
   if (!isReportSectionEmpty(wr.estimate)) {
     const est = wr.estimate;
     const eObj = typeof est === "object" ? est : null;
-    const { totalMin } = estimateEffortMinutes(est);
-    const head = eObj ? [eObj.size, totalMin != null ? `~${fmtMinutes(totalMin)}` : ""].filter(Boolean).join(" · ") : String(est);
-    const sub = eObj ? [effortPhrase(eObj.effort), eObj.confidence ? `confidence ${eObj.confidence}` : ""].filter(Boolean).join(" · ") : "";
+    const e = estimateEffort(est);
+    const head = eObj ? [eObj.size, e.totalMin != null ? `~${fmtMinutes(e.totalMin)}` : ""].filter(Boolean).join(" · ") : String(est);
+    const effObj = eObj && eObj.effort && typeof eObj.effort === "object" ? eObj.effort : null;
+    const sub = eObj ? [[...effortBits(e), ...effortExtras(effObj, e.known)].join(" · "), eObj.confidence ? `confidence ${eObj.confidence}` : ""].filter(Boolean).join(" · ") : "";
     let details = "";
     if (eObj) {
-      const eff = eObj.effort && typeof eObj.effort === "object" ? eObj.effort : eObj;
-      const pick = (a, b) => (eff[a] != null ? eff[a] : (eObj[b] != null ? eObj[b] : null));
-      const prep = pick("prepare_min", "effort_prepare_min"), chain = pick("chain_min", "effort_chain_min"),
-            reserve = pick("reserve_min", "effort_reserve_min");
       const rows = [];
-      if (prep != null) rows.push(["prepare", fmtMinutes(prep)]);
-      if (chain != null) rows.push(["chain", fmtMinutes(chain) + (eff.chain_runs ? ` × ${esc(String(eff.chain_runs))} runs` : "")]);
-      if (reserve != null) rows.push(["reserve", fmtMinutes(reserve) + (eff.reserve_pct ? ` (${esc(String(eff.reserve_pct))}%)` : "")]);
+      if (e.prepareMin != null) rows.push(["prepare", fmtMinutes(e.prepareMin)]);
+      if (e.chainMin != null) rows.push(["chain", fmtMinutes(e.chainMin) + (e.chainRuns ? ` × ${esc(String(e.chainRuns))} runs` : "")]);
+      if (e.reserveMin != null) rows.push(["reserve", fmtMinutes(e.reserveMin) + (e.reservePct ? ` (${esc(String(e.reservePct))}%)` : "")]);
+      if (e.remainingMin != null) rows.push(["remaining", fmtMinutes(e.remainingMin)]);
       const foot = [eObj.working_set ? `working set: ${typeof eObj.working_set === "string" ? eObj.working_set : JSON.stringify(eObj.working_set)}` : "",
         eObj.calibration ? `calibration: ${typeof eObj.calibration === "string" ? eObj.calibration : JSON.stringify(eObj.calibration)}` : "",
         eObj.ticket_estimate ? `ticket estimate: ${typeof eObj.ticket_estimate === "string" ? eObj.ticket_estimate : JSON.stringify(eObj.ticket_estimate)}` : ""]
