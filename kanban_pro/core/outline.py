@@ -82,6 +82,9 @@ def card_outline(card: Card) -> dict[str, Any]:
 
     ext = dict(data.get("ext") or {})
     report = ext.pop("work_report", None) or {}
+    tickets = _tickets(ext)
+    if tickets:
+        out["tickets"] = tickets
     sections = sorted(k for k in report if not k.startswith("_"))
     # `ext` minus the work report is small and often load-bearing (jira keys, attention,
     # sessions), so it is carried whole rather than summarised.
@@ -97,6 +100,54 @@ def card_outline(card: Card) -> dict[str, Any]:
         "work_report_fetch": "card_part(card_id, 'work_report:<section>')",
     }
     return out
+
+
+#: The two stamps a card may carry about its Jira tickets: `jira_ticket` is the card's OWN
+#: ticket (ours, the one written to); `jira_origin` is the ticket it mirrors on somebody else's
+#: tracker. Both are written by whatever mirrors the boards; this only reads them.
+_TICKET_STAMPS = (("jira_ticket", "ours"), ("jira_origin", "customer"))
+
+
+def _tickets(ext: dict[str, Any]) -> dict[str, Any] | None:
+    """The card's tickets in plain words, so no reader has to guess which of two keys is
+    ours from their names. A project can be called DESIGNDEV on a customer's Jira while the
+    company is DesignDev; a name settles nothing, the stamp does."""
+    rows = []
+    for key, default_owner in _TICKET_STAMPS:
+        stamp = ext.get(key)
+        if not isinstance(stamp, dict) or not stamp.get("card"):
+            continue
+        owner = str(stamp.get("owner") or default_owner)
+        rows.append({
+            "key": str(stamp["card"]),
+            "owner": owner,
+            "site": str(stamp.get("site") or ""),
+            "status": str(stamp.get("status") or ""),
+            "reporter": str(stamp.get("reporter") or ""),
+            "assignee": str(stamp.get("assignee") or ""),
+            "url": str(stamp.get("url") or ""),
+            "writable": owner == "ours",
+        })
+    if not rows:
+        return None
+    ours = [r for r in rows if r["writable"]]
+    theirs = [r for r in rows if not r["writable"]]
+    parts = []
+    if ours:
+        r = ours[0]
+        who = f", reported by {r['reporter']}" if r["reporter"] else ""
+        parts.append(
+            f"{r['key']} on {r['site'] or 'our Jira'} is OURS{who}: every comment and estimate "
+            "goes there, addressed to its reporter — an internal note when the reporter is one "
+            "of us."
+        )
+    for r in theirs:
+        status = f" ({r['status']})" if r["status"] else ""
+        parts.append(
+            f"{r['key']} on {r['site'] or 'their Jira'} is the CUSTOMER'S{status}: read-only, "
+            "never written to, never addressed."
+        )
+    return {"rows": rows, "note": " ".join(parts)}
 
 
 def card_part(card: Card, part: str) -> dict[str, Any]:
