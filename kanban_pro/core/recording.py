@@ -40,6 +40,7 @@ from .augment import AugmentingBackend
 from .augment import fulfilments as _fulfilments
 from .dedupe import DedupeStore
 from .flow import FREE_ROAM, SCHEME_EXT_KEY, TransitionInfo
+from .human_gates import refuse_agent_closing
 from .routing import RoutingBackend
 from .work import Claim, ClaimStore, WorkItem, WorkQueue
 
@@ -240,7 +241,14 @@ class RecordingBackend:
             )
 
     async def clear_attention(self, card_id: str, resolution: str | None = None) -> Card:
-        """Clear the flag (question answered / decision made)."""
+        """Clear the flag (question answered / decision made).
+
+        Refused for a non-human actor while the card rests in a human-gate column, unless the
+        board names the actor as a relay — see `core/human_gates.py`.
+        """
+        await refuse_agent_closing(
+            self._inner, await self._inner.get_card(card_id), self.actor, what="clear_attention"
+        )
         card = await self._inner.update_card(
             card_id,
             CardPatch(ext={ATTENTION_EXT_KEY: None}),  # None removes the key (Q17)

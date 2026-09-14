@@ -1,5 +1,23 @@
 # kanban-pro — Journal
 
+## 2026-09-14 — A human gate is closed by the human it names
+
+A build card sat in `estimate` with `estimate-approved` and `estimate-agreed` pending and no
+ask standing anywhere. The worker that had raised the estimate question read the human's
+comment on the parent card ("ivo approved 3.5hrs, we respect this"), filed it as the answer,
+cleared the flag, and left both checks untouched — the checks it was not allowed to record.
+The Slack ask retracted on the answer, the orchestrator's re-offer only looks at cards that
+still carry a flag, and the gate was shut with nobody asked. `human_gates` existed on the
+board only as a label for the UI; nothing read it on a write.
+
+Now it is read. `core/human_gates.py`: on a card resting in a gate column, `clear_attention`
+and `answer_work_report_question` are refused for any actor that is not `human:*`, and a
+gate-named check is recorded by nobody else. `human_gates_relay` lists the actors that may
+close a gate on the person's behalf — the orchestrator filing a click from Slack — because
+the same rule without it would refuse the main path. A worker is never in that list: the
+party being gated does not decide what it is gated on, and that sentence had been in the
+checks contract since July without a guard behind it.
+
 ## 2026-09-10 — A link an agent has never seen is a link it invents
 
 Jan was handed `http://<host>:8747/boards/letuska-crew?card=fw1fp69q` and got a 404. The path is a

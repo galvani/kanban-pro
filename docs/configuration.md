@@ -321,6 +321,8 @@ set at creation with `init_board(...)`, changed later with `update_board(board_i
 |---|---|---|
 | `anonymous_writes` | `"refuse"` (default) / `"allow"` | whether a connection with no actor may write to this board |
 | `auto_clear_attention_columns` | `["ready", "done", …]` (default none) | the **resting lanes**: a card arriving there has its attention flag cleared |
+| `human_gates` | `{"<column id>": "your call", "<check key>": "your approval", …}` (default none) | the **human gates**: whose step a lane or a check is, in plain words — and what closes it |
+| `human_gates_relay` | `["agent:orchestrator"]` (default none) | actors that may close a human gate on the person's behalf |
 
 ### `anonymous_writes` — who may write
 
@@ -337,6 +339,25 @@ update_board("scratch", {"ext": {"anonymous_writes": "allow"}})         // opt o
 board, where the ceremony buys nothing. On a board more than one actor touches, leave it
 alone: an unattributable event is the one kind of damage the change-log cannot repair
 after the fact.
+
+### `human_gates` and `human_gates_relay` — who closes an ask
+
+`human_gates` maps a column id, or a check key, to a short label of whose step it is:
+
+```jsonc
+update_board("ops", {"ext": {
+  "human_gates": {"ops:triage": "your call", "ops:estimate": "your approval",
+                  "estimate-approved": "your approval"},
+  "human_gates_relay": ["agent:orchestrator"],
+}})
+```
+
+The UI shows the label instead of "needs you", and the server enforces what it says: on a
+card resting in a gate column, `clear_attention` and `answer_work_report_question` are refused
+for any actor that is not `human:*`, and a gate-named check is recorded by nobody else either.
+An ask that waits on a person is closed by that person. The one exception is an actor named
+in `human_gates_relay` — the orchestrator that files a person's word for them; a worker that
+reads an approval into a comment and closes the ask itself is exactly what this refuses.
 
 ### `auto_clear_attention_columns` — the resting lanes
 

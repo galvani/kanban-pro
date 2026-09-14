@@ -36,6 +36,7 @@ from kanban_pro.domain import Card, CardPatch, Comment
 from kanban_pro.ports import Conflict, KanbanBackend
 
 from .actor_policy import unwrap
+from .human_gates import refuse_agent_closing
 from .recording import ATTENTION_EXT_KEY, RecordingBackend
 
 WORK_REPORT_EXT_KEY = "work_report"
@@ -421,6 +422,9 @@ async def answer_work_report_question(
     """
     rec = unwrap(backend, RecordingBackend)
     actor = author or (rec.actor if rec else "human:jan")
+    await refuse_agent_closing(
+        backend, await backend.get_card(card_id), actor, what="answer_work_report_question"
+    )
     card = await record_work_report(
         backend,
         card_id,

@@ -34,6 +34,7 @@ from kanban_pro.ports import (
 )
 
 from .actor_policy import unwrap
+from .human_gates import refuse_agent_closing
 from .recording import RecordingBackend
 
 #: Re-exported so callers have ONE import site for "checks" — the rules are defined in
@@ -317,6 +318,9 @@ async def record_check_result(
 
     card = await backend.get_card(card_id)
     existing = require_declared(card, card_id, key)
+    await refuse_agent_closing(
+        backend, card, rec.actor if rec else None, what=f"record_check_result({key!r})", keys={key}
+    )
 
     checks = list(card.checks)
     checks[checks.index(existing)] = existing.model_copy(
