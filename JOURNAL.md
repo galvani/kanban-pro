@@ -1,5 +1,31 @@
 # kanban-pro — Journal
 
+## 2026-09-14 — A routed Jira board is a feed, a lane order, a link target, and the documented way in
+
+The first routed board on this box (a customer's DESIGNDEV project) went live and found five
+things the routing work had left on paper. `poll_once` existed and nothing called it — the
+docs described a change-log feed that never ran; the keyed daemon now runs the poller for the
+life of its ASGI lifespan (`RoutePoller`), one process, per-route interval, watermarks in
+`poll-<profile>.json`, `card.created` for an issue born since the last pass and `card.updated`
+otherwise, a quiet first pass still leaving a watermark so a five-minute interval never watches
+one minute in five (b9d24dc, dd8667e). A listing is served from cache for the poll interval and
+dropped when a poll sees a change — every consumer that lists boards was running one Jira search
+per pass (c1881ea). `copy_card` from a routed board created the copy and then had its
+`duplicates` link refused as cross-backend; a Jira route keeps its relations in the default
+store as its overlay, so routing allows a relation across backends that share one relation
+store, and a copy whose link fails is deleted rather than left as a stray (97855d2). With
+routes armed the recording layer refused every `transitions` query ("needs the augmenting
+layer"), so the UI showed no legal move on any board (9b9410d). Jira returns statuses with Done
+first; a board's lanes now run unstarted → started → done (20916be).
+
+And the way in: README and configuration §8 taught the stdio spawn as the only install, long
+after one keyed daemon served every agent — so Claude Code itself was never repointed. Both lead
+with the HTTP registration now, `--print-config <harness> --url <daemon> --key-env <VAR>` prints
+it, and the server's own connect-time instructions no longer deny the copy tool they list
+(9f6ea77, 7a3ab7e). The card outline gained a `tickets` section from the `jira_ticket` /
+`jira_origin` stamps a mirroring caller writes, saying in one sentence which ticket is ours and
+written to and which is the customer's and read-only (528519a).
+
 ## 2026-09-14 — An estimate is read by what it means, not by how it is spelled
 
 The Numbers block on VLM-119 showed "S" over a sub-line of raw words — "prepare minutes spent
