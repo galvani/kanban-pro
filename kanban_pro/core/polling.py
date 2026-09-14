@@ -50,6 +50,7 @@ async def poll_once(
         for board_id in sorted(route.boards):
             watermark = state.get(board_id)
             minutes = _minutes_since(watermark)
+            started = datetime.now(UTC)
             changed = await contributor.changed_since(board_id, minutes)
             newest = watermark
             for card in changed:
@@ -83,8 +84,10 @@ async def poll_once(
                 appended += 1
                 if newest is None or card.updated_at > newest:
                     newest = card.updated_at
-            if newest is not None:
-                state[board_id] = newest
+            # A quiet first pass still leaves a watermark: without one every later pass
+            # asks for one minute again, and a five-minute interval would look at one
+            # minute in five until the first change happened to fall inside a window.
+            state[board_id] = newest if newest is not None else started
     return appended
 
 

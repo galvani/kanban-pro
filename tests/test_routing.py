@@ -525,6 +525,19 @@ async def _first_pass_updated() -> None:
     assert event.op == "updated"
 
 
+def test_a_quiet_first_pass_still_leaves_a_watermark_so_no_window_is_skipped() -> None:
+    asyncio.run(_quiet_first_pass())
+
+
+async def _quiet_first_pass() -> None:
+    remote = FakeRemoteAdapter()
+    route = _polled_route(remote)
+    state: dict[str, datetime] = {}
+    before = datetime.now(UTC)
+    assert await poll_once([route], ChangeLog(None), state) == 0
+    assert before <= state["REM"] <= datetime.now(UTC)
+
+
 def test_watermarks_survive_a_restart_and_an_unreadable_file_starts_afresh(tmp_path) -> None:
     path = tmp_path / "poll-default.json"
     save_state(path, {"REM": datetime(2026, 1, 3, 4, 5, tzinfo=UTC)})
