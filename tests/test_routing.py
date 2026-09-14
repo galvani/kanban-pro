@@ -18,7 +18,7 @@ from kanban_pro.adapters._base import BaseAdapter
 from kanban_pro.adapters.memory import MemoryBackend
 from kanban_pro.core.augment import AugmentingBackend
 from kanban_pro.core.changelog import ChangeLog
-from kanban_pro.core.polling import poll_once
+from kanban_pro.core.polling import load_state, poll_once, run_poller, save_state
 from kanban_pro.core.routing import (
     AmbiguousCardId,
     Route,
@@ -465,6 +465,111 @@ async def _poll_appends() -> None:
     # a second pass with nothing new appends nothing.
     appended_again = await poll_once([route], changelog, state)
     assert appended_again == 0
+
+
+def _polled_route(remote: FakeRemoteAdapter, minutes: int = 5) -> Route:
+    return Route(
+        backend=AugmentingBackend(remote),
+        boards=frozenset({"REM"}),
+        owns_card_id=lambda c: c.startswith("REM-"),
+        poll_minutes=minutes,
+    )
+
+
+def test_a_card_born_since_the_watermark_is_created_and_an_older_one_updated() -> None:
+    asyncio.run(_born_is_created())
+
+
+async def _born_is_created() -> None:
+    remote = FakeRemoteAdapter()
+    remote.boards["REM"] = Board(id="REM", name="REM", columns=[Column(id="col", name="open")])
+    route = _polled_route(remote)
+    changelog = ChangeLog(None)
+    mark = datetime(2026, 1, 1, tzinfo=UTC)
+    state: dict[str, datetime] = {"REM": mark}
+    remote.changes["REM"] = [
+        _remote_card("REM-1", "REM", "col").model_copy(
+            update={"created_at": datetime(2025, 12, 1, tzinfo=UTC),
+                    "updated_at": datetime(2026, 1, 2, tzinfo=UTC), "assignees": ["x"]}
+        ),
+        _remote_card("REM-2", "REM", "col").model_copy(
+            update={"created_at": datetime(2026, 1, 3, tzinfo=UTC),
+                    "updated_at": datetime(2026, 1, 3, tzinfo=UTC)}
+        ),
+    ]
+    assert await poll_once([route], changelog, state) == 2
+    by_id = {e.entity_id: e for e in await changelog.since(0)}
+    assert by_id["REM-1"].op == "updated"
+    assert by_id["REM-2"].op == "created"
+    assert by_id["REM-2"].data["column_id"] == "col"
+    assert by_id["REM-1"].data["assignees"] == ["x"]
+    assert state["REM"] == datetime(2026, 1, 3, tzinfo=UTC)
+
+
+def test_the_first_pass_has_no_watermark_and_reports_history_as_updated() -> None:
+    asyncio.run(_first_pass_updated())
+
+
+async def _first_pass_updated() -> None:
+    remote = FakeRemoteAdapter()
+    route = _polled_route(remote)
+    remote.changes["REM"] = [
+        _remote_card("REM-9", "REM", "col").model_copy(
+            update={"created_at": datetime(2026, 1, 3, tzinfo=UTC),
+                    "updated_at": datetime(2026, 1, 3, tzinfo=UTC)}
+        ),
+    ]
+    changelog = ChangeLog(None)
+    await poll_once([route], changelog, {})
+    [event] = await changelog.since(0)
+    assert event.op == "updated"
+
+
+def test_watermarks_survive_a_restart_and_an_unreadable_file_starts_afresh(tmp_path) -> None:
+    path = tmp_path / "poll-default.json"
+    save_state(path, {"REM": datetime(2026, 1, 3, 4, 5, tzinfo=UTC)})
+    assert load_state(path) == {"REM": datetime(2026, 1, 3, 4, 5, tzinfo=UTC)}
+    assert load_state(None) == {}
+    assert load_state(tmp_path / "absent.json") == {}
+    path.write_text("not json")
+    assert load_state(path) == {}
+
+
+def test_the_poller_loop_polls_persists_and_waits_out_the_interval(tmp_path) -> None:
+    asyncio.run(_loop_once(tmp_path))
+
+
+async def _loop_once(tmp_path) -> None:
+    remote = FakeRemoteAdapter()
+    route = _polled_route(remote, minutes=1)
+    remote.changes["REM"] = [
+        _remote_card("REM-1", "REM", "col").model_copy(
+            update={"updated_at": datetime(2026, 1, 2, tzinfo=UTC)}
+        ),
+    ]
+    changelog = ChangeLog(None)
+    path = tmp_path / "poll.json"
+    task = asyncio.create_task(run_poller([route], changelog, path))
+    for _ in range(50):
+        await asyncio.sleep(0.01)
+        if path.exists():
+            break
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert [c for c in remote.calls if c[0] == "changed_since"] == [("changed_since", ("REM", 1))]
+    assert len(await changelog.since(0)) == 1
+    assert load_state(path) == {"REM": datetime(2026, 1, 2, tzinfo=UTC)}
+
+
+def test_a_route_with_poll_minutes_zero_is_never_polled() -> None:
+    asyncio.run(_never_polled())
+
+
+async def _never_polled() -> None:
+    remote = FakeRemoteAdapter()
+    await run_poller([_polled_route(remote, minutes=0)], ChangeLog(None), None)
+    assert remote.calls == []
 
 
 def test_no_routes_file_guard_creates_no_route_and_makes_no_outbound_call() -> None:

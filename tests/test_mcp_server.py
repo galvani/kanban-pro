@@ -156,6 +156,63 @@ def test_print_config_with_a_url_registers_an_http_client_of_the_keyed_daemon(
     assert cfg["kanban-pro"]["headers"]["Authorization"] == "Bearer {env:K}"
 
 
+def test_the_route_poller_lives_and_dies_with_the_daemons_lifespan() -> None:
+    asyncio.run(_poller_lifespan())
+
+
+async def _poller_lifespan() -> None:
+    from kanban_pro.config import BackendStack, PrincipalBackends
+    from kanban_pro.core.dedupe import DedupeStore
+    from kanban_pro.core.work import ClaimStore
+    from kanban_pro.ports import PollsChanges
+
+    class Remote:
+        calls: list[int] = []
+
+        async def changed_since(self, board_id: str, minutes: int) -> list[Card]:
+            self.calls.append(minutes)
+            return []
+
+    PollsChanges.register(Remote)
+    route = Route(backend=Remote(), boards=frozenset({"REM"}), owns_card_id=lambda c: False,
+                  poll_minutes=1)
+    stack = BackendStack(profile="memory", adapter=MemoryBackend(), inner=MemoryBackend(),
+                         changelog=ChangeLog(None), claims=ClaimStore(None),
+                         dedupe=DedupeStore(None), routes=[route])
+    seen: list[str] = []
+
+    async def inner_app(scope, receive, send):
+        while True:
+            message = await receive()
+            seen.append(message["type"])
+            if message["type"] == "lifespan.startup":
+                await send({"type": "lifespan.startup.complete"})
+            elif message["type"] == "lifespan.shutdown":
+                await send({"type": "lifespan.shutdown.complete"})
+                return
+
+    wrapper = kmcp.RoutePoller(inner_app, PrincipalBackends("memory", stack))
+    queue: asyncio.Queue[dict] = asyncio.Queue()
+    sent: list[str] = []
+
+    async def send(message):
+        sent.append(message["type"])
+
+    await queue.put({"type": "lifespan.startup"})
+    lifespan = asyncio.create_task(wrapper({"type": "lifespan"}, queue.get, send))
+    for _ in range(50):
+        await asyncio.sleep(0.01)
+        if Remote.calls:
+            break
+    assert Remote.calls == [1], "the poller ran its first pass once the app was up"
+    assert wrapper._task is not None and not wrapper._task.done()
+    await queue.put({"type": "lifespan.shutdown"})
+    await lifespan
+    await asyncio.sleep(0.01)
+    assert wrapper._task.cancelled()
+    assert sent == ["lifespan.startup.complete", "lifespan.shutdown.complete"]
+
+
 async def _create_and_list_roundtrip() -> None:
     board, card = await _make_board_with_card()
     assert [b.id for b in await kmcp.list_boards()] == [board.id]

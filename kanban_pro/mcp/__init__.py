@@ -26,6 +26,7 @@ stays the full surface, so a lite server never drifts the generated docs or the 
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import logging
 import os
@@ -54,7 +55,13 @@ from kanban_pro.auth import (
     issue_key,
     validate_grants,
 )
-from kanban_pro.config import ACTOR_ENV, PROFILE_ENV, PrincipalBackends, build_backend
+from kanban_pro.config import (
+    ACTOR_ENV,
+    PROFILE_ENV,
+    PrincipalBackends,
+    build_backend,
+    poll_state_path,
+)
 from kanban_pro.core.actor_policy import ANONYMOUS_WRITES_EXT_KEY
 from kanban_pro.core.checks import (
     declare_checks as _declare_checks,
@@ -72,6 +79,7 @@ from kanban_pro.core.finish import (
 from kanban_pro.core.outline import card_outline as _card_outline
 from kanban_pro.core.outline import card_part as _card_part
 from kanban_pro.core.outline import project_cards
+from kanban_pro.core.polling import run_poller
 from kanban_pro.core.presets import PRESETS, build_preset_board
 from kanban_pro.core.retention import stale_cards
 from kanban_pro.core.verification import CHECK_GATE_EXT_KEY
@@ -1900,6 +1908,38 @@ def _print_http_config(harness: str, label: str, url: str, key_env: str) -> None
         print(json.dumps({"url": url, "headers": {"Authorization": f"Bearer ${{{key_env}}}"}}))
 
 
+class RoutePoller:
+    """ASGI lifespan wrapper: the route poller runs for as long as the keyed daemon serves.
+
+    Started on `lifespan.startup.complete` and cancelled on shutdown, so the ONE process that
+    every client reaches is also the one process that asks each routed board what changed
+    — a second poller anywhere else would write every remote change into the log twice.
+    Without a routes file `run_poller` returns at once and nothing is running.
+    """
+
+    def __init__(self, app: Any, principals: PrincipalBackends) -> None:
+        self._app = app
+        self._principals = principals
+        self._task: asyncio.Task[None] | None = None
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope["type"] != "lifespan":
+            await self._app(scope, receive, send)
+            return
+
+        async def send_wrapped(message: dict[str, Any]) -> None:
+            if message["type"] == "lifespan.startup.complete":
+                stack = await self._principals.stack()
+                self._task = asyncio.create_task(
+                    run_poller(stack.routes, stack.changelog, poll_state_path(stack.profile))
+                )
+            elif message["type"] == "lifespan.shutdown.complete" and self._task is not None:
+                self._task.cancel()
+            await send(message)
+
+        await self._app(scope, receive, send_wrapped)
+
+
 def _listen(host: str, port: int) -> socket.socket:
     """A listening socket on one address, for a server that binds several.
 
@@ -2217,6 +2257,8 @@ def main(default_surface: str = "full") -> None:
         app: Any = mcp.streamable_http_app()
         if keyring is not None:
             app = PrincipalMiddleware(app, keyring)
+            assert _principals is not None
+            app = RoutePoller(app, _principals)
         sockets = [_listen(host, args.port) for host in hosts]
         uvicorn.Server(uvicorn.Config(app, log_level="info")).run(sockets=sockets)
         return

@@ -75,6 +75,8 @@ class Route:
     backend: Any
     boards: frozenset[str]
     owns_card_id: Callable[[str], bool]
+    #: how often `core.polling` asks this route what changed; 0 = never polled
+    poll_minutes: int = 5
 
 
 class AmbiguousCardId(Conflict):

@@ -248,10 +248,14 @@ deliberate on switch, not a default worth relying on by omission: no route is bu
 `RoutingBackend` layer exists, and nothing here is even read from disk.
 
 The Jira adapter is **read-only toward Jira**. Reads go to Jira on demand (board and card
-reads, a five-minute status cache). `core/polling.py` can append a `card.updated` event per
-changed issue to the shared change-log, but no process schedules `poll_once` yet — so
-`wait_changes` never fires for a routed board and a consumer of the feed has to list the
-board itself. It does not declare the `comments`
+reads, a five-minute status cache). Changes reach the shared change-log by polling: the
+keyed daemon (`--http --keys`) runs `core/polling.py` for every route on its `poll_minutes`,
+appending `card.created` for an issue born since the last pass and `card.updated` for any
+other change (a comment bumps `updated` too), with `column_id` and `assignees` on the event.
+Watermarks persist in `poll-<profile>.json` beside the store, so a restart resumes where
+it stopped; a first pass looks back one minute, never at history. One process polls, so
+each remote change is logged once — a stdio server or the UI never polls. It does not
+declare the `comments`
 capability toward Jira, so `add_comment` on a routed card polyfills into kanban-pro's own
 store instead of posting to the ticket, merged back into `list_comments` in time order and
 tagged `ext.origin: "jira"` so the two streams stay distinguishable. It does not declare

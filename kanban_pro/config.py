@@ -15,7 +15,7 @@ import asyncio
 import os
 import tomllib
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -98,6 +98,13 @@ def dedupe_path(profile: str) -> Path | None:
     return path
 
 
+def poll_state_path(profile: str) -> Path | None:
+    """Per-profile watermarks of the route poller (`core.polling`); None = not persisted."""
+    if profile == "memory":
+        return None
+    return default_db_path().parent / f"poll-{profile}.json"
+
+
 def ext_path(profile: str) -> Path | None:
     """Per-profile Tier-2 ext overlay db (backends that can't store ext); None = in-memory."""
     if profile == "memory":
@@ -154,7 +161,9 @@ def _build_jira_route(
     def owns_card_id(card_id: str, keys: frozenset[str] = keys) -> bool:
         return bool(_ISSUE_KEY_RE.match(card_id)) and card_id.split("-", 1)[0] in keys
 
-    return Route(backend=backend, boards=keys, owns_card_id=owns_card_id)
+    return Route(
+        backend=backend, boards=keys, owns_card_id=owns_card_id, poll_minutes=site.poll_minutes
+    )
 
 
 def _load_routes(
@@ -224,6 +233,8 @@ class BackendStack:
     changelog: ChangeLog
     claims: ClaimStore
     dedupe: DedupeStore
+    #: the routed backends (`routes.toml`), for the poller; empty without a routes file
+    routes: list[Route] = field(default_factory=list)
 
     def for_principal(
         self,
@@ -315,6 +326,7 @@ async def open_stack(profile: str | None = None) -> BackendStack:
         changelog=ChangeLog(changelog_path(name)),
         claims=ClaimStore(claims_path(name)),
         dedupe=DedupeStore(dedupe_path(name)),
+        routes=routes,
     )
 
 
