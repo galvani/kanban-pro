@@ -1,5 +1,26 @@
 # kanban-pro — Journal
 
+## 2026-09-14 — The estimate has one spelling on disk, and the writer is told what it is
+
+The reader fix earlier today left the source as it was: every prepare run still spelled the
+effort keys as it liked, and every consumer other than the board UI — verde's Slack cost line
+first among them — read only the two spellings it happened to know. Jan asked for the writer
+side too.
+
+`record_work_report` now stores an `estimate` in one shape: every figure under `effort`, one
+key each — `prepare_min`, `chain_min`, `chain_runs`, `attention_min`, `reserve_min`,
+`reserve_pct`, `remaining_min`, `total_min` — matched from whatever the writer sent by concept
+and unit, the same rule the UI reads by. A key that names no figure, or carries no readable
+number, is left exactly where it was: the normaliser moves numbers, it never drops words. The
+report's write-path migration does the same to an estimate already stored, so any later write
+to any section of a card brings its old estimate into shape without a bulk migration. The
+format version is not bumped: a bump would make every not-yet-restarted MCP server refuse to
+write to a report the new code had touched, for a change no reader is hurt by.
+
+The schema resource finally lists `estimate` at all — it never had — and verde's prepare block
+now shows the section with its keys, where before it described the fields in prose and named
+not one of them. That prose is where thirty spellings came from.
+
 ## 2026-09-14 — A routed Jira board is a feed, a lane order, a link target, and the documented way in
 
 The first routed board on this box (a customer's DESIGNDEV project) went live and found five

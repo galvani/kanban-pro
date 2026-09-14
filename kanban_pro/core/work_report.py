@@ -120,6 +120,14 @@ WORK_REPORT_SCHEMA: dict[str, object] = {
         ),
         "verdict": "object|string — current review/result verdict",
         "handoff": "object|string — artifacts, next actor, branch/worktree, final outcome",
+        "estimate": (
+            "object|string — one per card: {size: S|M|L, working_set, effort: {prepare_min, "
+            "chain_min, chain_runs, attention_min, reserve_min, reserve_pct, remaining_min, "
+            "total_min}, confidence: high|medium|low, calibration, ticket_estimate}. Every "
+            "figure is minutes under `effort`, one key each; a figure filed under another "
+            "spelling (`chain_minutes`, `effort_chain_min`, `effort_minutes: {chain}`) is stored "
+            "under the key named here. Prose fields stay as written."
+        ),
         "reproduction": (
             "object|string — how the bug was made to happen: the steps, what was expected, what "
             "actually occurred, and where the artifacts live (the board stores no files, so "
@@ -165,8 +173,93 @@ def _migrate_report(report: dict[str, Any]) -> dict[str, Any]:
         )
     # v1 is the current shape; future bumps chain their migrations here, e.g.
     #   if version < 2: report = _v1_to_v2(report); version = 2
+    if isinstance(report.get("estimate"), dict):
+        report["estimate"] = canonical_estimate(report["estimate"])
     report[VERSION_KEY] = WORK_REPORT_VERSION
     return report
+
+
+#: One estimate figure per concept, matched by concept and unit: `chain_min`, `effort_chain_min`
+#: and `chain_minutes` are one number. A container named for the unit (`effort_minutes:
+#: {chain: 55}`) lends it to bare keys.
+_EFFORT_FIELDS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "prepare_min",
+        re.compile(r"^(prepare|spent|already_spent|spent_so_far)_min(utes)?(_spent)?$"),
+    ),
+    ("chain_min", re.compile(r"^chain_min(utes)?$")),
+    ("chain_runs", re.compile(r"^chain_(worker_)?runs$")),
+    ("attention_min", re.compile(r"^attention_min(utes)?$")),
+    ("reserve_min", re.compile(r"^reserve_min(utes)?$")),
+    ("reserve_pct", re.compile(r"^reserve_(pct|percent)$")),
+    ("remaining_min", re.compile(r"^(remaining|remaining_forward|still_ahead|ahead)_min(utes)?$")),
+    ("total_min", re.compile(r"^(total_)?min(utes)?$")),
+)
+_EFFORT_CONTAINERS = ("effort", "effort_minutes", "effort_min")
+_UNIT_SUFFIX = re.compile(r"_(min|minutes|pct|percent|runs)$")
+_NUMBER = re.compile(r"^-?\d+(\.\d+)?$")
+
+
+def _effort_number(value: object) -> int | float | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return value
+    if isinstance(value, str) and _NUMBER.match(value.strip()):
+        number = float(value)
+        return int(number) if number.is_integer() else number
+    return None
+
+
+def canonical_estimate(estimate: object) -> object:
+    """The stored shape of an `estimate`: every effort figure under `effort`, one spelling each.
+
+    A key naming no known figure, or carrying no readable number, stays where it was.
+    """
+    if not isinstance(estimate, dict):
+        return estimate
+    if estimate.get("effort") is not None and not isinstance(estimate["effort"], dict):
+        return estimate
+    figures: dict[str, int | float] = {}
+
+    def take(obj: Mapping[str, object], unit_in_container: bool) -> dict[str, Any]:
+        rest: dict[str, Any] = {}
+        for key, value in obj.items():
+            k = key[len("effort_") :] if key.startswith("effort_") else key
+            if unit_in_container and not _UNIT_SUFFIX.search(k):
+                k = f"{k}_min"
+            field = next((f for f, pat in _EFFORT_FIELDS if pat.match(k)), None)
+            number = _effort_number(value) if field else None
+            if field is None or number is None:
+                rest[key] = value
+            elif field not in figures:
+                figures[field] = number
+        return rest
+
+    leftovers: dict[str, Any] = {}
+    for name in _EFFORT_CONTAINERS:
+        container = estimate.get(name)
+        if isinstance(container, dict):
+            leftovers.update(take(container, unit_in_container=name != "effort"))
+    top = {
+        k: v for k, v in estimate.items() if not (k in _EFFORT_CONTAINERS and isinstance(v, dict))
+    }
+    kept = take(top, unit_in_container=False)
+    effort = {**{f: figures[f] for f, _ in _EFFORT_FIELDS if f in figures}, **leftovers}
+
+    out: dict[str, Any] = {}
+    placed = not effort
+    for key, value in estimate.items():
+        if key in _EFFORT_CONTAINERS and isinstance(value, dict):
+            if not placed:
+                out["effort"] = effort
+                placed = True
+            continue
+        if key in kept:
+            out[key] = value
+    if not placed:
+        out["effort"] = effort
+    return out
 
 
 def _normalise_item(item: Mapping[str, object] | str) -> dict[str, Any]:
@@ -291,7 +384,8 @@ def _merge_section(
         if op == "remove":
             merged.pop(section, None)
         else:
-            merged[section] = deepcopy(dict(item))
+            value = deepcopy(dict(item))
+            merged[section] = canonical_estimate(value) if section == "estimate" else value
         return merged, None
 
     item_id = _item_id(item)

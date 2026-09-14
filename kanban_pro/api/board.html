@@ -4704,13 +4704,14 @@ const EFFORT_FIELDS = [
   ["chainMin",     /^chain_min(utes)?$/],
   ["reserveMin",   /^reserve_min(utes)?$/],
   ["prepareMin",   /^(prepare|spent|already_spent|spent_so_far)_min(utes)?(_spent)?$/],
+  ["attentionMin", /^attention_min(utes)?$/],
   ["remainingMin", /^(remaining|remaining_forward|still_ahead|ahead)_min(utes)?$/],
   ["reservePct",   /^reserve_(pct|percent)$/],
   ["chainRuns",    /^chain_(worker_)?runs$/],
 ];
 function estimateEffort(estimate) {
-  const out = { totalMin: null, chainMin: null, reserveMin: null, prepareMin: null, remainingMin: null,
-                reservePct: null, chainRuns: null, known: new Set() };
+  const out = { totalMin: null, chainMin: null, reserveMin: null, prepareMin: null, attentionMin: null,
+                remainingMin: null, reservePct: null, chainRuns: null, known: new Set() };
   if (!estimate || typeof estimate !== "object") return out;
   const num = v => { const n = typeof v === "string" ? parseFloat(v) : v; return Number.isFinite(n) ? n : null; };
   const scan = (obj, unitInContainer) => {
@@ -4735,6 +4736,7 @@ function effortBits(e) {
   const bits = [];
   if (e.prepareMin != null) bits.push(`prepare ${fmtMinutes(e.prepareMin)}`);
   if (e.chainMin != null) bits.push(`chain ${fmtMinutes(e.chainMin)}${e.chainRuns ? ` × ${e.chainRuns} runs` : ""}`);
+  if (e.attentionMin != null) bits.push(`attention ${fmtMinutes(e.attentionMin)}`);
   if (e.reserveMin != null) bits.push(`reserve ${fmtMinutes(e.reserveMin)}${e.reservePct ? ` (${e.reservePct}%)` : ""}`);
   if (e.remainingMin != null) bits.push(`remaining ${fmtMinutes(e.remainingMin)}`);
   return bits;
@@ -7717,6 +7719,7 @@ function spNumbers(ctx) {
       const rows = [];
       if (e.prepareMin != null) rows.push(["prepare", fmtMinutes(e.prepareMin)]);
       if (e.chainMin != null) rows.push(["chain", fmtMinutes(e.chainMin) + (e.chainRuns ? ` × ${esc(String(e.chainRuns))} runs` : "")]);
+      if (e.attentionMin != null) rows.push(["attention", fmtMinutes(e.attentionMin)]);
       if (e.reserveMin != null) rows.push(["reserve", fmtMinutes(e.reserveMin) + (e.reservePct ? ` (${esc(String(e.reservePct))}%)` : "")]);
       if (e.remainingMin != null) rows.push(["remaining", fmtMinutes(e.remainingMin)]);
       const foot = [eObj.working_set ? `working set: ${typeof eObj.working_set === "string" ? eObj.working_set : JSON.stringify(eObj.working_set)}` : "",
