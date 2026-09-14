@@ -58,11 +58,23 @@ def column(raw_status: dict[str, Any], order: int = 0) -> Column:
     )
 
 
+#: Lanes read left to right as work flows: Jira hands statuses back in its own order,
+#: which put Done first on a real project — where a kanban reader expects triage.
+_CATEGORY_ORDER = {"new": 0, "indeterminate": 1, "done": 2}
+
+
 def board(project_key: str, statuses: list[dict[str, Any]]) -> Board:
+    ordered = sorted(
+        enumerate(statuses),
+        key=lambda pair: (
+            _CATEGORY_ORDER.get(str((pair[1].get("statusCategory") or {}).get("key") or ""), 0),
+            pair[0],
+        ),
+    )
     return Board(
         id=project_key,
         name=project_key,
-        columns=[column(s, i) for i, s in enumerate(statuses)],
+        columns=[column(s, i) for i, (_, s) in enumerate(ordered)],
     )
 
 

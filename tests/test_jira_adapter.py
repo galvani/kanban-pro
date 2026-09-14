@@ -206,6 +206,25 @@ async def _status_category_mapping(adapter: JiraAdapter, client: FakeJiraClient)
 # --- field projection: list vs single-issue ---
 
 
+def test_board_lanes_run_unstarted_started_done_whatever_order_jira_returns(
+    adapter: JiraAdapter, client: FakeJiraClient
+) -> None:
+    asyncio.run(_lanes_ordered(adapter, client))
+
+
+async def _lanes_ordered(adapter: JiraAdapter, client: FakeJiraClient) -> None:
+    client.statuses["AIR"] = [
+        _status("10002", "Done", "done"),
+        _status("3", "In Progress", "indeterminate"),
+        _status("10009", "Backlog", "new"),
+        _status("10001", "To Do", "new"),
+    ]
+    board = await adapter.get_board("AIR")
+    assert [(c.name, c.order) for c in board.columns] == [
+        ("Backlog", 0), ("To Do", 1), ("In Progress", 2), ("Done", 3)
+    ]
+
+
 def test_list_cards_omits_description_get_card_carries_it(
     adapter: JiraAdapter, client: FakeJiraClient
 ) -> None:
