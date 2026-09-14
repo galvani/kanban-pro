@@ -1731,9 +1731,12 @@
     .sp-blockWrap { grid-column: auto; }
     .sp-resize, .sp-layoutFor { display: none; }
   }
+  .sp-numSubIn { display: none; font-size: 11.5px; color: var(--dim); margin-bottom: 6px; }
   @container (max-width: 620px) {
     .sp-cols { grid-template-columns: minmax(0, 1fr); }
     .sp-side { border-left: 0; padding-left: 0; border-top: 1px solid var(--border); padding-top: 12px; }
+    .sp-numEst .sp-numSub { display: none; }
+    .sp-numEst .sp-numSubIn { display: block; }
   }
   /* --- print: the page alone, full-width, chrome hidden, breakdowns forced open --- */
   @media print {
@@ -7720,11 +7723,12 @@ function spNumbers(ctx) {
         eObj.calibration ? `calibration: ${typeof eObj.calibration === "string" ? eObj.calibration : JSON.stringify(eObj.calibration)}` : "",
         eObj.ticket_estimate ? `ticket estimate: ${typeof eObj.ticket_estimate === "string" ? eObj.ticket_estimate : JSON.stringify(eObj.ticket_estimate)}` : ""]
         .filter(Boolean).join(" · ");
-      if (rows.length || foot) details = `<details${promoted ? " open" : ""}><summary>breakdown</summary>
+      if (rows.length || foot || sub) details = `<details${promoted ? " open" : ""}><summary>breakdown</summary>
+        ${sub ? `<div class="sp-numSubIn">${esc(sub)}</div>` : ""}
         ${rows.length ? `<table class="sp-tbl">${rows.map(r => `<tr><td>${esc(r[0])}</td><td class="mono">${esc(r[1])}</td></tr>`).join("")}</table>` : ""}
         ${foot ? `<div class="sp-detFoot">${esc(foot)}</div>` : ""}</details>`;
     }
-    cells.push(`<div class="sp-numCell"><div class="sp-numLbl">Estimate</div><div class="sp-numVal${String(head).length > 26 ? " long" : ""}">${esc(head) || "—"}</div>${sub ? `<div class="sp-numSub">${esc(sub)}</div>` : ""}${details}</div>`);
+    cells.push(`<div class="sp-numCell sp-numEst"><div class="sp-numLbl">Estimate</div><div class="sp-numVal${String(head).length > 26 ? " long" : ""}">${esc(head) || "—"}</div>${sub ? `<div class="sp-numSub">${esc(sub)}</div>` : ""}${details}</div>`);
   } else {
     cells.push(`<div class="sp-numCell"><div class="sp-numLbl">Estimate</div><div class="sp-numVal dim">—</div><div class="sp-numSub">no estimate filed</div></div>`);
   }

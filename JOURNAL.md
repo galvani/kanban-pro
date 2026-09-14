@@ -49,6 +49,11 @@ nearest the pointer, and the pointer's half of it decides before or after. The m
 carries a copy-the-card-id glyph next to the ticket key, Jan's third ask: the id an MCP call
 needs is one click from the page.
 
+A block's content answers to its width too: in a block narrower than about 620px the estimate's
+sub-line — prepare, chain, reserve, remaining, and the confidence sentence — moves under the
+breakdown toggle, so a one-column Numbers block reads "S · ~1h14m" and nothing else until it is
+opened. Jan asked for that after sizing it to one column and getting a paragraph.
+
 Checked in headless Chromium and Firefox at 1440 and 400: drag and keyboard resizing, the
 stored widths, reorder, reset, and a single column with no handles at phone width.
 
