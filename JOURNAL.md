@@ -1,5 +1,13 @@
 # kanban-pro — Journal
 
+## 2026-09-14 — A numbered list keeps the number it was written with
+
+A ticket's text fetched from Jira arrives as lines — "1. Dashboard ukazuje nuly", a paragraph or
+three, "2. Účet bez oprávnění…" — and the renderer turned every such run into its own list
+starting at one, so six numbered bugs read as six "1."s. Jan showed the page and asked for nicer
+briefs. The renderer now honours the first number of a run as the list's start, which is what
+the writer meant and what every markdown engine does.
+
 ## 2026-09-14 — A button on the board is a change-log event; what it means is the consumer's
 
 Jan, on the drafted customer reply sitting in "On your desk" with nothing to press: "the ui has

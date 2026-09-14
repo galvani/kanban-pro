@@ -2800,10 +2800,11 @@ function md(src) {
       const n = m[1].length;
       out.push(`<h${n} class="md-h">${mdInline(esc(m[2]))}</h${n}>`);
       i++;
-    } else if (/^\s*\d+\.\s+/.test(line)) {
+    } else if ((m = line.match(/^\s*(\d+)\.\s+/))) {
+      const start = parseInt(m[1], 10);
       const items = [];
       while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) items.push(lines[i++].replace(/^\s*\d+\.\s+/, ""));
-      out.push(`<ol class="md-list">${items.map(t => `<li>${mdInline(esc(t))}</li>`).join("")}</ol>`);
+      out.push(`<ol class="md-list"${start > 1 ? ` start="${start}"` : ""}>${items.map(t => `<li>${mdInline(esc(t))}</li>`).join("")}</ol>`);
     } else if (/^\s*[-*+]\s+/.test(line)) {
       const items = [];
       while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) items.push(lines[i++].replace(/^\s*[-*+]\s+/, ""));
