@@ -1272,6 +1272,10 @@ def create_app(
                 {"message": f"verde's opencode is not reachable at {verde_url} — {e}"},
                 status_code=502,
             )
+        if sid is None:
+            return JSONResponse(
+                {"message": "verde's opencode returned no session to send to"}, status_code=502
+            )
         if card is not None and not fresh:
             # a failed FIRST send would leave the session existing but pinless forever —
             # so the pin rides the first message that actually lands, not session creation

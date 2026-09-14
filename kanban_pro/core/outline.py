@@ -170,11 +170,11 @@ def _narrow(value: Any, paths: list[tuple[str, ...]]) -> dict[str, Any]:
             else:
                 out[head] = value[head]
             break
-    for head, rest in deeper.items():
+    for head, rests in deeper.items():
         if head in out:  # asking for the whole subtree beats asking for part of it
             continue
         sub = value[head]
-        out[head] = _narrow(sub, rest) if isinstance(sub, dict) else {}
+        out[head] = _narrow(sub, rests) if isinstance(sub, dict) else {}
     return out
 
 

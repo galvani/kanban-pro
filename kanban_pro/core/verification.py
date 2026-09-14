@@ -9,6 +9,8 @@ which contradicted the gate (JOURNAL 2026-07-14).
 
 from __future__ import annotations
 
+from typing import Any
+
 from kanban_pro.domain import Board, Card, Check, CheckStatus
 
 #: The only status that supports an advance.
@@ -73,7 +75,7 @@ def waiting_ask(card: Card) -> tuple[str, str | None] | None:
     return None
 
 
-def _url_of(row: dict) -> str | None:
+def _url_of(row: dict[str, Any]) -> str | None:
     url = row.get("url")
     return str(url) if isinstance(url, str) and url.startswith(("http://", "https://")) else None
 
