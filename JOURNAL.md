@@ -1,5 +1,31 @@
 # kanban-pro — Journal
 
+## 2026-09-14 — A Situation Room block is as wide as you drag it
+
+The page stacked every block full-width, one per row, and the only layout control was the
+order. Jan asked for the blocks to be sized by mouse: four units to a row, a block one to four
+units wide. The blocks now sit in a four-column grid; the handle on a block's right edge is
+dragged to set its span, snapping to whole columns, and ← → do the same from the keyboard. A
+block spanning four columns is exactly the old one-per-row layout, and that is where every
+block starts — nothing moves until it is dragged. The span follows how far the pointer has
+travelled rather than where it is, because a block that outgrows its row reflows to the next one
+and its left edge jumps under the cursor.
+
+Widths are kept the way the order already was: per SITUATION, in the browser, shared by every
+card in that situation. That made Jan's second ask fall out of the first: a layout adjusted on a
+running card shows on every running card, so the page now says so — "layout for running cards"
+sits in the top bar, and the name lights up while a block is being moved or resized. The reset
+control used to be a button beside "← board"; Jan wanted it hard to hit by accident, since a
+reset throws away the arrangement of a whole situation, not one card, so it is now quiet at the
+far right and asks before it acts. Drag-to-reorder had to learn the grid too: the drop target was
+found by height alone, which means nothing once two blocks share a row, so it is now the block
+nearest the pointer, and the pointer's half of it decides before or after. The masthead also
+carries a copy-the-card-id glyph next to the ticket key, Jan's third ask: the id an MCP call
+needs is one click from the page.
+
+Checked in headless Chromium and Firefox at 1440 and 400: drag and keyboard resizing, the
+stored widths, reorder, reset, and a single column with no handles at phone width.
+
 ## 2026-09-14 — A human gate is closed by the human it names
 
 A build card sat in `estimate` with `estimate-approved` and `estimate-agreed` pending and no

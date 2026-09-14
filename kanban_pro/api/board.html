@@ -1499,12 +1499,19 @@
                 var(--bg); }
   body.chatOpen #spPage.spPage { padding-right: calc(var(--chat-w) + 34px); }
   .sp-wrap { max-width: none; margin: 0; }
-  .sp-top { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
-  .sp-back, .sp-reset { padding: 5px 12px; border-radius: 8px; font-size: 12px; font-weight: 700;
+  .sp-top { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+  .sp-back { padding: 5px 12px; border-radius: 8px; font-size: 12px; font-weight: 700;
     cursor: pointer; border: 1px solid oklch(0.36 0.01 260); background: oklch(0.24 0.012 260);
     color: oklch(0.78 0.01 260); }
-  .sp-back:hover, .sp-reset:hover { border-color: var(--accent); color: var(--text); }
-  .sp-reset { color: oklch(0.7 0.1 70); border-color: oklch(0.4 0.08 70 / 0.5); }
+  .sp-back:hover { border-color: var(--accent); color: var(--text); }
+  .sp-layoutFor { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--dim); }
+  .sp-layoutFor b { font-family: var(--mono); font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 6px;
+    color: oklch(0.85 0.02 260); background: oklch(0.26 0.012 260); border: 1px solid oklch(0.36 0.01 260); }
+  .sp-wrap.sp-adjusting .sp-layoutFor { color: var(--text); }
+  .sp-wrap.sp-adjusting .sp-layoutFor b { color: #fff; background: var(--accent); border-color: transparent; }
+  .sp-reset { margin-left: auto; padding: 3px 9px; border-radius: 6px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+    border: 1px solid transparent; background: transparent; color: var(--dim); opacity: .55; }
+  .sp-reset:hover, .sp-reset:focus-visible { opacity: 1; color: oklch(0.7 0.1 70); border-color: oklch(0.4 0.08 70 / 0.5); }
   /* --- masthead --- */
   .sp-mast { background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
              padding: 18px 22px; margin-bottom: 16px; }
@@ -1512,6 +1519,9 @@
   .sp-kind { font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase;
              color: oklch(0.6 0.01 260); }
   .sp-ticket { font-family: var(--mono); font-size: 12.5px; font-weight: 700; color: var(--accent); }
+  .sp-idCopy { font-family: var(--mono); font-size: 11.5px; padding: 2px 8px; border-radius: 6px; cursor: pointer;
+    color: oklch(0.7 0.02 260); background: oklch(0.24 0.012 260); border: 1px solid oklch(0.34 0.01 260); }
+  .sp-idCopy:hover { color: var(--text); border-color: oklch(0.45 0.02 260); }
   .sp-verdict { flex: none; padding: 3px 11px; border-radius: 20px; font-size: 10.5px; font-weight: 800;
     text-transform: uppercase; letter-spacing: .06em;
     background: oklch(0.36 0.1 var(--v-h, 260) / 0.55); color: oklch(0.88 0.14 var(--v-h, 260));
@@ -1526,18 +1536,36 @@
   .sp-facts { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12px; color: var(--dim); }
   .sp-facts b { color: oklch(0.78 0.01 260); font-weight: 600; }
   /* --- blocks: fixed hue+glyph identity everywhere (--sp-h drives every hue below) --- */
-  .sp-blocks { display: flex; flex-direction: column; }
-  .sp-blockWrap { position: relative; }
+  .sp-blocks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
+  .sp-blockWrap { position: relative; min-width: 0; grid-column: span var(--sp-span, 4); container-type: inline-size; }
+  .sp-blockWrap.sp-folded { align-self: start; }
   .sp-fold { flex: none; width: 12px; font-size: 11px; color: oklch(0.55 0.02 260); transition: transform .15s; }
   .sp-blockWrap.sp-folded .sp-fold { transform: rotate(-90deg); }
   .sp-blockWrap.sp-folded .sp-block > *:not(.sp-blockHead) { display: none; }
   .sp-blockWrap.sp-folded .sp-blockHead { padding-bottom: 0; margin-bottom: 0; border-bottom: 0; }
   .sp-blockWrap.sp-folded .sp-block { padding-bottom: 12px; }
   .sp-blockWrap.sp-dragging { opacity: .4; }
-  .sp-dropline { height: 3px; margin: 4px 0; border-radius: 2px;
+  .sp-blockWrap[data-drop]::after { content: ""; position: absolute; z-index: 3; border-radius: 2px; pointer-events: none;
     background: var(--accent); box-shadow: 0 0 8px oklch(0.72 0.14 250 / 0.7); }
+  .sp-blockWrap[data-drop="before"]::after { top: 8px; bottom: 8px; left: -9px; width: 3px; }
+  .sp-blockWrap[data-drop="after"]::after { top: 8px; bottom: 8px; right: -9px; width: 3px; }
+  .sp-blockWrap.sp-dropRow[data-drop="before"]::after { top: -9px; bottom: auto; left: 0; right: 0; width: auto; height: 3px; }
+  .sp-blockWrap.sp-dropRow[data-drop="after"]::after { top: auto; bottom: -9px; left: 0; right: 0; width: auto; height: 3px; }
+  .sp-resize { position: absolute; top: 10px; bottom: 10px; right: -10px; width: 14px; padding: 0; border: 0;
+    background: transparent; cursor: col-resize; touch-action: none; z-index: 2; }
+  .sp-resize::before { content: ""; position: absolute; top: 0; bottom: 0; left: 5px; width: 3px; border-radius: 2px;
+    background: oklch(0.72 0.14 var(--sp-bh, 260)); opacity: 0; transition: opacity .12s; }
+  .sp-blockWrap:hover .sp-resize::before { opacity: .35; }
+  .sp-resize:hover::before, .sp-resize:focus-visible::before, .sp-blockWrap.sp-resizing .sp-resize::before { opacity: 1; }
+  .sp-resize:focus-visible { outline: none; }
+  .sp-resize::after { content: attr(data-size); position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    padding: 3px 8px; border-radius: 6px; font-family: var(--mono); font-size: 11px; font-weight: 700; white-space: nowrap;
+    color: oklch(0.14 0.01 260); background: oklch(0.72 0.14 var(--sp-bh, 260)); opacity: 0; pointer-events: none; }
+  .sp-blockWrap.sp-resizing .sp-resize::after, .sp-resize:focus-visible::after { opacity: 1; }
+  .sp-blockWrap.sp-resizing .sp-block { outline: 1px solid oklch(0.72 0.14 var(--sp-bh, 260) / 0.6); }
+  body.sp-resizeCursor { cursor: col-resize; user-select: none; }
   .sp-block { background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
-              padding: 16px 20px; margin-bottom: 14px; }
+              padding: 16px 20px; height: 100%; }
   .sp-lead { border-color: oklch(0.5 0.14 var(--sp-h, 260) / 0.55);
              background: linear-gradient(175deg, oklch(0.26 0.03 var(--sp-h, 260) / 0.4),
                                           oklch(0.22 0.014 260) 60%); }
@@ -1698,13 +1726,24 @@
   .sp-detailIcon { flex: none; padding: 2px 7px; border-radius: 6px; font-size: 11px; cursor: pointer;
     border: 1px solid oklch(0.4 0.01 260); background: oklch(0.27 0.012 260); color: oklch(0.75 0.01 260); }
   .sp-detailIcon:hover { border-color: oklch(0.55 0.01 260); color: var(--text); }
+  @media (max-width: 900px) {
+    .sp-blocks { grid-template-columns: minmax(0, 1fr); }
+    .sp-blockWrap { grid-column: auto; }
+    .sp-resize, .sp-layoutFor { display: none; }
+  }
+  @container (max-width: 620px) {
+    .sp-cols { grid-template-columns: minmax(0, 1fr); }
+    .sp-side { border-left: 0; padding-left: 0; border-top: 1px solid var(--border); padding-top: 12px; }
+  }
   /* --- print: the page alone, full-width, chrome hidden, breakdowns forced open --- */
   @media print {
     header, #chatDock, #chatRail, .sp-top, .sp-detailBtn, .sp-sideBtn, .sp-optBtn, .sp-answerBtn,
-    .sp-qAnswer, .sp-commentBox, .sp-openFamModal, .sp-detailIcon { display: none !important; }
+    .sp-qAnswer, .sp-commentBox, .sp-openFamModal, .sp-detailIcon, .sp-resize, .sp-idCopy { display: none !important; }
     body { background: #fff; color: #111; }
     #spPage.spPage { padding: 0; background: #fff; overflow: visible; }
     .sp-wrap { max-width: 100%; }
+    .sp-blocks { display: block; }
+    .sp-blockWrap { margin-bottom: 14px; }
     .sp-block, .sp-mast { break-inside: avoid; border-color: #ccc; background: #fff; }
     .sp-numCell details:not([open]) summary::after { content: " (see breakdown)"; }
     .sp-numCell details > * { display: block !important; }
@@ -7216,8 +7255,21 @@ function spLoadOrder(sit) {
 function spSaveOrder(sit, order) {
   try { localStorage.setItem(spOrderKey(sit), JSON.stringify(order)); } catch {}
 }
-function spClearOrder(sit) {
-  try { localStorage.removeItem(spOrderKey(sit)); } catch {}
+const spSpanKey = sit => `kanban_pro.sp_span.${sit}`;
+function spLoadSpans(sit) {
+  try { const v = JSON.parse(localStorage.getItem(spSpanKey(sit))); return v && typeof v === "object" ? v : {}; }
+  catch { return {}; }
+}
+function spSaveSpan(sit, id, span) {
+  const spans = spLoadSpans(sit);
+  if (span >= 4) delete spans[id]; else spans[id] = span;
+  try {
+    if (Object.keys(spans).length) localStorage.setItem(spSpanKey(sit), JSON.stringify(spans));
+    else localStorage.removeItem(spSpanKey(sit));
+  } catch {}
+}
+function spClearLayout(sit) {
+  try { localStorage.removeItem(spOrderKey(sit)); localStorage.removeItem(spSpanKey(sit)); } catch {}
 }
 
 /* --- open/close: the page is a SIBLING of #board (see the markup), shown/hidden purely via the
@@ -7843,6 +7895,7 @@ function spMasthead(ctx) {
     <div class="sp-mastTop">
       ${kindTag ? `<span class="sp-kind">${esc(kindTag)}</span>` : ""}
       ${ticketKey ? (jira && jira.url ? `<a href="${esc(jira.url)}" target="_blank" rel="noopener" class="sp-ticket">${esc(ticketKey)}</a>` : `<span class="sp-ticket">${esc(ticketKey)}</span>`) : ""}
+      <button type="button" class="sp-idCopy" id="spIdCopy" title="copy the card id">⎘ ${esc(card.id.length > 12 ? card.id.slice(0, 12) : card.id)}</button>
       <span class="lanePill" style="--lane-h:${laneHue(col)}">${esc(col.name || "?")}</span>
       <span class="sp-verdict" style="--v-h:${v.h}">${esc(v.label)}</span>
       ${payChip(card)}
@@ -8018,9 +8071,11 @@ function spRenderOrder(situation, tmpl, interrupt, promote, needsOnDesk) {
 
 //: folded blocks are remembered by block id, so a section you never read stays shut on every card
 const SP_FOLD_KEY = "kanban-pro-sp-folded";
-function spBlockWrap(id, html) {
+function spBlockWrap(id, html, span) {
   const folded = storedSet(SP_FOLD_KEY).has(id) ? " sp-folded" : "";
-  return `<div class="sp-blockWrap${folded}" data-block-id="${esc(id)}">${html}</div>`;
+  const hue = (SP_BID[id] || SP_BID[id.replace(/-condensed$/, "")] || [260])[0];
+  const handle = id === "footer" ? "" : `<button type="button" class="sp-resize" data-size="${span} / 4" aria-label="width ${span} of 4 columns" title="drag to set the width (or ← →)"></button>`;
+  return `<div class="sp-blockWrap${folded}" data-block-id="${esc(id)}" style="--sp-bh:${hue};--sp-span:${span}">${html}${handle}</div>`;
 }
 
 function renderSituationPage() {
@@ -8057,28 +8112,40 @@ function renderSituationPage() {
 
   const ctx = { card, ext, wr, claim, trans, activity, sessions, relations, comments, logTail, situation, promote, onDeskItems };
   const { order, custom } = spRenderOrder(situation, tmpl, interrupt, promote, onDeskItems.length > 0);
+  const spans = spLoadSpans(situation);
+  const spanOf = id => Math.max(1, Math.min(4, parseInt(spans[id], 10) || 4));
 
   const blocks = order.map(id => {
     let html = "";
     if (id === "decision" || id === "decision-condensed") html = spDecision(ctx, id === "decision-condensed");
     else if (SP_BLOCKS[id]) html = SP_BLOCKS[id](ctx);
-    return html ? spBlockWrap(id, html) : "";
+    return html ? spBlockWrap(id, html, spanOf(id)) : "";
   }).filter(Boolean).join("");
 
+  const sitLabel = situation === "wontdo" ? "won't do" : situation;
+  const adjusted = custom || Object.keys(spans).length > 0;
   host.innerHTML = `<div class="sp-wrap">
     <div class="sp-top">
       <button type="button" class="sp-back" id="spBack">← board</button>
-      ${custom ? `<button type="button" class="sp-reset" id="spResetOrder" title="clear the saved block order for this situation">reset layout</button>` : ""}
+      <span class="sp-layoutFor" title="block order and widths are kept per situation, so this layout shows on every card in it">layout for <b>${esc(sitLabel)}</b> cards</span>
+      ${adjusted ? `<button type="button" class="sp-reset" id="spResetLayout">reset layout</button>` : ""}
     </div>
     ${spMasthead(ctx)}
     <div class="sp-blocks" id="spBlocks">${blocks}</div>
   </div>`;
 
   $("spBack").onclick = closeSituationPage;
-  const resetBtn = $("spResetOrder");
-  if (resetBtn) resetBtn.onclick = () => { spClearOrder(situation); renderSituationPage(); };
+  const resetBtn = $("spResetLayout");
+  if (resetBtn) resetBtn.onclick = () => {
+    if (!confirm(`Reset the layout for ${sitLabel} cards? — every ${sitLabel} card goes back to the default block order and widths`)) return;
+    spClearLayout(situation);
+    renderSituationPage();
+  };
+  const idCopy = $("spIdCopy");
+  if (idCopy) idCopy.onclick = () => navigator.clipboard.writeText(card.id).then(() => toast("card id copied"), () => toast("clipboard blocked"));
   spWireBlockActions(ctx);
   spWireDragDrop(situation);
+  spWireResize(situation);
 }
 
 function spWireBlockActions(ctx) {
@@ -8173,17 +8240,29 @@ async function spMoveCard(cardId, colId) {
 
 /* --- drag-and-drop reordering: dependency-free HTML5 DnD. The drag HANDLE is the ⠿ grip in
    the block header (.sp-grip); the wrapper is made draggable only while the grip is held. --- */
-function spDragAfterElement(container, y) {
+function spDropTarget(container, x, y) {
   const els = [...container.querySelectorAll(".sp-blockWrap:not(.sp-dragging)")];
-  return els.reduce((closest, el) => {
-    const box = el.getBoundingClientRect();
-    const offset = y - box.top - box.height / 2;
-    return (offset < 0 && offset > closest.offset) ? { offset, el } : closest;
-  }, { offset: -Infinity, el: null }).el;
+  let best = null, bestD = Infinity;
+  for (const el of els) {
+    const b = el.getBoundingClientRect();
+    const dx = x < b.left ? b.left - x : x > b.right ? x - b.right : 0;
+    const dy = y < b.top ? b.top - y : y > b.bottom ? y - b.bottom : 0;
+    const d = dx * dx + dy * dy;
+    if (d < bestD) { bestD = d; best = el; }
+  }
+  if (!best) return null;
+  const b = best.getBoundingClientRect();
+  const fullRow = b.width >= container.clientWidth - 1;
+  const before = fullRow ? y < b.top + b.height / 2 : x < b.left + b.width / 2;
+  return { el: best, before, fullRow };
+}
+function spClearDropMarks(container) {
+  container.querySelectorAll(".sp-blockWrap[data-drop]").forEach(el => { delete el.dataset.drop; el.classList.remove("sp-dropRow"); });
 }
 function spWireDragDrop(situation) {
   const container = $("spBlocks");
   if (!container) return;
+  const wrap = container.closest(".sp-wrap");
   let dragEl = null;
   container.querySelectorAll(".sp-blockWrap").forEach(el => {
     // draggable only while the grip is held, so a text selection can never start a drag
@@ -8195,13 +8274,15 @@ function spWireDragDrop(situation) {
     el.addEventListener("dragstart", ev => {
       dragEl = el;
       el.classList.add("sp-dragging");
+      wrap.classList.add("sp-adjusting");
       ev.dataTransfer.effectAllowed = "move";
       ev.dataTransfer.setData("text/plain", el.dataset.blockId);
     });
     el.addEventListener("dragend", () => {
       el.draggable = false;
       el.classList.remove("sp-dragging");
-      container.querySelectorAll(".sp-dropline").forEach(l => l.remove());
+      wrap.classList.remove("sp-adjusting");
+      spClearDropMarks(container);
       dragEl = null;
     });
   });
@@ -8209,21 +8290,78 @@ function spWireDragDrop(situation) {
     if (!dragEl) return;
     ev.preventDefault();
     ev.dataTransfer.dropEffect = "move";
-    const after = spDragAfterElement(container, ev.clientY);
-    container.querySelectorAll(".sp-dropline").forEach(l => l.remove());
-    const line = document.createElement("div");
-    line.className = "sp-dropline";
-    if (after == null) container.appendChild(line); else container.insertBefore(line, after);
+    const t = spDropTarget(container, ev.clientX, ev.clientY);
+    spClearDropMarks(container);
+    if (t) { t.el.dataset.drop = t.before ? "before" : "after"; t.el.classList.toggle("sp-dropRow", t.fullRow); }
   });
   container.addEventListener("drop", ev => {
     ev.preventDefault();
     if (!dragEl) return;
-    const after = spDragAfterElement(container, ev.clientY);
-    container.querySelectorAll(".sp-dropline").forEach(l => l.remove());
-    if (after == null) container.appendChild(dragEl); else container.insertBefore(dragEl, after);
+    const t = spDropTarget(container, ev.clientX, ev.clientY);
+    spClearDropMarks(container);
+    if (t) container.insertBefore(dragEl, t.before ? t.el : t.el.nextElementSibling);
     const order = [...container.querySelectorAll(".sp-blockWrap")].map(el => el.dataset.blockId);
     spSaveOrder(situation, order);
     renderSituationPage();   // re-render: brings up the "reset layout" control and re-wires actions
+  });
+}
+
+/* --- resizing: the handle on a block's right edge sets how many of the four columns it spans.
+   The span follows how far the pointer has travelled, not where it is: a block that outgrows its
+   row reflows to the next one and its left edge jumps. --- */
+function spWireResize(situation) {
+  const container = $("spBlocks");
+  if (!container) return;
+  const wrap = container.closest(".sp-wrap");
+  const clampSpan = n => Math.max(1, Math.min(4, n));
+  const spanOf = el => clampSpan(parseInt(el.style.getPropertyValue("--sp-span"), 10) || 4);
+  const show = (el, handle, span) => {
+    el.style.setProperty("--sp-span", span);
+    handle.dataset.size = `${span} / 4`;
+    handle.setAttribute("aria-label", `width ${span} of 4 columns`);
+  };
+  const commit = (el, span, start) => {
+    if (span === start) return;
+    spSaveSpan(situation, el.dataset.blockId, span);
+    renderSituationPage();
+    const again = document.querySelector(`#spBlocks .sp-blockWrap[data-block-id="${CSS.escape(el.dataset.blockId)}"] .sp-resize`);
+    if (again) again.focus({ preventScroll: true });
+  };
+  container.querySelectorAll(".sp-resize").forEach(handle => {
+    const el = handle.closest(".sp-blockWrap");
+    handle.addEventListener("pointerdown", ev => {
+      if (ev.button !== 0) return;
+      ev.preventDefault();
+      const gap = parseFloat(getComputedStyle(container).columnGap) || 0;
+      const start = spanOf(el), x0 = ev.clientX, pitch = (container.clientWidth + gap) / 4;
+      let span = start;
+      handle.setPointerCapture(ev.pointerId);
+      el.classList.add("sp-resizing");
+      wrap.classList.add("sp-adjusting");
+      document.body.classList.add("sp-resizeCursor");
+      const move = e => {
+        const next = clampSpan(start + Math.round((e.clientX - x0) / pitch));
+        if (next !== span) { span = next; show(el, handle, span); }
+      };
+      const done = () => {
+        handle.removeEventListener("pointermove", move);
+        el.classList.remove("sp-resizing");
+        wrap.classList.remove("sp-adjusting");
+        document.body.classList.remove("sp-resizeCursor");
+        commit(el, span, start);
+      };
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("pointerup", done, { once: true });
+      handle.addEventListener("pointercancel", done, { once: true });
+    });
+    handle.addEventListener("keydown", ev => {
+      const step = ev.key === "ArrowRight" ? 1 : ev.key === "ArrowLeft" ? -1 : 0;
+      if (!step) return;
+      ev.preventDefault();
+      const start = spanOf(el), span = clampSpan(start + step);
+      show(el, handle, span);
+      commit(el, span, start);
+    });
   });
 }
 
