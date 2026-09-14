@@ -774,3 +774,109 @@ async def _meta_missing_manifest(tmp_path, monkeypatch) -> None:
     assert meta["known_assignees"] == []
     assert meta["report_required_by_assignee"] == {}
     assert meta["report_section_order"]  # the display order is kanban-pro's own, not the manifest's
+
+
+def test_card_action_publish_is_recorded() -> None:
+    asyncio.run(_card_action_publish())
+
+
+async def _card_action_publish() -> None:
+    backend = _stack()
+    board, card = await _seed(backend)
+    async with _client(backend) as client:
+        resp = await client.post(
+            f"/api/cards/{card.id}/actions",
+            json={
+                "kind": "publish",
+                "payload": {
+                    "request": "ticket_reply-d87rjvjp-pcc51c27ac",
+                    "ticket": "VLM-121",
+                    "source": "as-is",
+                    "text": "posting this as-is",
+                    "target": None,
+                },
+            },
+        )
+        assert resp.status_code == 200
+        event = resp.json()
+        assert event["actor"] == "human:test"
+        assert event["entity"] == "action"
+        assert event["entity_id"] == card.id
+        assert event["op"] == "clicked"
+        assert event["board_id"] == board.id
+        assert event["data"]["kind"] == "publish"
+        assert event["data"]["source"] == "as-is"
+        assert event["data"]["text"] == "posting this as-is"
+
+        activity = (await client.get(f"/api/cards/{card.id}/activity")).json()
+        assert any(e["entity"] == "action" and e["op"] == "clicked" for e in activity)
+
+
+def test_card_action_drop_allows_empty_text() -> None:
+    asyncio.run(_card_action_drop())
+
+
+async def _card_action_drop() -> None:
+    backend = _stack()
+    _board, card = await _seed(backend)
+    async with _client(backend) as client:
+        resp = await client.post(
+            f"/api/cards/{card.id}/actions",
+            json={
+                "kind": "publish",
+                "payload": {"request": "req-1", "ticket": "VLM-121", "source": "drop", "text": ""},
+            },
+        )
+        assert resp.status_code == 200
+        assert resp.json()["data"]["source"] == "drop"
+
+
+def test_card_action_publish_rejects_missing_request() -> None:
+    asyncio.run(_card_action_missing_request())
+
+
+async def _card_action_missing_request() -> None:
+    backend = _stack()
+    _board, card = await _seed(backend)
+    async with _client(backend) as client:
+        resp = await client.post(
+            f"/api/cards/{card.id}/actions",
+            json={"kind": "publish", "payload": {"source": "as-is", "text": "hi"}},
+        )
+        assert resp.status_code == 409
+
+
+def test_card_action_publish_rejects_bad_source() -> None:
+    asyncio.run(_card_action_bad_source())
+
+
+async def _card_action_bad_source() -> None:
+    backend = _stack()
+    _board, card = await _seed(backend)
+    async with _client(backend) as client:
+        resp = await client.post(
+            f"/api/cards/{card.id}/actions",
+            json={
+                "kind": "publish",
+                "payload": {"request": "req-1", "source": "maybe", "text": "hi"},
+            },
+        )
+        assert resp.status_code == 409
+
+
+def test_card_action_unknown_kind_is_recorded_as_is() -> None:
+    asyncio.run(_card_action_unknown_kind())
+
+
+async def _card_action_unknown_kind() -> None:
+    backend = _stack()
+    board, card = await _seed(backend)
+    async with _client(backend) as client:
+        resp = await client.post(
+            f"/api/cards/{card.id}/actions",
+            json={"kind": "snooze", "payload": {"minutes": 30}},
+        )
+        assert resp.status_code == 200
+        event = resp.json()
+        assert event["data"] == {"card_id": card.id, "kind": "snooze", "minutes": 30}
+        assert event["board_id"] == board.id

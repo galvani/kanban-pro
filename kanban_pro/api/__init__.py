@@ -32,7 +32,7 @@ from fastapi.responses import (
     RedirectResponse,
     StreamingResponse,
 )
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from kanban_pro import __version__, core
 from kanban_pro.auth import (
@@ -51,7 +51,7 @@ from kanban_pro.core.work_report import (
     open_questions,
 )
 from kanban_pro.domain import Board, Card, CardPatch, Comment, RelationKind
-from kanban_pro.ports import KanbanBackend, KanbanError, NotFound, NotSupported
+from kanban_pro.ports import Conflict, KanbanBackend, KanbanError, NotFound, NotSupported
 from kanban_pro.rpc import STATUS_BY_CODE, RpcRequest, encode_result, invoke, service_operations
 
 logger = logging.getLogger("kanban_pro.api")
@@ -546,6 +546,34 @@ class AnswerQuestionRequest(BaseModel):
 
 class RetryRequest(BaseModel):
     resolution: str | None = None
+
+
+class ActionRequest(BaseModel):
+    kind: str
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+_ACTION_REQUEST_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+_PUBLISH_SOURCES = {"as-is", "edited", "drop"}
+
+
+def _validate_publish_payload(payload: dict[str, Any]) -> None:
+    request = payload.get("request")
+    if not isinstance(request, str) or not _ACTION_REQUEST_RE.match(request):
+        raise Conflict("publish action needs a request id matching ^[A-Za-z0-9._-]+$")
+    source = payload.get("source")
+    if source not in _PUBLISH_SOURCES:
+        raise Conflict("publish action's source must be as-is, edited, or drop")
+    text = payload.get("text")
+    if source != "drop" and not (isinstance(text, str) and text):
+        raise Conflict("publish action needs non-empty text unless source is drop")
+    if text is not None and not isinstance(text, str):
+        raise Conflict("publish action's text must be a string")
+    target = payload.get("target")
+    if target is not None and not (
+        isinstance(target, dict) and isinstance(target.get("kind"), str)
+    ):
+        raise Conflict("publish action's target must be null or an object with a string kind")
 
 
 class BoardSnapshot(BaseModel):
@@ -1311,6 +1339,32 @@ def create_app(
             author=body.author or actor or "unknown",
             hold_roles=body.hold_roles,
         )
+
+    @app.post("/api/cards/{card_id}/actions")
+    async def record_card_action(card_id: str, body: ActionRequest) -> dict[str, Any]:
+        """Record one custom-action click as a change-log event; the endpoint is generic —
+        consumers decide what a `kind` means, except `publish`, whose payload is validated here
+        because a queue on the other end reads `request`/`source`/`text` off it."""
+        be = await _backend()
+        rec = core.unwrap(be, core.RecordingBackend)
+        if not rec:
+            raise NotSupported("recording an action needs the core stack")
+        if not body.kind:
+            raise Conflict("an action needs a kind")
+        if body.kind == "publish":
+            _validate_publish_payload(body.payload)
+        card = await be.get_card(card_id)
+        board_id = card.placements[0].board_id if card.placements else None
+        event = core.ChangeEvent(
+            actor=rec.actor,
+            entity="action",
+            entity_id=card_id,
+            op="clicked",
+            board_id=board_id,
+            data={"card_id": card_id, "kind": body.kind, **body.payload},
+        )
+        stamped = await rec.changelog.append(event)
+        return stamped.model_dump(mode="json")
 
     @app.post("/api/cards/{card_id}/attention/clear")
     async def clear_attention_api(card_id: str, body: RetryRequest) -> Card:

@@ -1,5 +1,32 @@
 # kanban-pro — Journal
 
+## 2026-09-14 — A button on the board is a change-log event; what it means is the consumer's
+
+Jan, on the drafted customer reply sitting in "On your desk" with nothing to press: "the ui has
+already somewhere send or approve or edit button to add here, right? … slack does … on your desk
+should implement custom action buttons." Slack's Publish, Edit & publish and Don't publish are
+handled by a plugin in verde's caged gateway that writes a durable publish order into jay's
+queue; a host-side loop carries the order out through codehost-pro, once. The board had no path
+to that queue and must not grow one of its own — a second producer of publish orders would be a
+second place to keep the rules, and kanban-pro knows nothing about jay.
+
+So the board records the click and nothing else. `POST /api/cards/{id}/actions` takes a `kind`
+and a payload and appends one change-log event — entity `action`, op `clicked`, the caller's
+actor, the card's board — with the payload in `data`. For `kind: publish` the payload is checked
+(the queue request id, the ticket, a source of as-is / edited / drop, the text unless dropped, an
+optional thread target); any other kind passes through as an object, because the endpoint is
+generic and a consumer decides what a kind means. verde-wake, which already polls the feed,
+turns a human's publish click into the same order the Slack plugin writes. The human gate is the
+board's own actor: the keyed UI writes as `human:jan`, and the wake ignores a click by anyone
+else.
+
+The draft item now renders as markdown and carries the three buttons under the same
+consequence sentence its confirm repeats. Edit & publish opens a markdown editor in place —
+textarea and rendered preview side by side, stacked in a narrow block — at Jan's word: "no only
+text i prefer markdown editor and markdown text where possible." A click that ordered a
+publish shows as "publish ordered" from the card's own activity until the wake stamps the
+draft posted. A draft stamped without a queue id gets no buttons and says so.
+
 ## 2026-09-14 — A page reads both sides of a relation, and the layout is one arrangement
 
 Two of Jan's screenshots, one defect. On the ticket card VLM-121 nothing said anyone was waiting

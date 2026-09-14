@@ -1578,6 +1578,14 @@
   .sp-deskAsk .mono { font-size: 12px; margin-right: 8px; color: oklch(0.8 0.12 45); }
   .sp-deskAsk b { color: oklch(0.88 0.14 45); }
   .sp-deskAsk .sp-numSub { font-weight: 500; margin-top: 4px; }
+  .sp-deskEdit { margin-top: 10px; }
+  .sp-deskEditGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .sp-deskEditGrid .sp-draftTa { width: 100%; box-sizing: border-box; min-height: 160px; resize: vertical;
+    background: oklch(0.19 0.01 260); border: 1px solid oklch(0.4 0.03 250); border-radius: 8px;
+    padding: 10px 12px; color: var(--text); font: inherit; font-size: 12.5px; line-height: 1.5; }
+  .sp-deskEditGrid .sp-draftTa:focus { outline: none; border-color: var(--accent); }
+  .sp-draftPreview { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+    background: oklch(0.22 0.012 260); overflow-y: auto; }
   .sp-decision .qCost { font-size: 13.5px; margin: 4px 0 12px; color: var(--text); }
   .sp-decision .qCost b { color: oklch(0.88 0.12 45); }
   .sp-whenNarrow { display: none; }
@@ -1750,6 +1758,7 @@
     .sp-numEst .sp-numSubIn { display: block; }
     .sp-whenWide { display: none; }
     .sp-whenNarrow { display: block; }
+    .sp-deskEditGrid { grid-template-columns: 1fr; }
   }
   /* --- print: the page alone, full-width, chrome hidden, breakdowns forced open --- */
   @media print {
@@ -8022,6 +8031,60 @@ const SP_LEAD_COVERS = {
    — the draft in full, not a mention of it — and only genuinely open items ever appear: a
    canceled question, a resolved need or a discarded draft is not actionable and spActionables
    already excludes them (state !== "draft", status !== "open"). */
+// a review-thread reply carries its own address; copied only when all three are present, else
+// the publish goes to the ticket the queue entry already names
+function spDraftTarget(pc) {
+  if (pc.mr_project && pc.mr_iid != null && pc.thread_id) {
+    return { kind: "mr_thread", project: pc.mr_project, iid: pc.mr_iid, thread_id: pc.thread_id };
+  }
+  return null;
+}
+
+function spDraftItem(pc, activity) {
+  const meta = [pc.target ? `target: ${pc.target}` : "", pc.created_at ? `drafted ${new Date(pc.created_at).toLocaleString()}` : ""]
+    .filter(Boolean).join(" · ");
+  const body = `<div class="sp-lastComment"><div class="sp-clamp">${md(pc.text)}</div></div>`;
+  const target = esc(pc.target || "the ticket");
+  const ordered = pc.request && activity.find(e => e.entity === "action" && e.op === "clicked"
+    && e.data && e.data.kind === "publish" && e.data.request === pc.request && e.data.source !== "drop");
+  let actions;
+  if (ordered) {
+    const who = String(ordered.actor || "").split(":").pop();
+    actions = `<div class="sp-numSub">⏳ publish ordered ${esc(age(ordered.ts))} ago by ${esc(who)}</div>`;
+  } else if (!pc.request) {
+    actions = `<div class="sp-numSub">no queue id on this draft — publish it from Slack</div>`;
+  } else {
+    const conseq = `posts the text above to ${target} as your comment, through the same order the Slack button writes · one click, one attempt`;
+    const editId = `spDraftEd-${esc(pc.request)}`;
+    actions = `<div class="sp-actionGroup" data-request="${esc(pc.request)}"
+        data-target='${esc(JSON.stringify(spDraftTarget(pc)))}' data-target-label="${target}"
+        data-text="${esc(pc.text || "")}" data-conseq="${esc(conseq)}">
+      <div class="sp-moveRow">
+        <button type="button" class="sp-answerBtn sp-draftPublish">Publish to ${target}</button>
+        <button type="button" class="sp-sideBtn sp-draftEditOpen" style="width:auto" data-edit-id="${editId}">Edit &amp; publish</button>
+        <button type="button" class="sp-optBtn sp-draftDrop">Don't publish</button>
+      </div>
+      ${spConseq(conseq)}
+    </div>
+    <div class="sp-deskEdit" id="${editId}" hidden>
+      <div class="sp-deskEditGrid">
+        <textarea class="sp-draftTa" spellcheck="false">${esc(pc.text || "")}</textarea>
+        <div class="sp-draftPreview sp-prose"></div>
+      </div>
+      <div class="edRow">
+        <button type="button" class="flowBtn edSave sp-draftEditSave">Publish edited</button>
+        <button type="button" class="flowBtn edCancel sp-draftEditCancel">Cancel</button>
+        <span class="edHint">markdown · ⌘/Ctrl+Enter to publish · Esc to cancel</span>
+      </div>
+    </div>`;
+  }
+  return `<div class="sp-deskItem"><div class="sp-ctxLbl">Drafted reply awaiting your send — this is why the card flags you</div>
+    ${meta ? `<div class="sp-numSub">${esc(meta)}</div>` : ""}
+    <div class="sp-whenWide">${body}</div>
+    <details class="sp-whenNarrow"><summary>read the drafted reply</summary>${body}</details>
+    ${actions}</div>`;
+}
+
 // what is asked of a person leads; the flag explains it; a drafted reply is reading for later
 const SP_DESK_RANK = { need: 0, question: 0, child: 0, attention: 1, gate: 2, draft: 3 };
 function spOnDesk(ctx) {
@@ -8029,19 +8092,7 @@ function spOnDesk(ctx) {
     .sort((a, b) => (SP_DESK_RANK[a.type] ?? 9) - (SP_DESK_RANK[b.type] ?? 9));
   if (!items.length) return "";
   const parts = items.map(a => {
-    if (a.type === "draft") {
-      const pc = a.pc;
-      const meta = [pc.target ? `target: ${pc.target}` : "", pc.created_at ? `drafted ${new Date(pc.created_at).toLocaleString()}` : ""]
-        .filter(Boolean).join(" · ");
-      // no send wiring exists client-side, and writing ext.work_report.handoff wholesale from
-      // here would risk clobbering the rest of the handoff section (ext merges are shallow per
-      // KEY, not deep) — so this renders the draft only, no button, exactly as specified
-      const body = `<div class="sp-lastComment"><div class="sp-clamp">${esc(pc.text)}</div></div>`;
-      return `<div class="sp-deskItem"><div class="sp-ctxLbl">Drafted reply awaiting your send — this is why the card flags you</div>
-        ${meta ? `<div class="sp-numSub">${esc(meta)}</div>` : ""}
-        <div class="sp-whenWide">${body}</div>
-        <details class="sp-whenNarrow"><summary>read the drafted reply</summary>${body}</details></div>`;
-    }
+    if (a.type === "draft") return spDraftItem(a.pc, ctx.activity || []);
     if (a.type === "need") {
       const n = a.n;
       const who = n.for_actor || n.needed_from ? String(n.for_actor || n.needed_from).split(":").pop() : "someone";
@@ -8279,6 +8330,51 @@ function spWireBlockActions(ctx) {
       spAnswerQuestion(cardId, b.dataset.qid, text);
     };
   });
+  document.querySelectorAll("#spBlocks .sp-draftPublish").forEach(b => {
+    b.onclick = () => {
+      const grp = b.closest(".sp-actionGroup");
+      if (!confirm(`${grp.dataset.conseq}?`)) return;
+      spPublishDraft(cardId, grp);
+    };
+  });
+  document.querySelectorAll("#spBlocks .sp-draftDrop").forEach(b => {
+    b.onclick = () => {
+      const grp = b.closest(".sp-actionGroup");
+      if (!confirm(`Leave this reply unposted — ${grp.dataset.conseq.replace(/^posts/, "instead of posting")}?`)) return;
+      spPublishDraft(cardId, grp, "drop");
+    };
+  });
+  document.querySelectorAll("#spBlocks .sp-draftEditOpen").forEach(b => {
+    b.onclick = () => {
+      const box = $(b.dataset.editId);
+      if (!box) return;
+      box.hidden = false;
+      const ta = box.querySelector(".sp-draftTa");
+      const preview = box.querySelector(".sp-draftPreview");
+      preview.innerHTML = md(ta.value);
+      ta.oninput = () => { preview.innerHTML = md(ta.value); };
+      ta.focus();
+    };
+  });
+  document.querySelectorAll("#spBlocks .sp-draftEditCancel").forEach(b => {
+    b.onclick = () => { b.closest(".sp-deskEdit").hidden = true; };
+  });
+  document.querySelectorAll("#spBlocks .sp-draftEditSave").forEach(b => {
+    b.onclick = () => {
+      const box = b.closest(".sp-deskEdit");
+      const grp = box.previousElementSibling;
+      const text = box.querySelector(".sp-draftTa").value.trim();
+      if (!text) return toast("nothing to publish");
+      if (!confirm(`${grp.dataset.conseq}?`)) return;
+      spPublishDraft(cardId, grp, "edited", text);
+    };
+  });
+  document.querySelectorAll("#spBlocks .sp-draftTa").forEach(ta => {
+    ta.onkeydown = ev => {
+      if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); ta.closest(".sp-deskEdit").querySelector(".sp-draftEditSave").click(); }
+      else if (ev.key === "Escape") { ev.preventDefault(); ta.closest(".sp-deskEdit").querySelector(".sp-draftEditCancel").click(); }
+    };
+  });
   document.querySelectorAll("#spBlocks .sp-moveBtn").forEach(b => {
     b.onclick = () => {
       if (!confirm(`${b.dataset.conseq}?`)) return;
@@ -8328,6 +8424,18 @@ async function spAnswerQuestion(cardId, qid, answer) {
       { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ answer }) });
     toast("answer recorded on the work report");
     await refresh();
+    spRefresh();
+  } catch (e) { toast(e.message); }
+}
+async function spPublishDraft(cardId, grp, source, editedText) {
+  const request = grp.dataset.request;
+  const target = JSON.parse(grp.dataset.target || "null");
+  const text = source === "drop" ? "" : source === "edited" ? editedText : grp.dataset.text;
+  try {
+    await api(`/api/cards/${cardId}/actions`, { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind: "publish", payload: { request, source: source || "as-is", text, target } }) });
+    toast(source === "drop" ? "recorded: not published"
+      : `publish ordered for ${grp.dataset.targetLabel} — the card shows posted when it lands`);
     spRefresh();
   } catch (e) { toast(e.message); }
 }
