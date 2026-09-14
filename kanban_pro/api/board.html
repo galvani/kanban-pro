@@ -1574,6 +1574,12 @@
     background: linear-gradient(175deg, oklch(0.26 0.05 45 / 0.35), oklch(0.22 0.014 260) 60%); }
   .sp-deskItem { padding: 10px 0; border-top: 1px solid var(--border); }
   .sp-deskItem:first-of-type { border-top: none; padding-top: 0; }
+  .sp-deskAsk { font-size: 14px; font-weight: 600; color: var(--text); line-height: 1.45; }
+  .sp-deskAsk .mono { font-size: 12px; margin-right: 8px; color: oklch(0.8 0.12 45); }
+  .sp-deskAsk b { color: oklch(0.88 0.14 45); }
+  .sp-whenNarrow { display: none; }
+  .sp-whenNarrow > summary { cursor: pointer; font-size: 11px; font-weight: 700; letter-spacing: .05em;
+    text-transform: uppercase; color: var(--accent); }
   .sp-blockHead { display: flex; align-items: center; gap: 9px; padding-bottom: 9px; margin-bottom: 13px;
     cursor: pointer; border-bottom: 2px solid oklch(0.5 0.12 var(--sp-h, 260) / 0.45); }
   /* the ONLY drag handle: text anywhere else on the block selects, it never moves the block */
@@ -1737,6 +1743,8 @@
     .sp-side { border-left: 0; padding-left: 0; border-top: 1px solid var(--border); padding-top: 12px; }
     .sp-numEst .sp-numSub { display: none; }
     .sp-numEst .sp-numSubIn { display: block; }
+    .sp-whenWide { display: none; }
+    .sp-whenNarrow { display: block; }
   }
   /* --- print: the page alone, full-width, chrome hidden, breakdowns forced open --- */
   @media print {
@@ -7949,8 +7957,11 @@ const SP_LEAD_COVERS = {
    — the draft in full, not a mention of it — and only genuinely open items ever appear: a
    canceled question, a resolved need or a discarded draft is not actionable and spActionables
    already excludes them (state !== "draft", status !== "open"). */
+// what is asked of a person leads; the flag explains it; a drafted reply is reading for later
+const SP_DESK_RANK = { need: 0, question: 0, attention: 1, gate: 2, draft: 3 };
 function spOnDesk(ctx) {
-  const items = ctx.onDeskItems || [];
+  const items = (ctx.onDeskItems || []).slice()
+    .sort((a, b) => (SP_DESK_RANK[a.type] ?? 9) - (SP_DESK_RANK[b.type] ?? 9));
   if (!items.length) return "";
   const parts = items.map(a => {
     if (a.type === "draft") {
@@ -7960,13 +7971,16 @@ function spOnDesk(ctx) {
       // no send wiring exists client-side, and writing ext.work_report.handoff wholesale from
       // here would risk clobbering the rest of the handoff section (ext merges are shallow per
       // KEY, not deep) — so this renders the draft only, no button, exactly as specified
+      const body = `<div class="sp-lastComment"><div class="sp-clamp">${esc(pc.text)}</div></div>`;
       return `<div class="sp-deskItem"><div class="sp-ctxLbl">Drafted reply awaiting your send — this is why the card flags you</div>
         ${meta ? `<div class="sp-numSub">${esc(meta)}</div>` : ""}
-        <div class="sp-lastComment"><div class="sp-clamp">${esc(pc.text)}</div></div></div>`;
+        <div class="sp-whenWide">${body}</div>
+        <details class="sp-whenNarrow"><summary>read the drafted reply</summary>${body}</details></div>`;
     }
     if (a.type === "need") {
       const n = a.n;
-      return `<div class="sp-deskItem"><span class="mono">${esc(n.id || "")}</span> needs ${esc(n.for_actor || n.needed_from ? String(n.for_actor || n.needed_from).split(":").pop() : "someone")} — ${esc(n.need || n.text || "")}</div>`;
+      const who = n.for_actor || n.needed_from ? String(n.for_actor || n.needed_from).split(":").pop() : "someone";
+      return `<div class="sp-deskItem sp-deskAsk"><span class="mono">${esc(n.id || "")}</span><b>needs ${esc(who)}</b> — ${esc(n.need || n.text || "")}</div>`;
     }
     if (a.type === "attention") return `<div class="sp-deskItem"><b>Flag</b> — ${md(a.att.reason || "")}</div>`;
     if (a.type === "question") return spQuestionHtml(a.q, false);

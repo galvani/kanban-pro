@@ -99,7 +99,12 @@ needs is one click from the page.
 A block's content answers to its width too: in a block narrower than about 620px the estimate's
 sub-line — prepare, chain, reserve, remaining, and the confidence sentence — moves under the
 breakdown toggle, so a one-column Numbers block reads "S · ~1h14m" and nothing else until it is
-opened. Jan asked for that after sizing it to one column and getting a paragraph.
+opened. Jan asked for that after sizing it to one column and getting a paragraph. The same
+rule now folds the drafted reply in "On your desk" under a "read the drafted reply" toggle in a
+narrow block. And that block leads with what is asked of a person: Jan pointed at "n1 needs jan
+— Jan's estimate approval…" sitting last, under a paragraph of drafted Czech, and called it the
+most important line on the page. Needs and questions come first, in the block's own bold, the
+flag second, the draft last — it is reading for later, not the ask.
 
 Checked in headless Chromium and Firefox at 1440 and 400: drag and keyboard resizing, the
 stored widths, reorder, reset, and a single column with no handles at phone width.
