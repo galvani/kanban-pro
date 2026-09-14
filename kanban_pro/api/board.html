@@ -1708,14 +1708,16 @@
     font-size: 11.5px; padding: 10px 12px; border-radius: 8px; overflow-x: auto;
     white-space: pre-wrap; line-height: 1.5; margin-top: 8px; }
   /* --- family --- */
-  .sp-famRow { display: flex; align-items: center; gap: 10px; padding: 7px 0;
+  .sp-famRow { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content;
+               grid-template-areas: "label title open" ". checks checks";
+               align-items: center; column-gap: 10px; row-gap: 6px; padding: 7px 0;
                border-bottom: 1px solid var(--border); font-size: 13px; }
   .sp-famRow:last-child { border-bottom: none; }
-  .sp-famLabel { flex: none; color: var(--dim); font-size: 11px; text-transform: uppercase;
+  .sp-famLabel { grid-area: label; color: var(--dim); font-size: 11px; text-transform: uppercase;
                  letter-spacing: .04em; }
-  .sp-openFam { color: var(--accent); cursor: pointer; flex: 1; min-width: 0; }
-  .sp-famChks { flex: none; }
-  .sp-openFamModal { flex: none; padding: 2px 7px; border-radius: 6px; font-size: 11px; cursor: pointer;
+  .sp-openFam { grid-area: title; color: var(--accent); cursor: pointer; min-width: 0; }
+  .sp-famChks { grid-area: checks; display: flex; flex-wrap: wrap; gap: 4px; }
+  .sp-openFamModal { grid-area: open; padding: 2px 7px; border-radius: 6px; font-size: 11px; cursor: pointer;
     border: 1px solid var(--border-hi); background: oklch(0.24 0.012 260); color: var(--dim); }
   /* --- comments --- */
   .sp-comment { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }
@@ -7848,8 +7850,8 @@ function spFamily(ctx) {
     const chk = renderRelChecks(r.other_checks, label === "subcard");
     return `<div class="sp-famRow"><span class="sp-famLabel">${esc(label)}</span>
       <a class="sp-openFam" data-id="${esc(r.other_id)}">${esc(r.other_title)}</a>
-      <span class="sp-famChks">${chk}</span>
       <button type="button" class="sp-openFamModal" data-id="${esc(r.other_id)}" title="open in the card-detail modal">⧉</button>
+      <span class="sp-famChks">${chk}</span>
     </div>`;
   }).join("");
   return `<div class="sp-block">${spHeader("family", "Family")}${rows}</div>`;
