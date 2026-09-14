@@ -49,6 +49,11 @@ class JiraAdapter(BaseAdapter):
         self._site = site
         self._client = client or JiraClient(site)
         self._status_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+        #: `list_cards` per project, kept for the site's poll interval: every consumer
+        #: that lists boards would otherwise run one Jira search per pass, and the poll is
+        #: what defines how fresh a routed board is anyway. Dropped the moment a poll sees
+        #: a change, so a listing after the feed's own event is never older than the feed.
+        self._cards_cache: dict[str, tuple[float, list[Card]]] = {}
 
     def _project(self, board_id_or_key: str) -> str:
         key = board_id_or_key.strip().upper()
@@ -89,8 +94,14 @@ class JiraAdapter(BaseAdapter):
         honest rather than a silent lie — a card once created stays visible through
         every status forever, so there is no separate archived set to include."""
         project_key = self._project(board_id)
+        cached = self._cards_cache.get(project_key)
+        now = monotonic()
+        if cached and now - cached[0] < self._site.poll_minutes * 60:
+            return list(cached[1])
         raw = await self._client.search(build_backlog_jql(project_key, status="any"))
-        return [mapping.card(r, project_key, self._site.base_url) for r in raw]
+        cards = [mapping.card(r, project_key, self._site.base_url) for r in raw]
+        self._cards_cache[project_key] = (now, cards)
+        return list(cards)
 
     async def get_card(self, card_id: str, board_id: str | None = None) -> Card:
         # board_id: unused. The issue key alone names the project (_project_of_card), so
@@ -111,6 +122,8 @@ class JiraAdapter(BaseAdapter):
     async def changed_since(self, board_id: str, minutes: int) -> list[Card]:
         project_key = self._project(board_id)
         raw = await self._client.search(build_delta_jql(project_key, minutes))
+        if raw:
+            self._cards_cache.pop(project_key, None)
         return [mapping.card(r, project_key, self._site.base_url) for r in raw]
 
 

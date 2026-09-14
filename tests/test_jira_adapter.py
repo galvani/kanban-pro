@@ -226,6 +226,31 @@ async def _list_vs_get(adapter: JiraAdapter, client: FakeJiraClient) -> None:
     assert full.description == "details"
 
 
+def test_a_listing_is_served_from_cache_within_the_poll_interval_until_a_poll_sees_a_change(
+    adapter: JiraAdapter, client: FakeJiraClient
+) -> None:
+    asyncio.run(_listing_cached(adapter, client))
+
+
+async def _listing_cached(adapter: JiraAdapter, client: FakeJiraClient) -> None:
+    status = _status("1", "To Do", "new")
+    client.statuses["AIR"] = [status]
+    client.search_results = [_issue("AIR-1", status=status)]
+    first = await adapter.list_cards("AIR")
+    second = await adapter.list_cards("AIR")
+    assert [c.id for c in first] == [c.id for c in second] == ["AIR-1"]
+    assert len([c for c in client.calls if c[0] == "search"]) == 1
+
+    client.search_results = []
+    await adapter.changed_since("AIR", 1)  # a quiet poll keeps the cache
+    assert [c.id for c in await adapter.list_cards("AIR")] == ["AIR-1"]
+
+    client.search_results = [_issue("AIR-2", status=status)]
+    await adapter.changed_since("AIR", 1)  # a poll that saw a change drops it
+    assert [c.id for c in await adapter.list_cards("AIR")] == ["AIR-2"]
+    assert len([c for c in client.calls if c[0] == "search"]) == 4
+
+
 def test_ext_jira_survives_and_holds_no_credential(
     adapter: JiraAdapter, client: FakeJiraClient
 ) -> None:
