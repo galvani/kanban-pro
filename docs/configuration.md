@@ -247,8 +247,11 @@ poll_minutes = 5                   # default shown — how often changed issues 
 deliberate on switch, not a default worth relying on by omission: no route is built, no
 `RoutingBackend` layer exists, and nothing here is even read from disk.
 
-The Jira adapter is **read-only toward Jira**. It polls (`core/polling.py` — no webhooks)
-the whitelisted projects into the shared change-log; it does not declare the `comments`
+The Jira adapter is **read-only toward Jira**. Reads go to Jira on demand (board and card
+reads, a five-minute status cache). `core/polling.py` can append a `card.updated` event per
+changed issue to the shared change-log, but no process schedules `poll_once` yet — so
+`wait_changes` never fires for a routed board and a consumer of the feed has to list the
+board itself. It does not declare the `comments`
 capability toward Jira, so `add_comment` on a routed card polyfills into kanban-pro's own
 store instead of posting to the ticket, merged back into `list_comments` in time order and
 tagged `ext.origin: "jira"` so the two streams stay distinguishable. It does not declare
