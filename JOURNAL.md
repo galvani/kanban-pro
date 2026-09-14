@@ -1,5 +1,29 @@
 # kanban-pro — Journal
 
+## 2026-09-14 — A page reads both sides of a relation, and the layout is one arrangement
+
+Two of Jan's screenshots, one defect. On the ticket card VLM-121 nothing said anyone was waiting
+on him; he had to ask the agent in chat and was told the estimate awaited his approval. On the
+build card the Decision block asked "Approve the estimate…?" with three buttons and no figure
+anywhere on the first screen. The ask lives on the build card, the estimate on the ticket card,
+and each page read only its own record — so the parent was silent and the child asked for a
+number it never showed, which is the exact defect the estimate block forbids ("the figure must
+be in front of Jan in the ask that approves it").
+
+The Situation Room now fetches a card's subcards and parents with the card. "On your desk" on a
+parent lists what each subcard waits on — its open question or flag, and the human gate of the
+lane it sits in — leading the page in the same bold as the card's own asks, with a link to the
+subcard. The Decision block draws the cost line under any question about an estimate, spend or
+cost: total, size, spent, to build and review, held back — from the card's own estimate, else
+the parent's, named as such. The Numbers block does the same when the card has no estimate of
+its own.
+
+The layout stopped being per situation the moment Jan switched cards and found his positions
+gone. Block order and widths are one arrangement now, the same on every card: blocks a card
+lacks are skipped, blocks it adds are appended, and an arrangement saved under a situation
+earlier today is adopted once. The label reads "layout · all cards"; reset asks once and clears
+the one arrangement.
+
 ## 2026-09-14 — The Agent clock read "no runs recorded" on a card an agent had worked for six minutes
 
 Jan: "what's very funny, there is zero recorded agent time." The card's own record had it —

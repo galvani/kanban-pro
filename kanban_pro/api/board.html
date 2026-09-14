@@ -1577,6 +1577,9 @@
   .sp-deskAsk { font-size: 14px; font-weight: 600; color: var(--text); line-height: 1.45; }
   .sp-deskAsk .mono { font-size: 12px; margin-right: 8px; color: oklch(0.8 0.12 45); }
   .sp-deskAsk b { color: oklch(0.88 0.14 45); }
+  .sp-deskAsk .sp-numSub { font-weight: 500; margin-top: 4px; }
+  .sp-decision .qCost { font-size: 13.5px; margin: 4px 0 12px; color: var(--text); }
+  .sp-decision .qCost b { color: oklch(0.88 0.12 45); }
   .sp-whenNarrow { display: none; }
   .sp-whenNarrow > summary { cursor: pointer; font-size: 11px; font-weight: 700; letter-spacing: .05em;
     text-transform: uppercase; color: var(--accent); }
@@ -7273,32 +7276,43 @@ const SP_BID = {
   links: [200, "↗"],
 };
 
-/* --- per-situation block order, persisted (localStorage, one order per SITUATION — shared across
-   cards, since a per-card order would be noise). Every read/write is wrapped: an artifact must
-   render fine with nothing stored, and this key is no different. --- */
-const spOrderKey = sit => `kanban_pro.sp_order.${sit}`;
-function spLoadOrder(sit) {
-  try { const v = JSON.parse(localStorage.getItem(spOrderKey(sit))); return Array.isArray(v) && v.length ? v : null; }
-  catch { return null; }
-}
-function spSaveOrder(sit, order) {
-  try { localStorage.setItem(spOrderKey(sit), JSON.stringify(order)); } catch {}
-}
-const spSpanKey = sit => `kanban_pro.sp_span.${sit}`;
-function spLoadSpans(sit) {
-  try { const v = JSON.parse(localStorage.getItem(spSpanKey(sit))); return v && typeof v === "object" ? v : {}; }
-  catch { return {}; }
-}
-function spSaveSpan(sit, id, span) {
-  const spans = spLoadSpans(sit);
-  if (span >= 4) delete spans[id]; else spans[id] = span;
+/* --- the layout — block order and widths — is ONE arrangement for every card (localStorage). A
+   card in another situation shows the same arrangement: blocks it lacks are skipped, blocks it
+   adds are appended. Every read/write is wrapped: the page must render with nothing stored. --- */
+const SP_ORDER_KEY = "kanban_pro.sp_order", SP_SPAN_KEY = "kanban_pro.sp_span";
+// an arrangement saved under a situation, before there was one for all cards, is adopted once
+function spAdoptLegacy(key, sit) {
   try {
-    if (Object.keys(spans).length) localStorage.setItem(spSpanKey(sit), JSON.stringify(spans));
-    else localStorage.removeItem(spSpanKey(sit));
+    const legacy = Object.keys(localStorage).filter(k => k.startsWith(key + "."));
+    if (!legacy.length) return;
+    const pick = legacy.includes(`${key}.${sit}`) ? `${key}.${sit}` : legacy[0];
+    if (localStorage.getItem(key) == null) localStorage.setItem(key, localStorage.getItem(pick));
+    legacy.forEach(k => localStorage.removeItem(k));
   } catch {}
 }
-function spClearLayout(sit) {
-  try { localStorage.removeItem(spOrderKey(sit)); localStorage.removeItem(spSpanKey(sit)); } catch {}
+function spLoadOrder(sit) {
+  spAdoptLegacy(SP_ORDER_KEY, sit);
+  try { const v = JSON.parse(localStorage.getItem(SP_ORDER_KEY)); return Array.isArray(v) && v.length ? v : null; }
+  catch { return null; }
+}
+function spSaveOrder(order) {
+  try { localStorage.setItem(SP_ORDER_KEY, JSON.stringify(order)); } catch {}
+}
+function spLoadSpans(sit) {
+  spAdoptLegacy(SP_SPAN_KEY, sit);
+  try { const v = JSON.parse(localStorage.getItem(SP_SPAN_KEY)); return v && typeof v === "object" ? v : {}; }
+  catch { return {}; }
+}
+function spSaveSpan(id, span) {
+  const spans = spLoadSpans();
+  if (span >= 4) delete spans[id]; else spans[id] = span;
+  try {
+    if (Object.keys(spans).length) localStorage.setItem(SP_SPAN_KEY, JSON.stringify(spans));
+    else localStorage.removeItem(SP_SPAN_KEY);
+  } catch {}
+}
+function spClearLayout() {
+  try { localStorage.removeItem(SP_ORDER_KEY); localStorage.removeItem(SP_SPAN_KEY); } catch {}
 }
 
 /* --- open/close: the page is a SIBLING of #board (see the markup), shown/hidden purely via the
@@ -7368,9 +7382,48 @@ async function fetchAndRenderSituationPage(cardId) {
     } catch {}   // the log tail is a nicety — its absence must not sink the whole page
   }
   if (pageCardId !== cardId) return;
+  const family = await spFetchFamily(cardId, d.relations || []);
+  if (pageCardId !== cardId) return;
   spData = { card, claim, trans, activity: activity || [], sessions: sessions || [],
-             relations: d.relations || [], comments: d.comments || [], logTail };
+             relations: d.relations || [], comments: d.comments || [], logTail, family };
   renderSituationPage();
+}
+
+/* The ask usually sits on a subcard and the estimate on its parent; a page that reads only its
+   own record shows neither. Subcards and parents are fetched whole, a handful at most. */
+async function spFetchFamily(cardId, relations) {
+  const kin = relations.map(r => ({ r, label: relLabel(r, cardId) }))
+    .filter(k => k.label === "subcard" || k.label === "parent").slice(0, 8);
+  const got = await Promise.all(kin.map(k => api(`/api/cards/${k.r.other_id}`).then(x => x.card).catch(() => null)));
+  const children = [], parents = [];
+  kin.forEach((k, i) => { if (got[i]) (k.label === "subcard" ? children : parents).push(got[i]); });
+  return { children, parents };
+}
+function spEstimateSource(wr, family) {
+  if (!isReportSectionEmpty(wr.estimate)) return { estimate: wr.estimate, from: null };
+  for (const parent of (family && family.parents) || []) {
+    const est = ((parent.ext || {}).work_report || {}).estimate;
+    if (!isReportSectionEmpty(est)) return { estimate: est, from: parent };
+  }
+  return { estimate: null, from: null };
+}
+function spFamilyAsks(family) {
+  const gates = ((lastBoard || {}).ext || {}).human_gates;
+  const out = [];
+  for (const child of (family && family.children) || []) {
+    const ext = child.ext || {}, wr = ext.work_report || {};
+    const col = cardColumn(child) || {};
+    const gate = humanGateFor(col, gates);
+    const asks = (wr.questions || []).filter(isOpenQuestion).map(q => stripMd(q.question || q.text || ""));
+    const att = ext["kanban_pro.attention"];
+    if (att && (att.severity || "block") === "block" && att.reason) {
+      const reason = stripMd(att.reason);
+      if (!asks.some(a => a.slice(0, 40) === reason.slice(0, 40))) asks.push(reason);
+    }
+    if (!asks.length && gate && !ext._claim) asks.push(`waits in ${col.name}`);
+    if (asks.length) out.push({ type: "child", child, what: asks[0], more: asks.length - 1, lane: col.name || "", gate: gate || "" });
+  }
+  return out;
 }
 
 /* Scans open-question text+options for known token shapes, then resolves each uniquely against
@@ -7534,6 +7587,13 @@ function spQuestionHtml(q, condensed) {
 }
 
 /* --- lead / interrupt blocks --- */
+function spDecisionCost(ctx, openQs) {
+  const { estimate, from } = ctx.estimateSrc || {};
+  if (!estimate || !openQs.some(q => /estimat|spend|cost/i.test(q.question || q.text || ""))) return "";
+  const line = askCostLine({ ext: { work_report: { estimate } } });
+  if (!line) return "";
+  return line + (from ? `<div class="sp-numSub" style="margin:-8px 0 12px">filed on the ticket card <a class="sp-openFam" data-id="${esc(from.id)}">${esc(clip(from.title, 70))}</a></div>` : "");
+}
 function spDecision(ctx, condensed) {
   const { card, wr, ext } = ctx;
   const openQs = (wr.questions || []).filter(isOpenQuestion);
@@ -7547,6 +7607,7 @@ function spDecision(ctx, condensed) {
       condensed ? "" : "answers post to the card and clear the flag")}
     ${att && att.reason ? `<div class="sp-attnReason">${md(att.reason)}</div>` : ""}
     ${condensed ? "" : spContextPanel(ctx)}
+    ${spDecisionCost(ctx, openQs)}
     ${qHtml}
     ${condensed ? "" : spReferencesPanel(ctx, openQs)}
   </div>`;
@@ -7717,8 +7778,9 @@ function spNumbers(ctx) {
   const { wr, sessions, promote, card } = ctx;
   const promoted = promote.includes("numbers");
   const cells = [];
-  if (!isReportSectionEmpty(wr.estimate)) {
-    const est = wr.estimate;
+  const { estimate: srcEst, from: estFrom } = ctx.estimateSrc || { estimate: wr.estimate, from: null };
+  if (!isReportSectionEmpty(srcEst)) {
+    const est = srcEst;
     const eObj = typeof est === "object" ? est : null;
     const e = estimateEffort(est);
     const head = eObj ? [eObj.size, e.totalMin != null ? `~${fmtMinutes(e.totalMin)}` : ""].filter(Boolean).join(" · ") : String(est);
@@ -7741,7 +7803,8 @@ function spNumbers(ctx) {
         ${rows.length ? `<table class="sp-tbl">${rows.map(r => `<tr><td>${esc(r[0])}</td><td class="mono">${esc(r[1])}</td></tr>`).join("")}</table>` : ""}
         ${foot ? `<div class="sp-detFoot">${esc(foot)}</div>` : ""}</details>`;
     }
-    cells.push(`<div class="sp-numCell sp-numEst"><div class="sp-numLbl">Estimate</div><div class="sp-numVal${String(head).length > 26 ? " long" : ""}">${esc(head) || "—"}</div>${sub ? `<div class="sp-numSub">${esc(sub)}</div>` : ""}${details}</div>`);
+    const fromLine = estFrom ? `<div class="sp-numSub">filed on the ticket card <a class="sp-openFam" data-id="${esc(estFrom.id)}">${esc(clip(estFrom.title, 60))}</a></div>` : "";
+    cells.push(`<div class="sp-numCell sp-numEst"><div class="sp-numLbl">Estimate</div><div class="sp-numVal${String(head).length > 26 ? " long" : ""}">${esc(head) || "—"}</div>${fromLine}${sub ? `<div class="sp-numSub">${esc(sub)}</div>` : ""}${details}</div>`);
   } else {
     cells.push(`<div class="sp-numCell"><div class="sp-numLbl">Estimate</div><div class="sp-numVal dim">—</div><div class="sp-numSub">no estimate filed</div></div>`);
   }
@@ -7960,7 +8023,7 @@ const SP_LEAD_COVERS = {
    canceled question, a resolved need or a discarded draft is not actionable and spActionables
    already excludes them (state !== "draft", status !== "open"). */
 // what is asked of a person leads; the flag explains it; a drafted reply is reading for later
-const SP_DESK_RANK = { need: 0, question: 0, attention: 1, gate: 2, draft: 3 };
+const SP_DESK_RANK = { need: 0, question: 0, child: 0, attention: 1, gate: 2, draft: 3 };
 function spOnDesk(ctx) {
   const items = (ctx.onDeskItems || []).slice()
     .sort((a, b) => (SP_DESK_RANK[a.type] ?? 9) - (SP_DESK_RANK[b.type] ?? 9));
@@ -7986,6 +8049,10 @@ function spOnDesk(ctx) {
     }
     if (a.type === "attention") return `<div class="sp-deskItem"><b>Flag</b> — ${md(a.att.reason || "")}</div>`;
     if (a.type === "question") return spQuestionHtml(a.q, false);
+    if (a.type === "child") {
+      return `<div class="sp-deskItem sp-deskAsk"><span class="mono">subcard</span><b>needs you</b> — ${esc(a.what)}${a.more ? ` <span class="sp-numSub">+${a.more} more</span>` : ""}
+        <div class="sp-numSub">on <a class="sp-openFam" data-id="${esc(a.child.id)}">${esc(a.child.title)}</a>${a.gate ? ` · in ${esc(a.lane)}: ${esc(a.gate)}` : ""}</div></div>`;
+    }
     return "";
   }).join("");
   return `<div class="sp-block sp-lead sp-ondesk">
@@ -8116,7 +8183,7 @@ function spBlockWrap(id, html, span) {
 function renderSituationPage() {
   if (!pageCardId || !spData) return;
   const host = $("spPage");
-  const { card, claim, trans, activity, sessions, relations, comments, logTail } = spData;
+  const { card, claim, trans, activity, sessions, relations, comments, logTail, family } = spData;
   const ext = card.ext || {};
   const wr = ext.work_report || {};
   const situation = spDeriveSituation(card, ext, claim);
@@ -8141,11 +8208,13 @@ function renderSituationPage() {
   // show "On your desk" under a DONE pill).
   const leadKey = tmpl.lead === "decision" ? "decision" : tmpl.lead;
   const covered = SP_LEAD_COVERS[leadKey] || new Set();
-  const onDeskItems = taskVerdict(card).rank === 0
+  const ownItems = taskVerdict(card).rank === 0
     ? spActionables(card, lastBoard).filter(a => a.type !== "gate" && !covered.has(a.type))
     : [];
+  const onDeskItems = [...ownItems, ...spFamilyAsks(family)];
+  const estimateSrc = spEstimateSource(wr, family);
 
-  const ctx = { card, ext, wr, claim, trans, activity, sessions, relations, comments, logTail, situation, promote, onDeskItems };
+  const ctx = { card, ext, wr, claim, trans, activity, sessions, relations, comments, logTail, situation, promote, onDeskItems, estimateSrc };
   const { order, custom } = spRenderOrder(situation, tmpl, interrupt, promote, onDeskItems.length > 0);
   const spans = spLoadSpans(situation);
   const spanOf = id => Math.max(1, Math.min(4, parseInt(spans[id], 10) || 4));
@@ -8157,12 +8226,11 @@ function renderSituationPage() {
     return html ? spBlockWrap(id, html, spanOf(id)) : "";
   }).filter(Boolean).join("");
 
-  const sitLabel = situation === "wontdo" ? "won't do" : situation;
   const adjusted = custom || Object.keys(spans).length > 0;
   host.innerHTML = `<div class="sp-wrap">
     <div class="sp-top">
       <button type="button" class="sp-back" id="spBack">← board</button>
-      <span class="sp-layoutFor" title="block order and widths are kept per situation, so this layout shows on every card in it">layout for <b>${esc(sitLabel)}</b> cards</span>
+      <span class="sp-layoutFor" title="block order and widths are one arrangement, the same on every card">layout <b>all cards</b></span>
       ${adjusted ? `<button type="button" class="sp-reset" id="spResetLayout">reset layout</button>` : ""}
     </div>
     ${spMasthead(ctx)}
@@ -8172,8 +8240,8 @@ function renderSituationPage() {
   $("spBack").onclick = closeSituationPage;
   const resetBtn = $("spResetLayout");
   if (resetBtn) resetBtn.onclick = () => {
-    if (!confirm(`Reset the layout for ${sitLabel} cards? — every ${sitLabel} card goes back to the default block order and widths`)) return;
-    spClearLayout(situation);
+    if (!confirm("Reset the layout? — every card goes back to the default block order and widths")) return;
+    spClearLayout();
     renderSituationPage();
   };
   const idCopy = $("spIdCopy");
@@ -8336,7 +8404,7 @@ function spWireDragDrop(situation) {
     spClearDropMarks(container);
     if (t) container.insertBefore(dragEl, t.before ? t.el : t.el.nextElementSibling);
     const order = [...container.querySelectorAll(".sp-blockWrap")].map(el => el.dataset.blockId);
-    spSaveOrder(situation, order);
+    spSaveOrder(order);
     renderSituationPage();   // re-render: brings up the "reset layout" control and re-wires actions
   });
 }
@@ -8357,7 +8425,7 @@ function spWireResize(situation) {
   };
   const commit = (el, span, start) => {
     if (span === start) return;
-    spSaveSpan(situation, el.dataset.blockId, span);
+    spSaveSpan(el.dataset.blockId, span);
     renderSituationPage();
     const again = document.querySelector(`#spBlocks .sp-blockWrap[data-block-id="${CSS.escape(el.dataset.blockId)}"] .sp-resize`);
     if (again) again.focus({ preventScroll: true });
