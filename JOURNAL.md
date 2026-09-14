@@ -1,5 +1,16 @@
 # kanban-pro — Journal
 
+## 2026-09-14 — The Brief leads with the spec and folds the ticket as filed
+
+Jan asked for nicer briefs: a ticket card showed the Jira text as fetched, a build card showed a
+file path, and the lede showed nothing because the report's `about` is a structured object with
+no sentence in it. prepare is being taught, on the verde side, to write its clean spec into both
+cards' descriptions — the ticket's text kept verbatim under `## Original (Jira)` at the end, the
+same shape its `task.md` already has. The Brief block meets it: a description carrying that
+heading splits there, the spec first and the original under a closed toggle, forced open in
+print; and an `about` without a sentence renders as a facts row — ticket, repos, spec path, the
+build card as a link, run, role, model — where an italic lede would have stood.
+
 ## 2026-09-14 — A numbered list keeps the number it was written with
 
 A ticket's text fetched from Jira arrives as lines — "1. Dashboard ukazuje nuly", a paragraph or

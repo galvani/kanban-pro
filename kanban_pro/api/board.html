@@ -1681,6 +1681,9 @@
   /* --- brief / prose --- */
   .sp-lede { color: var(--text); }
   .sp-desc { color: oklch(0.87 0.006 260); line-height: 1.6; }
+  .sp-desc > details { margin-top: 12px; }
+  .sp-desc > details > summary { cursor: pointer; font-size: 11px; font-weight: 700; letter-spacing: .05em;
+    text-transform: uppercase; color: var(--accent); }
   /* --- numbers --- */
   .sp-nums { display: flex; flex-wrap: wrap; gap: 0; border: 1px solid var(--border); border-radius: 10px;
              overflow: hidden; }
@@ -1771,7 +1774,7 @@
     .sp-blockWrap { margin-bottom: 14px; }
     .sp-block, .sp-mast { break-inside: avoid; border-color: #ccc; background: #fff; }
     .sp-numCell details:not([open]) summary::after { content: " (see breakdown)"; }
-    .sp-numCell details > * { display: block !important; }
+    .sp-numCell details > *, .sp-desc details > * { display: block !important; }
   }
 </style>
 </head>
@@ -7772,15 +7775,39 @@ function spOutcome(ctx) {
 }
 
 /* --- spine blocks --- */
+const ABOUT_FACT_KEYS = ["ticket", "repos", "spec", "build_card", "run", "role", "model"];
+function spAboutFacts(about) {
+  const parts = [];
+  for (const k of ABOUT_FACT_KEYS) {
+    const v = about[k];
+    if (v == null || v === "") continue;
+    if (k === "spec") parts.push(`<span><b>spec</b> <span class="mono">${esc(v)}</span></span>`);
+    else if (k === "build_card") parts.push(`<span><b>build card</b> <a class="sp-openFam" data-id="${esc(v)}">${esc(v)}</a></span>`);
+    else parts.push(`<span><b>${esc(k)}</b> ${esc(v)}</span>`);
+  }
+  for (const [k, v] of Object.entries(about)) {
+    if (k === "id" || ABOUT_FACT_KEYS.includes(k) || v == null || v === "") continue;
+    parts.push(`<span><b>${esc(k)}</b> ${esc(typeof v === "string" ? v : JSON.stringify(v))}</span>`);
+  }
+  return parts.length ? `<div class="sp-facts">${parts.join("")}</div>` : "";
+}
 function spBrief(ctx) {
   const { card, wr, situation } = ctx;
-  const about = isReportSectionEmpty(wr.about) ? "" : reportText(wr.about);
+  const aboutRaw = isReportSectionEmpty(wr.about) ? null : wr.about;
+  const aboutText = aboutRaw ? reportText(aboutRaw) : "";
+  const aboutFacts = aboutRaw && !aboutText && typeof aboutRaw === "object" ? spAboutFacts(aboutRaw) : "";
   const compact = situation === "done" || situation === "wontdo";
-  if (!about && !card.description) return "";
+  const desc = card.description || "";
+  // an agent-written description carries the clean spec first and the filed ticket text under
+  // this exact heading — split there so the board leads with the spec, not the raw ticket
+  const split = desc.match(/^##\s+Original \(Jira\)\s*$/m);
+  const specMd = split ? desc.slice(0, split.index).replace(/\n+$/, "") : desc;
+  const origBody = split ? desc.slice(split.index + split[0].length).replace(/^\n+/, "") : "";
+  if (!aboutText && !aboutFacts && !desc) return "";
   return `<div class="sp-block">
     ${spHeader("brief", "Brief", compact ? "lede" : "about + full spec, inline")}
-    ${about ? `<p class="sp-lede"><i>${esc(stripMd(about))}</i></p>` : ""}
-    ${!compact && card.description ? `<div class="sp-desc">${md(card.description)}</div>` : ""}
+    ${aboutText ? `<p class="sp-lede"><i>${esc(stripMd(aboutText))}</i></p>` : aboutFacts}
+    ${!compact && specMd ? `<div class="sp-desc">${md(specMd)}${origBody ? `<details><summary>Original (Jira) — the ticket's text as filed</summary>${md(origBody)}</details>` : ""}</div>` : ""}
   </div>`;
 }
 
