@@ -50,7 +50,7 @@ from kanban_pro.core import addressing
 from kanban_pro.core.augment import fulfilments as _fulfilments
 from kanban_pro.domain import Board
 from kanban_pro.domain.ids import parse_scheme
-from kanban_pro.ports import Capability, Conflict, Fulfilment, KanbanBackend, NotFound
+from kanban_pro.ports import Capability, Conflict, Fulfilment, KanbanBackend, NotFound, NotSupported
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +77,26 @@ class Route:
     owns_card_id: Callable[[str], bool]
     #: how often `core.polling` asks this route what changed; 0 = never polled
     poll_minutes: int = 5
+
+
+def _relations_store(backend: Any) -> Any:
+    """Where `backend` keeps relations: its adapter when native, its overlay when polyfilled,
+    itself when it is a bare store. None when it keeps none."""
+    route = getattr(backend, "_route", None)
+    if route is None:
+        return backend
+    try:
+        return route(Capability.RELATIONS)
+    except NotSupported:
+        return None
+
+
+def _share_relations(a: Any, b: Any) -> bool:
+    """Two backends whose relations land in ONE store may be joined by a relation: a routed
+    Jira board keeps its comments and relations in the default store as its overlay, so a
+    native card duplicating an issue is one row there, readable from either side."""
+    store_a, store_b = _relations_store(a), _relations_store(b)
+    return store_a is not None and store_a is store_b
 
 
 class AmbiguousCardId(Conflict):
@@ -274,7 +294,9 @@ class RoutingBackend:
                     other = getattr(relation, end, None)
                     if other and str(other) != card_id:
                         other_backend = await self._card_backend(str(other))
-                        if other_backend is not backend:
+                        if other_backend is not backend and not _share_relations(
+                            backend, other_backend
+                        ):
                             raise Conflict(
                                 f"add_relation: {end} {other!r} is served by a different "
                                 f"backend than {card_id!r} — routing cannot join a relation "

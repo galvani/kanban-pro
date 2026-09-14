@@ -83,7 +83,13 @@ async def copy_card(
     )
     created = await backend.create_card(copy)
     if link:
-        await backend.add_relation(
-            Relation(kind=RelationKind.DUPLICATES, from_card=created.id, to_card=origin.id)
-        )
+        try:
+            await backend.add_relation(
+                Relation(kind=RelationKind.DUPLICATES, from_card=created.id, to_card=origin.id)
+            )
+        except Exception:
+            # A copy nobody can trace back is a duplicate, not a copy: take it back and
+            # let the refusal reach the caller whole.
+            await backend.delete_card(created.id)
+            raise
     return created

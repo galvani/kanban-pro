@@ -429,6 +429,52 @@ async def _relation_across_backends() -> None:
         await router.add_relation(Relation(kind=RK.RELATES, from_card="d1", to_card="REM-1"))
 
 
+def test_a_relation_may_join_a_native_card_to_a_routed_one_when_the_route_overlays_the_default():
+    asyncio.run(_relation_over_shared_store())
+
+
+async def _relation_over_shared_store() -> None:
+    """The production shape: the Jira route's overlay IS the default store, so a native card
+    duplicating an issue is one relation row, listed from either end."""
+    default = AugmentingBackend(MemoryBackend())
+    board = await default.create_board(
+        Board(id="default", name="default", columns=[Column(name="todo")])
+    )
+    col = board.columns[0].id
+    await default.create_card(
+        Card(id="d1", title="d1", placements=[Placement(board_id="default", column_id=col)])
+    )
+    remote = FakeRemoteAdapter()
+    remote.boards["REM"] = Board(id="REM", name="REM", columns=[Column(id="col", name="open")])
+    remote.cards["REM-1"] = _remote_card("REM-1", "REM", "col")
+    route = Route(
+        backend=AugmentingBackend(remote, overlay=default._adapter),
+        boards=frozenset({"REM"}),
+        owns_card_id=lambda c: c.startswith("REM-"),
+    )
+    router = RoutingBackend(default, [route])
+    added = await router.add_relation(
+        Relation(kind=RK.DUPLICATES, from_card="d1", to_card="REM-1")
+    )
+    assert added.to_card == "REM-1"
+    assert [r.from_card for r in await router.list_relations("REM-1")] == ["d1"]
+    assert [r.to_card for r in await router.list_relations("d1")] == ["REM-1"]
+
+
+def test_a_copy_whose_link_is_refused_is_taken_back_not_left_as_a_stray():
+    asyncio.run(_copy_rolled_back())
+
+
+async def _copy_rolled_back() -> None:
+    from kanban_pro.core.copy import copy_card
+
+    default, remote, router, cols = await _world()
+    before = {c.id for c in await router.list_cards("default")}
+    with pytest.raises(Conflict):
+        await copy_card(router, "REM-1", "default", cols["default"])
+    assert {c.id for c in await router.list_cards("default")} == before
+
+
 # --- polling ----------------------------------------------------------------------------
 
 
