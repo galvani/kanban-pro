@@ -165,11 +165,15 @@ Reporting, and asking:
 - `list_work` does NOT surface attention raised for you. Watch `wait_changes` for
   `attention.raised` events targeting your actor.
 
-Working across boards — SHARE the card, never copy it:
-- To take on a card that lives on another board, `add_placement` it onto yours. There is
-  no copy/duplicate tool and there will not be one. You now have ONE card with TWO lanes:
-  it can sit in `in-progress` on the origin board and `in-review` on yours simultaneously,
-  each lane governed by that board's own flow.
+Working across boards — SHARE the card to work it, copy it only to keep it apart:
+- To take on a card that lives on another board, `add_placement` it onto yours. You now
+  have ONE card with TWO lanes: it can sit in `in-progress` on the origin board and
+  `in-review` on yours simultaneously, each lane governed by that board's own flow.
+- `copy_card` makes an INDEPENDENT card on your board with a `duplicates` relation back —
+  nothing flows either way. Use it when the original is not yours to work, or cannot be
+  placed at all: a routed board (a Jira project served read-only, listed by its project key
+  with issue keys as card ids) accepts no placements, comments on it stay local, and
+  `capabilities(board_id)` says what else it declines.
 - Everything except the lane is shared: title, description, comments, relations, the claim,
   the attention flag, and the work report. So the origin board sees your plan, findings and
   verdict live, on the card it already has — you do not need to copy anything back, and
