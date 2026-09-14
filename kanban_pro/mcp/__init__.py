@@ -1847,12 +1847,19 @@ def _print_config(
     script: str = "kanban-pro-mcp",
     label: str = "kanban-pro",
     surface: str | None = None,
+    url: str | None = None,
+    key_env: str = "KANBAN_PRO_KEY",
 ) -> None:
     """Print the registration command/snippet for a harness. Touches no config files.
 
     `script`/`label` select the spawn command and the local server name, so the worker
     surface prints the `kanban-pro-mcp-lite` registration, not the full one; `surface` is
-    appended as a flag for a surface that has no alias."""
+    appended as a flag for a surface that has no alias. With `url` the harness is registered
+    as an HTTP client of a running keyed daemon instead, its bearer read from `key_env` in
+    the harness's own environment at connect time — the token itself is never printed."""
+    if url:
+        _print_http_config(harness, label, url, key_env)
+        return
     cmd = _launch_command(script, surface)
     if harness == "claude":
         print("# Claude Code (-s user = all projects):")
@@ -1871,6 +1878,26 @@ def _print_config(
     else:  # hermes / any stdio-MCP harness: it just needs the spawn command
         print("# stdio MCP server spawn command:")
         print(json.dumps(cmd))
+
+
+def _print_http_config(harness: str, label: str, url: str, key_env: str) -> None:
+    header = f"Authorization: Bearer ${{{key_env}}}"
+    if harness == "claude":
+        print(f"# Claude Code (-s user = all projects); launch it with {key_env} in its env:")
+        print(f"claude mcp add --transport http -s user {label} {url} --header '{header}'")
+    elif harness == "codex":
+        print("# add to ~/.codex/config.toml:")
+        print(f"[mcp_servers.{label}]")
+        print(f'url = "{url}"')
+        print(f'http_headers = {{ "Authorization" = "Bearer ${{{key_env}}}" }}')
+    elif harness == "opencode":
+        print('# merge into opencode.json under "mcp":')
+        print(json.dumps({label: {"type": "remote", "url": url, "enabled": True,
+                                  "headers": {"Authorization": f"Bearer {{env:{key_env}}}"}}},
+                         indent=2))
+    else:
+        print("# streamable-HTTP MCP server; send the bearer on every request:")
+        print(json.dumps({"url": url, "headers": {"Authorization": f"Bearer ${{{key_env}}}"}}))
 
 
 def _listen(host: str, port: int) -> socket.socket:
@@ -1963,6 +1990,18 @@ def main(default_surface: str = "full") -> None:
         choices=["claude", "codex", "opencode", "hermes"],
         default=None,
         help="print the MCP registration snippet for a harness and exit",
+    )
+    parser.add_argument(
+        "--url",
+        default=None,
+        help="with --print-config: register the harness as an HTTP client of the keyed "
+             "daemon at this URL instead of spawning a server over stdio",
+    )
+    parser.add_argument(
+        "--key-env",
+        default="KANBAN_PRO_KEY",
+        help="with --print-config --url: the environment variable the harness reads its "
+             "bearer key from at connect time (default: KANBAN_PRO_KEY)",
     )
     parser.add_argument(
         "--install-skills",
@@ -2065,6 +2104,8 @@ def main(default_surface: str = "full") -> None:
             if args.surface == "planner"
             else "kanban-pro",
             surface=None if lite or args.surface == "full" else args.surface,
+            url=args.url,
+            key_env=args.key_env,
         )
         return
 

@@ -147,22 +147,39 @@ The store lives at `~/.local/share/kanban-pro/kanban.db` (override: `KANBAN_PRO_
 
 ## Install into your harness
 
-The server is stdio-spawned by the harness — no daemon, no port. Get the exact
-registration snippet for your harness:
+Two shapes. **One keyed daemon** is the intended one wherever more than one agent works the
+board: a single `kanban-pro-mcp --http --keys` process, every client arriving over HTTP
+with its own bearer key (actor and board scope come from the key, never from the client),
+one poller for any routed Jira board, one change log. Get the registration line:
+
+```bash
+uv run kanban-pro-mcp --print-config claude --url http://127.0.0.1:8775/mcp --key-env CLAUDE_KANBAN_TOKEN
+```
+
+which prints, for Claude Code:
+
+```bash
+claude mcp add --transport http -s user kanban-pro http://127.0.0.1:8775/mcp \
+  --header 'Authorization: Bearer ${CLAUDE_KANBAN_TOKEN}'
+```
+
+The harness expands `${CLAUDE_KANBAN_TOKEN}` from its own environment when it connects, so
+the token lives in your secrets manager and the process that launches the harness carries
+it (`keys-pro run --as claude -- claude`); a missing variable fails the connection with a
+named warning rather than silently reaching the board as nobody.
+
+**Stdio spawn** — no daemon, no port — is the single-user shape: the harness starts its own
+server and `--actor` is a claim the client makes about itself. It cannot carry a key and
+sees no routed board.
 
 ```bash
 uv run kanban-pro-mcp --print-config claude     # or: codex | opencode | hermes
-```
-
-e.g. Claude Code, with attribution:
-
-```bash
 claude mcp add kanban-pro -s user -- \
   uv run --directory /path/to/kanban-pro kanban-pro-mcp --actor agent:claude-code
 ```
 
-Multiple harnesses can register the same server — each spawns its own process (with its
-own actor); they share the SQLite store safely.
+Several harnesses may register either shape; over stdio each spawns its own process and
+they share the SQLite store safely.
 
 Then install the agent skills so your sessions know how to drive the board — an
 orchestrator (plan work, set up a board's state machine) and a pull worker (claim/move/report):

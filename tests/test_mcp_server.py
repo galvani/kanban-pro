@@ -142,6 +142,20 @@ def test_print_config_carries_the_planner_surface(capsys: pytest.CaptureFixture[
     assert cmd[-1] == "kanban-pro-mcp-lite"  # the lite alias carries no flag
 
 
+def test_print_config_with_a_url_registers_an_http_client_of_the_keyed_daemon(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    kmcp._print_config("claude", url="http://127.0.0.1:8775/mcp", key_env="CLAUDE_KANBAN_TOKEN")
+    out = capsys.readouterr().out
+    assert "claude mcp add --transport http -s user kanban-pro http://127.0.0.1:8775/mcp" in out
+    assert "Authorization: Bearer ${CLAUDE_KANBAN_TOKEN}" in out
+    assert "uv run" not in out
+    kmcp._print_config("opencode", url="http://127.0.0.1:8775/mcp", key_env="K")
+    cfg = json.loads("\n".join(capsys.readouterr().out.splitlines()[1:]))
+    assert cfg["kanban-pro"]["type"] == "remote"
+    assert cfg["kanban-pro"]["headers"]["Authorization"] == "Bearer {env:K}"
+
+
 async def _create_and_list_roundtrip() -> None:
     board, card = await _make_board_with_card()
     assert [b.id for b in await kmcp.list_boards()] == [board.id]

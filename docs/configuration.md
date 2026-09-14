@@ -637,22 +637,31 @@ to receive events, and it gives you the same resumability.
 
 ## 8. Installing into a harness
 
-The MCP server is spawned by the harness over stdio — no daemon, no port. Print the exact
-registration snippet:
+Where one keyed daemon runs (§ "Keys and per-board access"), register the harness as an
+HTTP client of it — the key carries the actor and the board scope, and a routed Jira board
+is visible only this way:
+
+```bash
+uv run kanban-pro-mcp --print-config claude --url http://127.0.0.1:8775/mcp --key-env CLAUDE_KANBAN_TOKEN
+# claude mcp add --transport http -s user kanban-pro http://127.0.0.1:8775/mcp \
+#   --header 'Authorization: Bearer ${CLAUDE_KANBAN_TOKEN}'
+```
+
+The harness expands the variable from its own environment at connect time; launch it with
+the token present (`keys-pro run --as claude -- claude`). A missing variable is a named
+warning and a 401, never a silent fallback.
+
+Without a daemon, the harness spawns the server over stdio — no port, `--actor` is the
+client's own claim, no key, no routed boards:
 
 ```bash
 uv run kanban-pro-mcp --print-config claude    # or: codex | opencode | hermes
-```
-
-For Claude Code, with attribution:
-
-```bash
 claude mcp add kanban-pro -s user -- \
   uv run --directory /path/to/kanban-pro kanban-pro-mcp --actor agent:claude-code
 ```
 
-Register the same server from several harnesses — each spawns its own process under its
-own actor, and they share the store.
+Several harnesses may register either shape; over stdio each spawns its own process under
+its own actor, and they share the store.
 
 ## 9. The web UI
 
