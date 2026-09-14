@@ -126,7 +126,7 @@ class RecordingBackend:
 
     async def transitions(self, card_id: str, board_id: str | None = None) -> TransitionInfo:
         """Read-only — delegated to the augmenting layer, never recorded."""
-        if not isinstance(self._inner, AugmentingBackend):
+        if not isinstance(self._inner, AugmentingBackend | RoutingBackend):
             raise NotSupported("transitions query needs the augmenting layer")
         return await self._inner.transitions(card_id, board_id)
 

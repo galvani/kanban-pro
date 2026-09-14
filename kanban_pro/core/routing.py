@@ -170,6 +170,12 @@ class RoutingBackend:
                 return route.backend
         return self._default
 
+    async def transitions(self, card_id: str, board_id: str | None = None) -> Any:
+        """The legal moves of ONE card, answered by the backend that serves it: the board
+        when named, else the card's own by shape."""
+        backend = self._board_backend(board_id) if board_id else await self._card_backend(card_id)
+        return await backend.transitions(card_id, board_id)
+
     async def capabilities_for(self, board_id: str) -> frozenset[Capability]:
         """The HONEST per-board answer. `self.capabilities` alone is the default's —
         an unresolved call goes there, so it is the right thing to advertise as THE

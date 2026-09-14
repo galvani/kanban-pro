@@ -475,6 +475,34 @@ async def _copy_rolled_back() -> None:
     assert {c.id for c in await router.list_cards("default")} == before
 
 
+def test_a_transitions_query_crosses_the_routing_layer_for_native_and_routed_cards():
+    asyncio.run(_transitions_through_routing())
+
+
+async def _transitions_through_routing() -> None:
+    from kanban_pro.core.changelog import ChangeLog as CL
+    from kanban_pro.core.recording import RecordingBackend
+
+    default = AugmentingBackend(MemoryBackend())
+    board = await default.create_board(
+        Board(id="default", name="default", columns=[Column(name="todo")])
+    )
+    col = board.columns[0].id
+    await default.create_card(
+        Card(id="d1", title="d1", placements=[Placement(board_id="default", column_id=col)])
+    )
+    remote = FakeRemoteAdapter()
+    remote.boards["REM"] = Board(id="REM", name="REM", columns=[Column(id="col", name="open")])
+    remote.cards["REM-1"] = _remote_card("REM-1", "REM", "col")
+    route = Route(backend=AugmentingBackend(remote), boards=frozenset({"REM"}),
+                  owns_card_id=lambda c: c.startswith("REM-"))
+    recording = RecordingBackend(RoutingBackend(default, [route]), CL(None), actor="human:jan")
+    native = await recording.transitions("d1", "default")
+    assert native.current_column_id == col
+    routed = await recording.transitions("REM-1")
+    assert routed.board_id == "REM"
+
+
 # --- polling ----------------------------------------------------------------------------
 
 
