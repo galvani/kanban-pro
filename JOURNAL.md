@@ -1,5 +1,15 @@
 # kanban-pro — Journal
 
+## 2026-09-14 — The Agent clock read "no runs recorded" on a card an agent had worked for six minutes
+
+Jan: "what's very funny, there is zero recorded agent time." The card's own record had it —
+`ext["kanban_pro.sessions"].prepare` said 386 seconds, one run, exit 0 — but the sessions
+endpoint the UI reads builds its rows from `_session_sources`, which copied role, log, model and
+where and never the figures. The Numbers block and the Trail table were reading `seconds_total`
+and `runs` off rows that could not carry them, so every card read as unworked. The rows now carry
+`seconds_total`, `runs`, `state`, `exit`, `started_at` and `ended_at` when the record has them,
+and nothing when it does not.
+
 ## 2026-09-14 — The estimate has one spelling on disk, and the writer is told what it is
 
 The reader fix earlier today left the source as it was: every prepare run still spelled the

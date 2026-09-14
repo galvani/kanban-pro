@@ -268,34 +268,40 @@ def _session_sources(ext: Mapping[str, Any]) -> list[dict[str, Any]]:
     work: dict[str, Any] = raw_work if isinstance(raw_work, dict) else {}
     # dispatcher-run cards predate ext.session and only have ext.work.log
     if worker_log := (sess.get("log") or work.get("log")):
-        out.append(
-            {
-                "role": "worker",
-                "log": worker_log,
-                "kind": sess.get("kind"),
-                "actor": sess.get("actor"),
-                "runtime": sess.get("runtime"),
-                # newer dispatcher entries stamp what the run actually served on; absent on
-                # older cards, and the viewer degrades to not mentioning a model at all
-                "model": sess.get("model") or work.get("model"),
-                "where": sess.get("where") or work.get("where"),
-            }
-        )
+        row: dict[str, Any] = {
+            "role": "worker",
+            "log": worker_log,
+            "kind": sess.get("kind"),
+            "actor": sess.get("actor"),
+            "runtime": sess.get("runtime"),
+            # newer dispatcher entries stamp what the run actually served on; absent on
+            # older cards, and the viewer degrades to not mentioning a model at all
+            "model": sess.get("model") or work.get("model"),
+            "where": sess.get("where") or work.get("where"),
+        }
+        for key in ("seconds_total", "runs"):
+            if key in sess:
+                row[key] = sess[key]
+            elif key in work:
+                row[key] = work[key]
+        out.append(row)
     bound = ext.get("kanban_pro.sessions")
     for role, b in (bound if isinstance(bound, dict) else {}).items():
         if isinstance(b, dict) and b.get("log"):
-            out.append(
-                {
-                    "role": str(role),
-                    "log": b["log"],
-                    "kind": b.get("kind"),
-                    "actor": b.get("actor"),
-                    "runtime": b.get("runtime"),
-                    "model": b.get("model"),
-                    "where": b.get("where"),
-                    "at": b.get("at"),
-                }
-            )
+            row2: dict[str, Any] = {
+                "role": str(role),
+                "log": b["log"],
+                "kind": b.get("kind"),
+                "actor": b.get("actor"),
+                "runtime": b.get("runtime"),
+                "model": b.get("model"),
+                "where": b.get("where"),
+                "at": b.get("at"),
+            }
+            for key in ("seconds_total", "runs", "state", "exit", "started_at", "ended_at"):
+                if key in b:
+                    row2[key] = b[key]
+            out.append(row2)
     return out
 
 

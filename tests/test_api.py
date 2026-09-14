@@ -446,7 +446,15 @@ async def _sessions_endpoint(tmp_path) -> None:  # type: ignore[no-untyped-def]
         CardPatch(
             ext={
                 "session": {"log": str(fresh), "kind": "log", "actor": "agent:reviewer"},
-                "kanban_pro.sessions": {"engineer": {"log": str(stale), "runtime": "hermes"}},
+                "kanban_pro.sessions": {
+                    "engineer": {
+                        "log": str(stale),
+                        "runtime": "hermes",
+                        "seconds_total": 386,
+                        "runs": 1,
+                        "state": "ended",
+                    }
+                },
             }
         ),
     )
@@ -459,6 +467,10 @@ async def _sessions_endpoint(tmp_path) -> None:  # type: ignore[no-untyped-def]
     assert by_role["engineer"]["live"] is False
     assert by_role["engineer"]["last_write"] < by_role["worker"]["last_write"]
     assert all(s["exists"] for s in got)
+    assert by_role["engineer"]["seconds_total"] == 386
+    assert by_role["engineer"]["runs"] == 1
+    assert by_role["engineer"]["state"] == "ended"
+    assert "seconds_total" not in by_role["worker"]
 
     # a session whose log is refused/vanished is still LISTED, never silently dropped
     await backend.update_card(
