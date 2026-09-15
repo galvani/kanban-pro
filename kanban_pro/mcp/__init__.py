@@ -470,19 +470,19 @@ async def _call[T](op: Awaitable[T]) -> T:
 # --- boards ---
 
 
-@mcp.tool(annotations=_RO)
+@mcp.tool(annotations=_RO, structured_output=False)
 async def list_boards() -> list[Board]:
     """List all boards."""
     return await _call((await _get_backend()).list_boards())
 
 
-@mcp.tool(annotations=_RO)
+@mcp.tool(annotations=_RO, structured_output=False)
 async def get_board(board_id: str) -> Board:
     """Get one board (includes its columns and label registry)."""
     return await _call((await _get_backend()).get_board(board_id))
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(annotations=_WRITE, structured_output=False)
 async def create_board(board: Board, idempotency_key: str | None = None) -> Board:
     """Create a board. Omit `id` to have one generated; columns/labels may be inlined.
 
@@ -494,13 +494,13 @@ async def create_board(board: Board, idempotency_key: str | None = None) -> Boar
     return await _call(backend.create_board(board))
 
 
-@mcp.tool(annotations=_IDEMPOTENT)
+@mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
 async def update_board(board_id: str, patch: BoardPatch) -> Board:
     """Partially update a board — only the fields set in `patch` are applied."""
     return await _call((await _get_backend()).update_board(board_id, patch))
 
 
-@mcp.tool(annotations=_DESTRUCTIVE)
+@mcp.tool(annotations=_DESTRUCTIVE, structured_output=False)
 async def delete_board(board_id: str) -> str:
     """Delete a board permanently. Refused while live cards remain — move/archive first."""
     await _call(core.delete_board_guarded(await _get_backend(), board_id))
@@ -510,13 +510,13 @@ async def delete_board(board_id: str) -> str:
 # --- columns ---
 
 
-@mcp.tool(annotations=_RO)
+@mcp.tool(annotations=_RO, structured_output=False)
 async def list_columns(board_id: str) -> list[Column]:
     """List a board's columns (name, order, semantic category, wip_limit)."""
     return await _call((await _get_backend()).list_columns(board_id))
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(annotations=_WRITE, structured_output=False)
 async def create_column(
     board_id: str, column: Column, idempotency_key: str | None = None
 ) -> Column:
@@ -528,13 +528,13 @@ async def create_column(
     return await _call(backend.create_column(board_id, column))
 
 
-@mcp.tool(annotations=_IDEMPOTENT)
+@mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
 async def update_column(column_id: str, patch: ColumnPatch) -> Column:
     """Partially update a column (rename, reorder via `order`, set `wip_limit`...)."""
     return await _call((await _get_backend()).update_column(column_id, patch))
 
 
-@mcp.tool(annotations=_DESTRUCTIVE)
+@mcp.tool(annotations=_DESTRUCTIVE, structured_output=False)
 async def delete_column(column_id: str) -> str:
     """Delete a column permanently. Refused while live cards sit in it — move/archive first."""
     await _call(core.delete_column_guarded(await _get_backend(), column_id))
@@ -544,7 +544,7 @@ async def delete_column(column_id: str) -> str:
 # --- cards ---
 
 
-@mcp.tool(annotations=_RO)
+@mcp.tool(annotations=_RO, structured_output=False)
 async def list_cards(
     board_id: str, include_archived: bool = False, fields: list[str] | None = None
 ) -> list[Card] | list[dict[str, Any]]:
@@ -587,7 +587,7 @@ async def list_cards(
         raise ToolError(f"invalid: {e.args[0]}") from e
 
 
-@mcp.tool(annotations=_RO)
+@mcp.tool(annotations=_RO, structured_output=False)
 async def get_card(card_id: str, board_id: str | None = None) -> Card:
     """Get one card (works for archived cards too).
 
@@ -600,7 +600,7 @@ async def get_card(card_id: str, board_id: str | None = None) -> Card:
     return await _call((await _get_backend()).get_card(card_id, board_id))
 
 
-@mcp.tool(annotations=_RO)
+@mcp.tool(annotations=_RO, structured_output=False)
 async def card_outline(card_id: str) -> dict[str, Any]:
     """The card with its bulk removed and NAMED — use this when you must be certain you have
     seen everything, above all the full check contract.
@@ -617,7 +617,7 @@ async def card_outline(card_id: str) -> dict[str, Any]:
     return _card_outline(card)
 
 
-@mcp.tool(annotations=_RO)
+@mcp.tool(annotations=_RO, structured_output=False)
 async def card_part(card_id: str, part: str) -> dict[str, Any]:
     """One piece `card_outline` withheld: `check:<key>` or `work_report:<section>`.
 
@@ -627,7 +627,7 @@ async def card_part(card_id: str, part: str) -> dict[str, Any]:
     return _card_part(card, part)
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(annotations=_WRITE, structured_output=False)
 async def create_card(card: Card, idempotency_key: str | None = None) -> Card:
     """Create a card. `placements` must have >=1 entry (board_id, column_id, position).
     Send an idempotency_key (any unique string, REUSED on retry) so retries return the
@@ -638,7 +638,7 @@ async def create_card(card: Card, idempotency_key: str | None = None) -> Card:
     return await _call(backend.create_card(card))
 
 
-@mcp.tool(annotations=_IDEMPOTENT)
+@mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
 async def update_card(card_id: str, patch: CardPatch) -> Card:
     """Partially update a card — only the fields set in `patch` are applied.
 
@@ -658,7 +658,7 @@ async def update_card(card_id: str, patch: CardPatch) -> Card:
     return await _call((await _get_backend()).update_card(card_id, patch))
 
 
-@mcp.tool(annotations=_IDEMPOTENT)
+@mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
 async def record_work_report(
     card_id: str,
     section: str,
@@ -690,7 +690,7 @@ async def record_work_report(
     return dict(card.ext.get("work_report", {}))
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(annotations=_WRITE, structured_output=False)
 async def answer_work_report_question(
     card_id: str, question_id: str, answer: str, hold_roles: list[str] | None = None
 ) -> dict[str, object]:
@@ -711,7 +711,7 @@ async def answer_work_report_question(
     return dict(card.ext.get("work_report", {}))
 
 
-@mcp.tool(annotations=_IDEMPOTENT)
+@mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
 async def declare_checks(
     card_id: str,
     checks: list[dict[str, object]],
@@ -733,7 +733,7 @@ async def declare_checks(
     )
 
 
-@mcp.tool(annotations=_IDEMPOTENT)
+@mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
 async def record_check_result(
     card_id: str,
     key: str,
@@ -789,7 +789,7 @@ async def record_check_result(
     )
 
 
-@mcp.tool(annotations=_DESTRUCTIVE)
+@mcp.tool(annotations=_DESTRUCTIVE, structured_output=False)
 async def retract_check(card_id: str, key: str, reason: str) -> Card:
     """Remove a declared check from a card. Requires a reason; permanently audited.
 
@@ -800,7 +800,7 @@ async def retract_check(card_id: str, key: str, reason: str) -> Card:
     return await _call(_retract_check(await _get_backend(), card_id, key, reason))
 
 
-@mcp.tool(annotations=_IDEMPOTENT)
+@mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
 async def finish_card(
     card_id: str,
     outcome: str,
@@ -868,7 +868,7 @@ async def finish_card(
     )
 
 
-@mcp.tool(annotations=_IDEMPOTENT)
+@mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
 async def move_card(
     card_id: str,
     to_board_id: str,
@@ -891,7 +891,7 @@ async def move_card(
     return await _call(backend.move_card(card_id, to_board_id, to_column_id, position))
 
 
-@mcp.tool(annotations=_RO)
+@mcp.tool(annotations=_RO, structured_output=False)
 async def list_transitions(card_id: str, board_id: str | None = None) -> core.TransitionInfo:
     """What moves are legal for this card right now, and under which resolved flow.
 
@@ -905,7 +905,7 @@ async def list_transitions(card_id: str, board_id: str | None = None) -> core.Tr
     return await _call(backend.transitions(card_id, board_id))
 
 
-@mcp.tool(annotations=_RO)
+@mcp.tool(annotations=_RO, structured_output=False)
 async def list_flows() -> dict[str, object]:
     """Every board's workflow — the allowed column->column moves (by column id) that
     `set_flow`/`set_transitions` administer. A board with no flow is free-roam. The
@@ -927,7 +927,7 @@ async def list_flows() -> dict[str, object]:
 # --- flow administration (per-board workflow, keyed by column id) ---
 
 
-@mcp.tool(annotations=_IDEMPOTENT)
+@mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
 async def set_flow(board_id: str, transitions: dict[str, list[str]]) -> Board:
     """Replace a board's whole workflow. `transitions` maps a from-column id to the list
     of to-column ids a card may move to from that lane. Every id must be a real column on
@@ -939,7 +939,7 @@ async def set_flow(board_id: str, transitions: dict[str, list[str]]) -> Board:
     return await _call(backend.set_flow(board_id, BoardFlow(transitions=transitions)))
 
 
-@mcp.tool(annotations=_IDEMPOTENT)
+@mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
 async def set_transitions(board_id: str, from_column_id: str, to_column_ids: list[str]) -> Board:
     """Set the out-edges for ONE lane, leaving the rest of the board's flow untouched.
     `to_column_ids=[]` removes that lane's edges. All ids must be real columns."""
@@ -956,13 +956,13 @@ async def set_transitions(board_id: str, from_column_id: str, to_column_ids: lis
     )
 
 
-@mcp.tool(annotations=_DESTRUCTIVE)
+@mcp.tool(annotations=_DESTRUCTIVE, structured_output=False)
 async def clear_flow(board_id: str) -> Board:
     """Drop a board's workflow entirely — it becomes free-roam (any move allowed)."""
     return await _call((await _get_backend()).set_flow(board_id, BoardFlow()))
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(annotations=_WRITE, structured_output=False)
 async def init_board(
     board_id: str,
     name: str | None = None,
@@ -1027,7 +1027,7 @@ async def init_board(
     return await _call(backend.create_board(board))
 
 
-@mcp.tool(annotations=_IDEMPOTENT)
+@mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
 async def set_check_gate(board_id: str, column_ids: list[str]) -> Board:
     """Turn the verification gate ON (or off) for a live board — which lanes refuse an
     unverified card.
@@ -1062,7 +1062,7 @@ async def set_check_gate(board_id: str, column_ids: list[str]) -> Board:
     )
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(annotations=_WRITE, structured_output=False)
 async def add_placement(card_id: str, placement: Placement) -> Card:
     """Put a card on an additional board (one placement per board; errors if already on it).
 
@@ -1076,7 +1076,7 @@ async def add_placement(card_id: str, placement: Placement) -> Card:
     return await _call((await _get_backend()).add_placement(card_id, placement))
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(annotations=_WRITE, structured_output=False)
 async def copy_card(
     card_id: str,
     to_board_id: str,
@@ -1104,20 +1104,20 @@ async def copy_card(
     )
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(annotations=_WRITE, structured_output=False)
 async def remove_placement(card_id: str, board_id: str) -> Card:
     """Take a card off one board (its other placements stay). The last placement can't
     be removed — archive_card instead."""
     return await _call((await _get_backend()).remove_placement(card_id, board_id))
 
 
-@mcp.tool(annotations=_IDEMPOTENT)
+@mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
 async def archive_card(card_id: str) -> Card:
     """Archive a card (soft, recoverable — the default way to remove one)."""
     return await _call((await _get_backend()).archive_card(card_id))
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(annotations=_WRITE, structured_output=False)
 async def archive_stale(
     board_id: str,
     days: int = 14,
@@ -1182,13 +1182,13 @@ async def archive_stale(
     return {"archived": rows, "dry_run": dry_run, "days": days}
 
 
-@mcp.tool(annotations=_IDEMPOTENT)
+@mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
 async def unarchive_card(card_id: str) -> Card:
     """Restore an archived card."""
     return await _call((await _get_backend()).unarchive_card(card_id))
 
 
-@mcp.tool(annotations=_DESTRUCTIVE)
+@mcp.tool(annotations=_DESTRUCTIVE, structured_output=False)
 async def delete_card(card_id: str) -> str:
     """Permanently purge a card. Only allowed on an ARCHIVED card — archive_card first."""
     await _call(core.delete_card_guarded(await _get_backend(), card_id))
@@ -1198,13 +1198,13 @@ async def delete_card(card_id: str) -> str:
 # --- comments ---
 
 
-@mcp.tool(annotations=_RO)
+@mcp.tool(annotations=_RO, structured_output=False)
 async def list_comments(card_id: str) -> list[Comment]:
     """List a card's comments."""
     return await _call((await _get_backend()).list_comments(card_id))
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(annotations=_WRITE, structured_output=False)
 async def add_comment(
     card_id: str | None = None,
     body: str | None = None,
@@ -1264,7 +1264,7 @@ async def add_comment(
     return await _call(backend.add_comment(comment))
 
 
-@mcp.tool(annotations=_DESTRUCTIVE)
+@mcp.tool(annotations=_DESTRUCTIVE, structured_output=False)
 async def delete_comment(comment_id: str) -> str:
     """Delete a comment permanently."""
     await _call((await _get_backend()).delete_comment(comment_id))
@@ -1274,13 +1274,13 @@ async def delete_comment(comment_id: str) -> str:
 # --- relations ---
 
 
-@mcp.tool(annotations=_RO)
+@mcp.tool(annotations=_RO, structured_output=False)
 async def list_relations(card_id: str) -> list[Relation]:
     """List a card's typed relations (blocks, parent/child, duplicates, ...)."""
     return await _call((await _get_backend()).list_relations(card_id))
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(annotations=_WRITE, structured_output=False)
 async def add_relation(relation: Relation, idempotency_key: str | None = None) -> Relation:
     """Link two cards with a typed relation. Subtask = kind 'child' from parent card.
     idempotency_key (reused on retry) prevents duplicate relations."""
@@ -1290,7 +1290,7 @@ async def add_relation(relation: Relation, idempotency_key: str | None = None) -
     return await _call(backend.add_relation(relation))
 
 
-@mcp.tool(annotations=_DESTRUCTIVE)
+@mcp.tool(annotations=_DESTRUCTIVE, structured_output=False)
 async def delete_relation(relation_id: str) -> str:
     """Delete a relation permanently."""
     await _call((await _get_backend()).delete_relation(relation_id))
@@ -1312,7 +1312,7 @@ def _recording(backend: core.CoreBackend) -> core.CoreBackend:
     return backend
 
 
-@mcp.tool(annotations=_RO)
+@mcp.tool(annotations=_RO, structured_output=False)
 async def list_work(
     assignee: str | None = None, include_unassigned: bool = True, board_id: str | None = None
 ) -> core.WorkQueue:
@@ -1334,7 +1334,7 @@ async def list_work(
     )
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(annotations=_WRITE, structured_output=False)
 async def claim_card(card_id: str, ttl_seconds: int = 3600, owner: str | None = None) -> core.Claim:
     """Atomically lease a card so no other agent picks it up (visible in list_work).
     The lease expires after ttl_seconds unless renewed via heartbeat_claim — a crashed
@@ -1345,7 +1345,7 @@ async def claim_card(card_id: str, ttl_seconds: int = 3600, owner: str | None = 
     return await _call(_recording(await _get_backend()).claim_card(card_id, ttl_seconds, owner))
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(annotations=_WRITE, structured_output=False)
 async def heartbeat_claim(
     card_id: str, ttl_seconds: int = 3600, owner: str | None = None
 ) -> core.Claim:
@@ -1357,7 +1357,7 @@ async def heartbeat_claim(
     )
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(annotations=_WRITE, structured_output=False)
 async def release_claim(card_id: str, owner: str | None = None) -> str:
     """Release your lease (done or giving up). `owner` overrides the actor
     (release on behalf of the claimed worker); defaults to the connection's own actor."""
@@ -1368,7 +1368,7 @@ async def release_claim(card_id: str, owner: str | None = None) -> str:
 # --- attention signal: "this card needs a decision/input" ---
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(annotations=_WRITE, structured_output=False)
 async def raise_attention(
     card_id: str,
     reason: str,
@@ -1393,7 +1393,7 @@ async def raise_attention(
     return await _call(_recording(backend).raise_attention(card_id, reason, for_actor, severity))
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(annotations=_WRITE, structured_output=False)
 async def clear_attention(card_id: str, resolution: str | None = None) -> Card:
     """Clear a card's attention flag (question answered / decision made). Put the
     answer in a comment; `resolution` is a one-liner for the event stream."""
@@ -1404,7 +1404,7 @@ async def clear_attention(card_id: str, resolution: str | None = None) -> Card:
 # --- change feed (decision 9 pull surface; WS/MCP push land with the UI) ---
 
 
-@mcp.tool(annotations=_RO)
+@mcp.tool(annotations=_RO, structured_output=False)
 async def list_changes(since: int = 0, limit: int = 100) -> list[core.ChangeEvent]:
     """Change feed: every recorded write after cursor `since` (audit trail + sync).
 
@@ -1417,7 +1417,7 @@ async def list_changes(since: int = 0, limit: int = 100) -> list[core.ChangeEven
     return await rec.changelog.since(since, min(max(limit, 1), 500))
 
 
-@mcp.tool(annotations=_RO)
+@mcp.tool(annotations=_RO, structured_output=False)
 async def wait_changes(
     since: int = -1, timeout_seconds: int = 25, limit: int = 100
 ) -> core.WaitResult:
@@ -1434,7 +1434,7 @@ async def wait_changes(
     )
 
 
-@mcp.tool(annotations=_RO)
+@mcp.tool(annotations=_RO, structured_output=False)
 async def capabilities(board_id: str | None = None) -> dict[str, str]:
     """Per-capability fulfilment: `native`, `polyfilled`, or `unavailable` (SPEC decision 2).
 
