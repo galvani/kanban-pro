@@ -1,5 +1,27 @@
 # kanban-pro — Journal
 
+## 2026-09-15 — A card's open questions ride every chat message
+
+Jan answered the DESIGNDEV-40 question in verde's chat three times and the card recorded
+none of it. His words reached verde as bare text; verde replied in prose and told him the
+build was "waiting on the buttons answer", while the board still showed the question open.
+A Slack click has a whole relay behind it — the plugin drops a file, the wake's sweep files
+the answer and stamps `answered_by: human:jan` with a `source` — and a typed sentence had
+nothing. The rule verde needed was in his prompt the whole time, in 82KB of it.
+
+The question and the reply to it meet in exactly one place, the chat send, so that is where
+this now lives: `_open_question_note` prepends the pinned card's open questions, their
+options, and the two calls that file one. It rides EVERY message, not just the first — the
+pin rides only the first, which is why every message carrying an actual answer arrived
+bare — and it is silent when nothing is open.
+
+The `source` is minted here rather than left to the agent, because this is where the human's
+words physically arrive. An answer verde files carries `answered_by: agent:verde`; a later
+session that finds no message behind it reads a real answer as a fabricated one, which is
+how Jan came to withdraw his own answer on AIR-2958. The note hands verde the source object
+ready to record, so the card ends up saying a person answered whatever actor filed it —
+the same shape the click sweep writes.
+
 ## 2026-09-15 — A Jira board creates issues, and the route says what it may write
 
 verde could not file the VLM ticket for the DESIGNDEV-40 defect: the VLM board could
