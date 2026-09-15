@@ -38,11 +38,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pydantic_core
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.fastmcp.tools.base import Tool
+from mcp.server.fastmcp.utilities import func_metadata
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp.types import ToolAnnotations
+from mcp.types import TextContent, ToolAnnotations
 
 from kanban_pro import __version__, core
 from kanban_pro.auth import (
@@ -342,6 +344,21 @@ SURFACES: dict[str, _Surface] = {
 }
 
 mcp = FastMCP("kanban_pro", instructions=INSTRUCTIONS)
+
+
+def _one_text_block(result):
+    """A list is one JSON document. FastMCP's own conversion emits one text block PER
+    ITEM for a list return, which a client cannot parse back — one card and an empty
+    list are indistinguishable from a card and from nothing, and joined blocks are not
+    JSON. With structured output off, the text is the only copy, so it must round-trip."""
+    if isinstance(result, list | tuple):
+        return [TextContent(type="text", text=pydantic_core.to_json(
+            list(result), fallback=str, indent=2).decode())]
+    return _fastmcp_convert(result)
+
+
+_fastmcp_convert = func_metadata._convert_to_content
+func_metadata._convert_to_content = _one_text_block
 
 # Annotation presets (harness UX hints).
 _RO = ToolAnnotations(readOnlyHint=True)
