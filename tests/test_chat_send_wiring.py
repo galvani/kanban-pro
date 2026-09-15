@@ -134,3 +134,19 @@ def test_the_question_rides_the_second_message_though_the_pin_does_not(opencode)
     assert "pinned to kanban card" in first and "pinned to kanban card" not in second
     assert "q1: Build it now?" in second
     assert second.rstrip().endswith("yes do it")
+
+
+def test_history_shows_jan_his_own_words_not_the_note(opencode) -> None:
+    backend = RecordingBackend(AugmentingBackend(MemoryBackend()), ChangeLog(), "human:jan")
+
+    async def go():
+        card = await _seed(backend, [{"id": "q1", "status": "open", "text": "Build it now?"}])
+        await _send(backend, card.id, "hello")
+        await _send(backend, card.id, "yes do it")
+        app = create_app(backend=backend, profile="memory", actor="human:jan")
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
+            return (await client.get(f"/api/verde/chat/{card.id}")).json()["messages"]
+
+    messages = asyncio.run(go())
+    assert [m["text"] for m in messages] == ["hello", "yes do it"]

@@ -555,7 +555,7 @@ class ActionRequest(BaseModel):
 
 _ACTION_REQUEST_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _PUBLISH_SOURCES = {"as-is", "edited", "drop"}
-_QUESTION_CLOSED = {"answered", "canceled", "cancelled", "closed", "withdrawn"}
+_CHAT_PREFIXES = ("[this chat is pinned to kanban card ", "[card ")
 
 
 def _open_question_note(card: Card) -> str:
@@ -569,20 +569,10 @@ def _open_question_note(card: Card) -> str:
     point; a standing rule in the agent's prompt is what failed. The `source` is minted here
     rather than by the agent because this is where the human's words physically arrive.
     """
-    report = card.ext.get("work_report")
-    rows = report.get("questions") if isinstance(report, dict) else None
-    if not isinstance(rows, list):
-        return ""
     lines: list[str] = []
     asked = 0
-    for q in rows:
-        if not isinstance(q, dict) or q.get("answer"):
-            continue
-        if str(q.get("status") or "").lower() in _QUESTION_CLOSED:
-            continue
+    for q in open_questions(card):
         text = str(q.get("text") or q.get("question") or "").strip()
-        if not text:
-            continue
         qid = str(q.get("id") or "").strip() or "?"
         lines.append(f"  {qid}: {text}")
         asked += 1
@@ -604,7 +594,7 @@ def _open_question_note(card: Card) -> str:
         + "\n".join(lines)
         + "\n\n If the message below answers one, it IS the answer: file it before you reply,\n"
         " with `answer_work_report_question(card_id, question_id, <his words>)`, then\n"
-        " `record_work_report(card_id, \"questions\", {\"id\": <question id>,\n"
+        ' `record_work_report(card_id, "questions", {"id": <question id>,\n'
         f' "answered_by": "human:jan", "relayed_by": "agent:verde", "source": {source}}})`.\n'
         " The source says a person answered, whatever actor filed it — a typed answer closes\n"
         " a question exactly as a Slack click does. If it answers none of them, ignore this.]"
@@ -1328,10 +1318,10 @@ def create_app(
         for m in raw:
             info = m.get("info") or m
             if text := _chat_text(m):
-                # the card-context prefix is for verde, not for re-reading — the person who
-                # typed the message never saw it, so history must not grow a fat first bubble
-                if text.startswith("[this chat is pinned to kanban card "):
-                    text = text.partition("]\n\n")[2] or text
+                # the card-context prefixes are for verde, not for re-reading — the person
+                # who typed the message never saw them
+                while text.startswith(_CHAT_PREFIXES) and "]\n\n" in text:
+                    text = text.partition("]\n\n")[2]
                 messages.append(
                     {"role": "user" if info.get("role") == "user" else "ai", "text": text}
                 )
