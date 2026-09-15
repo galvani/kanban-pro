@@ -555,6 +555,60 @@ class ActionRequest(BaseModel):
 
 _ACTION_REQUEST_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _PUBLISH_SOURCES = {"as-is", "edited", "drop"}
+_QUESTION_CLOSED = {"answered", "canceled", "cancelled", "closed", "withdrawn"}
+
+
+def _open_question_note(card: Card) -> str:
+    """What the agent must know to file the human's reply: the card's open questions, and
+    that a typed answer closes one exactly as a click does.
+
+    A question and the reply to it arrive here together and nowhere else. The click has a
+    relay — a drop file, the wake's sweep, `answered_by: human:jan` — and a sentence typed
+    into this chat had none: it reached the agent as bare text, was answered in prose, and
+    the question stayed open while its asker said it was waiting. Riding the message is the
+    point; a standing rule in the agent's prompt is what failed. The `source` is minted here
+    rather than by the agent because this is where the human's words physically arrive.
+    """
+    report = card.ext.get("work_report")
+    rows = report.get("questions") if isinstance(report, dict) else None
+    if not isinstance(rows, list):
+        return ""
+    lines: list[str] = []
+    asked = 0
+    for q in rows:
+        if not isinstance(q, dict) or q.get("answer"):
+            continue
+        if str(q.get("status") or "").lower() in _QUESTION_CLOSED:
+            continue
+        text = str(q.get("text") or q.get("question") or "").strip()
+        if not text:
+            continue
+        qid = str(q.get("id") or "").strip() or "?"
+        lines.append(f"  {qid}: {text}")
+        asked += 1
+        options = q.get("options")
+        if isinstance(options, list):
+            for i, opt in enumerate(options, 1):
+                label = opt.get("label") if isinstance(opt, dict) else opt
+                lines.append(f"      option {i} — {label}")
+    if not lines:
+        return ""
+    at = datetime.now(UTC).isoformat()
+    source = json.dumps(
+        {"channel": "chat", "kind": "typed", "user": "human:jan", "card": card.id, "at": at},
+        ensure_ascii=False,
+    )
+    plural = "question" if asked == 1 else "questions"
+    return (
+        f"[card {card.id} is waiting on Jan — {plural} still open:\n"
+        + "\n".join(lines)
+        + "\n\n If the message below answers one, it IS the answer: file it before you reply,\n"
+        " with `answer_work_report_question(card_id, question_id, <his words>)`, then\n"
+        " `record_work_report(card_id, \"questions\", {\"id\": <question id>,\n"
+        f' "answered_by": "human:jan", "relayed_by": "agent:verde", "source": {source}}})`.\n'
+        " The source says a person answered, whatever actor filed it — a typed answer closes\n"
+        " a question exactly as a Slack click does. If it answers none of them, ignore this.]"
+    )
 
 
 def _validate_publish_payload(payload: dict[str, Any]) -> None:
@@ -1321,6 +1375,8 @@ def create_app(
             # the one place the thread learns WHICH card it is about; verde's board MCP
             # covers everything deeper than the title
             text = f"[this chat is pinned to kanban card {card.id}: {card.title}]\n\n{text}"
+        if card is not None and (ask := _open_question_note(card)):
+            text = f"{ask}\n\n{text}"
         if sid in chat_turns and chat_turns[sid].get("error") is None:
             return JSONResponse(
                 {"message": "verde is still answering the last message"}, status_code=409
