@@ -1,10 +1,10 @@
 """JiraAdapter — a whitelist-bounded KanbanBackend over Jira Cloud, read-only by default.
 
-Every port write (create/update/move/archive/delete a card, comments, flow) stays
-`BaseAdapter`'s `NotSupported`. `list_relations`/`list_relations_for_board` do too — Jira
-issue links are a different vocabulary this package does not attempt to translate. The
-one thing that reaches a ticket is a comment, and only on a site whose
-`comments = "jira"` (see `AcceptsComments` below).
+Every port write (update/move/archive/delete a card, flow) stays `BaseAdapter`'s
+`NotSupported`. `list_relations`/`list_relations_for_board` do too — Jira issue links are
+a different vocabulary this package does not attempt to translate. Two writes reach the
+site, each only where `site.writes` names it: a comment on a ticket (`"comments"`, see
+`AcceptsComments` below) and a new issue from `create_card` (`"issues"`).
 
 The whitelist (`site.project_keys`) is enforced in exactly one place, `_project`: every
 public method routes through it, and an empty whitelist therefore refuses everything,
@@ -38,7 +38,13 @@ from kanban_pro.adapters.jira.client import (
 )
 from kanban_pro.adapters.jira.mentions import people_on_issue, resolve_mentions
 from kanban_pro.domain import Board, Card, Column, Comment
-from kanban_pro.ports import AcceptsComments, ContributesComments, NotFound, PollsChanges
+from kanban_pro.ports import (
+    AcceptsComments,
+    ContributesComments,
+    NotFound,
+    NotSupported,
+    PollsChanges,
+)
 
 #: Jira status schemes change about never; a per-project TTL avoids a
 #: `project/{key}/statuses` round trip on every board/card read without risking a
@@ -116,6 +122,46 @@ class JiraAdapter(BaseAdapter):
             raise NotFound(f"no such card {card_id!r}")
         return mapping.card(raw, project_key, self._site.base_url)
 
+    async def create_card(self, card: Card, *, overwrite: bool = False) -> Card:
+        """Create an issue in the placement's project: summary = title, description as
+        ADF, labels; issue type from `ext.jira.issue_type` (default Task); assignee only
+        by `ext.jira.assignee_account_id` — a display name in `assignees` cannot be
+        resolved here and is ignored. The issue lands in the project's initial status
+        whatever column the placement names, and the returned card's placement is that
+        status; its id is the issue key."""
+        if "issues" not in self._site.writes:
+            raise NotSupported(
+                f"the route for {self._site.base_url} does not create issues"
+                f' (writes = {self._site.writes!r}); add "issues" to its writes'
+            )
+        if overwrite:
+            raise NotSupported("Jira assigns issue keys itself; overwrite is not possible")
+        if len(card.placements) != 1:
+            raise ValueError("create_card on a Jira board takes exactly one placement")
+        project_key = self._project(card.placements[0].board_id)
+        summary = card.title.strip()
+        if not summary:
+            raise ValueError("title is empty")
+        jira_ext = card.ext.get("jira")
+        jira_ext = jira_ext if isinstance(jira_ext, dict) else {}
+        fields: dict[str, Any] = {
+            "summary": summary,
+            "issuetype": {"name": str(jira_ext.get("issue_type") or "Task")},
+        }
+        if card.description and card.description.strip():
+            fields["description"] = text_to_adf(card.description)
+        if card.labels:
+            fields["labels"] = list(card.labels)
+        if account_id := jira_ext.get("assignee_account_id"):
+            fields["assignee"] = {"accountId": str(account_id)}
+        created = await self._client.create_issue(project_key, fields)
+        key = str(created["key"])
+        raw = await self._client.issue(key)
+        self._cards_cache.pop(project_key, None)
+        if raw is None:
+            raise NotFound(f"no such card {key!r}")
+        return mapping.card(raw, project_key, self._site.base_url)
+
     # --- optional protocols (see module docstring) ---
 
     async def contributed_comments(self, card_id: str) -> list[Comment]:
@@ -124,7 +170,7 @@ class JiraAdapter(BaseAdapter):
         return [mapping.comment(c, card_id) for c in raw]
 
     async def accepts_comments(self, card_id: str) -> bool:
-        return self._site.comments == "jira" and bool(
+        return "comments" in self._site.writes and bool(
             _ISSUE_KEY_RE.match(card_id) and card_id.split("-", 1)[0] in self._site.project_keys
         )
 

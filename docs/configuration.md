@@ -241,14 +241,16 @@ project_keys = ["PROJ"]            # whitelist; empty (or the key omitted) refus
 email_env = "GITLAB_PRO_JIRA_EMAIL"    # default shown — the env var naming the account email
 token_env = "GITLAB_PRO_JIRA_TOKEN"    # default shown — the env var naming the API token
 poll_minutes = 5                   # default shown — how often changed issues are polled in
+writes = []                        # default shown — "comments" and/or "issues" may reach Jira
 ```
 
 **An absent `routes.toml` reproduces today's exact single-backend behavior** — this is a
 deliberate on switch, not a default worth relying on by omission: no route is built, no
 `RoutingBackend` layer exists, and nothing here is even read from disk.
 
-The Jira adapter is **read-only toward Jira** except for one write, a comment on a route
-with `comments = "jira"`. Reads go to Jira on demand (board and card
+The Jira adapter is **read-only toward Jira** except for the writes a route's `writes`
+list names: `comments` (a comment on a ticket) and `issues` (an issue from `create_card`).
+Reads go to Jira on demand (board and card
 reads, a five-minute status cache). Changes reach the shared change-log by polling: the
 keyed daemon (`--http --keys`) runs `core/polling.py` for every route on its `poll_minutes`,
 appending `card.created` for an issue born since the last pass and `card.updated` for any
@@ -258,12 +260,16 @@ it stopped; a first pass looks back one minute, never at history. One process po
 each remote change is logged once — a stdio server or the UI never polls. It does not
 declare the `comments` capability toward Jira, so `add_comment` on a routed card polyfills
 into kanban-pro's own store, merged back into `list_comments` in time order and tagged
-`ext.origin: "jira"` so the two streams stay distinguishable. A route with
-`comments = "jira"` posts the comment to the ticket instead: plain text, one paragraph
+`ext.origin: "jira"` so the two streams stay distinguishable. A route whose `writes` names
+`comments` posts the comment to the ticket instead: plain text, one paragraph
 per line, `@Name` (first or full name, diacritics ignored) turned into a real mention when
 exactly one of the ticket's reporter, assignee or commenters matches; the returned comment
 carries `ext.mentioned` and `ext.unresolved_mentions`, and an unresolved name notified
-nobody. It does not declare `custom_fields` either — Jira has nowhere to hold kanban-pro's
+nobody. A route whose `writes` names `issues` creates an issue from `create_card`: title
+as summary, description as plain text, labels, the issue type from `ext.jira.issue_type`
+(default Task) and an assignee only by `ext.jira.assignee_account_id`; the card comes back
+with the issue key as its id, in the project's initial status whatever column the placement
+asked for. It does not declare `custom_fields` either — Jira has nowhere to hold kanban-pro's
 `ext`.
 
 **Credentials never sit in a file an agent reads.** The process serving a Jira board needs

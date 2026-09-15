@@ -21,7 +21,7 @@ from typing import Any
 
 from kanban_pro.adapters.hermes import HermesAdapter
 from kanban_pro.adapters.jira import JiraAdapter
-from kanban_pro.adapters.jira.client import _ISSUE_KEY_RE, JiraSite
+from kanban_pro.adapters.jira.client import _ISSUE_KEY_RE, WRITES, JiraSite
 from kanban_pro.adapters.memory import MemoryBackend
 from kanban_pro.adapters.native import NativeStore
 from kanban_pro.auth import Principal
@@ -148,10 +148,16 @@ def _build_jira_route(
     except KeyError:
         raise ValueError(f"routes.toml: route {name!r} (adapter=jira) needs a base_url") from None
     project_keys = [str(k).strip().upper() for k in spec.get("project_keys", [])]
-    comments = spec.get("comments", "local")
-    if comments not in ("local", "jira"):
+    if "comments" in spec:
         raise ValueError(
-            f"routes.toml: route {name!r} has comments = {comments!r}; expected local or jira"
+            f"routes.toml: route {name!r} has a comments key; say which writes the route"
+            f" may make instead, writes = [{', '.join(repr(w) for w in sorted(WRITES))}]"
+        )
+    writes = [str(w) for w in spec.get("writes", [])]
+    if unknown := sorted(set(writes) - WRITES):
+        raise ValueError(
+            f"routes.toml: route {name!r} has writes = {writes!r}; {', '.join(map(repr, unknown))}"
+            f" is not one of {', '.join(sorted(WRITES))}"
         )
     site = JiraSite(
         base_url=base_url,
@@ -159,7 +165,7 @@ def _build_jira_route(
         email_env=str(spec.get("email_env", "GITLAB_PRO_JIRA_EMAIL")),
         token_env=str(spec.get("token_env", "GITLAB_PRO_JIRA_TOKEN")),
         poll_minutes=int(spec.get("poll_minutes", 5)),
-        comments=comments,
+        writes=writes,
     )
     backend = AugmentingBackend(JiraAdapter(site), overlay=overlay, ext_store=ext_store)
     keys = frozenset(project_keys)

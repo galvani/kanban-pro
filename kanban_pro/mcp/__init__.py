@@ -631,7 +631,13 @@ async def card_part(card_id: str, part: str) -> dict[str, Any]:
 async def create_card(card: Card, idempotency_key: str | None = None) -> Card:
     """Create a card. `placements` must have >=1 entry (board_id, column_id, position).
     Send an idempotency_key (any unique string, REUSED on retry) so retries return the
-    original card instead of duplicating it."""
+    original card instead of duplicating it.
+
+    On a Jira-routed board whose route lists `issues` in `writes`, the card is created as
+    an issue: title = summary, description as plain text, labels; issue type from
+    `ext.jira.issue_type` (default Task); assignee only by `ext.jira.assignee_account_id`,
+    never by display name. It comes back with the issue key as its id, placed in the
+    project's initial status whatever column the placement asked for."""
     backend = await _get_backend()
     if idempotency_key and core.unwrap(backend, core.RecordingBackend):
         return await _call(backend.create_card(card, idempotency_key=idempotency_key))

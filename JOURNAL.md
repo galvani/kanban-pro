@@ -1,5 +1,27 @@
 # kanban-pro — Journal
 
+## 2026-09-15 — A Jira board creates issues, and the route says what it may write
+
+verde could not file the VLM ticket for the DESIGNDEV-40 defect: the VLM board could
+comment on a ticket and nothing else, so `create_card` on it was refused. Jan's line is
+that a Jira project is a board like any other, so a `create_card` whose placement names a
+Jira board must create the issue. The route's one flag became a list — `writes = ["comments",
+"issues"]` in `routes.toml`, empty by default, any other word refused by name, and the old
+`comments = "jira"` refused with a message naming `writes` rather than aliased. The adapter
+files the issue from the card: title as summary, description as ADF, labels, the issue type
+from `ext.jira.issue_type` (Task when absent) and an assignee only by
+`ext.jira.assignee_account_id`, since a display name is not resolvable at creation. The card
+comes back with its key as the id, in the project's initial status whatever column the
+placement asked for; the client's `create_issue` is the second write it has.
+
+The augmenting layer had to change for it: with `ext` polyfilled — every Jira route — it
+created the card bare and stored the caller's whole `ext` against the new id, and the overlay
+wins per key on every read. `ext.jira.issue_type` would never have reached the adapter, and
+the stored `ext.jira` would have shadowed the adapter's own projection (url, reporter,
+status) for the card's whole life. The adapter now sees the full card, and the store keeps
+only the keys the adapter did not hand back. hermes' create flags in `ext.hermes` reach it by
+the same change, where before they were stripped.
+
 ## 2026-09-15 — A Jira project's comments are written from its board, with real mentions
 
 Jan's decision: Jira leaves codehost-pro, and a Jira project is a kanban-pro board — so an

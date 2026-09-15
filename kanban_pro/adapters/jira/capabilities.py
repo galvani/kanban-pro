@@ -7,11 +7,13 @@ single assignee natively, and both map straight across in `mapping.card`.
 Declaring it would make the augmenting layer treat Jira as the system of record for
 comments, so every agent's `add_comment` on a Jira-backed card would write to Jira
 whatever the site was configured for. Leaving it undeclared makes the augmenting layer
-polyfill comments into kanban-pro's own store, which is what a site with
-`comments = "local"` (the default) wants — Jira's own comments still reach a reader,
-through the separate `ContributesComments` protocol this package exports from
-`__init__.py`. A site with `comments = "jira"` takes the write per card through the
-`AcceptsComments` protocol instead, which the augmenting layer probes before the store.
+polyfill comments into kanban-pro's own store, which is what a site whose `writes` is
+empty (the default) wants — Jira's own comments still reach a reader, through the
+separate `ContributesComments` protocol this package exports from `__init__.py`. A site
+whose `writes` names `"comments"` takes the write per card through the `AcceptsComments`
+protocol instead, which the augmenting layer probes before the store; one whose `writes`
+names `"issues"` creates an issue from `create_card`, which is a port write and needs no
+capability of its own.
 
 `CUSTOM_FIELDS` is NOT declared. Jira does have custom fields, but declaring this
 capability tells `config.open_stack()` the backend can store kanban-pro's `ext`, and it

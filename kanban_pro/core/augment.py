@@ -437,17 +437,14 @@ class AugmentingBackend:
             await self._check_wip(placement.board_id, placement.column_id, card.id)
             # ...and a card must not be BORN in one either
             await self._check_new_card_verified(card, placement.board_id, placement.column_id)
+        created = await self._adapter.create_card(card, overwrite=overwrite)
         if not self._ext_polyfilled() or not card.ext:
-            return await self._with_ext(await self._adapter.create_card(card, overwrite=overwrite))
-        # The adapter can't hold ext, so don't hand it any — it would drop it silently (or, on
-        # hermes, quietly consume the `ext["hermes"]` keys it DOES map onto create flags).
-        # Create bare, then persist ext against the id the store minted.
-        created = await self._adapter.create_card(
-            card.model_copy(update={"ext": {}}), overwrite=overwrite
-        )
+            return await self._with_ext(created)
+        # A key the adapter hands back is its projection; stored too, it would shadow it.
+        ours = {k: v for k, v in card.ext.items() if k not in created.ext}
         assert self._ext_store is not None
-        merged = await self._ext_store.merge(created.id, card.ext)
-        return created.model_copy(update={"ext": {**(created.ext or {}), **merged}})
+        merged = await self._ext_store.merge(created.id, ours) if ours else {}
+        return created.model_copy(update={"ext": {**created.ext, **merged}})
 
     async def update_card(self, card_id: str, patch: CardPatch) -> Card:
         if patch.assignees:

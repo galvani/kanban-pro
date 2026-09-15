@@ -18,6 +18,7 @@ from kanban_pro.adapters._base import BaseAdapter
 from kanban_pro.adapters.memory import MemoryBackend
 from kanban_pro.core.augment import AugmentingBackend
 from kanban_pro.core.changelog import ChangeLog
+from kanban_pro.core.ext_store import ExtStore
 from kanban_pro.core.polling import load_state, poll_once, run_poller, save_state
 from kanban_pro.core.routing import (
     AmbiguousCardId,
@@ -469,6 +470,56 @@ async def _add_comment_declined() -> None:
     assert [c[0] for c in remote.calls] == ["accepts_comments"]
     assert remote.accepted == []
     assert [c.id for c in await overlay.list_comments("REM-1")] == ["new"]
+
+
+class CreatingRemote(FakeRemoteAdapter):
+    """`FakeRemoteAdapter` that mints its own ids and places the card where IT decides."""
+
+    async def list_columns(self, board_id: str) -> list[Column]:
+        return (await self.get_board(board_id)).columns
+
+    async def create_card(self, card: Card, *, overwrite: bool = False) -> Card:
+        self.calls.append(("create_card", (card.placements[0].board_id, overwrite)))
+        created = card.model_copy(
+            update={
+                "id": f"REM-{len(self.cards) + 1}",
+                "placements": [Placement(board_id="REM", column_id="col")],
+                "ext": {"remote": {"issue_type": card.ext.get("remote", {}).get("issue_type")}},
+            }
+        )
+        self.cards[created.id] = created
+        return created
+
+
+def test_create_card_on_a_routed_board_reaches_that_adapter_and_keeps_its_answer() -> None:
+    asyncio.run(_create_routed())
+
+
+async def _create_routed() -> None:
+    default = MemoryBackend()
+    await default.create_board(Board(id="default", name="default", columns=[Column(name="todo")]))
+    remote = CreatingRemote()
+    remote.boards["REM"] = Board(id="REM", name="REM", columns=[Column(id="col", name="open")])
+    route = Route(
+        backend=AugmentingBackend(remote, overlay=default, ext_store=ExtStore()),
+        boards=frozenset({"REM"}),
+        owns_card_id=lambda card_id: card_id.startswith("REM-"),
+    )
+    router = RoutingBackend(default, [route])
+    created = await router.create_card(
+        Card(
+            title="new",
+            placements=[Placement(board_id="REM", column_id="asked-for")],
+            ext={"remote": {"issue_type": "Bug"}, "kanban_pro.origin": {"id": "x"}},
+        )
+    )
+    assert remote.calls[-1] == ("create_card", ("REM", False))
+    assert created.id == "REM-1"
+    assert created.placements == [Placement(board_id="REM", column_id="col")]
+    assert created.ext["remote"] == {"issue_type": "Bug"}
+    assert created.ext["kanban_pro.origin"] == {"id": "x"}
+    assert (await router.get_card("REM-1")).ext["remote"] == {"issue_type": "Bug"}
+    assert await default.list_cards("default") == []
 
 
 # --- add_relation across backends refuses ---------------------------------------------

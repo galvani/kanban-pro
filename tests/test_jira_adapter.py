@@ -120,6 +120,11 @@ class FakeJiraClient:
         self.calls.append(("issue", (key, fields)))
         return self.issues.get(key)
 
+    async def create_issue(self, project_key: str, fields: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append(("create_issue", (project_key,)))
+        self.posted.append((project_key, fields))
+        return {"id": "10009", "key": f"{project_key}-9", "self": "https://x/10009"}
+
     async def add_comment(self, key: str, body: dict[str, Any]) -> dict[str, Any]:
         self.calls.append(("add_comment", (key,)))
         self.posted.append((key, body))
@@ -483,7 +488,7 @@ async def _accepts_comments(client: FakeJiraClient) -> None:
     )
     assert await local.accepts_comments("AIR-1") is False
     posting = JiraAdapter(
-        JiraSite(base_url="https://x", project_keys=["AIR"], comments="jira"),
+        JiraSite(base_url="https://x", project_keys=["AIR"], writes=["comments"]),
         cast(JiraClient, client),
     )
     assert await posting.accepts_comments("AIR-1") is True
@@ -500,7 +505,7 @@ def test_accept_comment_resolves_names_posts_adf_and_drops_the_listing_cache(
 
 async def _accept_comment(client: FakeJiraClient) -> None:
     site = JiraSite(
-        base_url="https://example.atlassian.net/", project_keys=["AIR"], comments="jira"
+        base_url="https://example.atlassian.net/", project_keys=["AIR"], writes=["comments"]
     )
     adapter = JiraAdapter(site, cast(JiraClient, client))
     status = _status("1", "To Do", "new")
@@ -533,7 +538,7 @@ def test_accept_comment_reports_an_ambiguous_name_unresolved(client: FakeJiraCli
 
 
 async def _ambiguous(client: FakeJiraClient) -> None:
-    site = JiraSite(base_url="https://x", project_keys=["AIR"], comments="jira")
+    site = JiraSite(base_url="https://x", project_keys=["AIR"], writes=["comments"])
     adapter = JiraAdapter(site, cast(JiraClient, client))
     raw = _issue_with_people("AIR-1")
     raw["fields"]["comment"]["comments"].append(
@@ -550,7 +555,7 @@ def test_accept_comment_refuses_an_empty_body_before_any_call(client: FakeJiraCl
 
 
 async def _empty_body(client: FakeJiraClient) -> None:
-    site = JiraSite(base_url="https://x", project_keys=["AIR"], comments="jira")
+    site = JiraSite(base_url="https://x", project_keys=["AIR"], writes=["comments"])
     adapter = JiraAdapter(site, cast(JiraClient, client))
     with pytest.raises(ValueError, match="empty"):
         await adapter.accept_comment(Comment(card_id="AIR-1", author="a", body="  \n "))
@@ -705,7 +710,142 @@ async def _add_comment_posts(site: JiraSite) -> None:
     await client.aclose()
 
 
-# --- routes.toml: the comments flag ---
+# --- creating an issue ---
+
+
+def _creating_adapter(client: FakeJiraClient) -> JiraAdapter:
+    site = JiraSite(base_url="https://x/", project_keys=["AIR"], writes=["issues"])
+    return JiraAdapter(site, cast(JiraClient, client))
+
+
+def _new_card(**kw: Any) -> Card:
+    return Card(
+        title=kw.pop("title", "Dashboard shows zeros"),
+        placements=[Placement(board_id="AIR", column_id="whatever")],
+        **kw,
+    )
+
+
+def test_create_card_refuses_a_route_whose_writes_lack_issues(client: FakeJiraClient) -> None:
+    asyncio.run(_create_refused_without_issues(client))
+
+
+async def _create_refused_without_issues(client: FakeJiraClient) -> None:
+    site = JiraSite(base_url="https://x", project_keys=["AIR"], writes=["comments"])
+    adapter = JiraAdapter(site, cast(JiraClient, client))
+    with pytest.raises(NotSupported, match="writes"):
+        await adapter.create_card(_new_card())
+    assert client.calls == []
+
+
+def test_create_card_refuses_overwrite_and_a_foreign_board(client: FakeJiraClient) -> None:
+    asyncio.run(_create_refused_shapes(client))
+
+
+async def _create_refused_shapes(client: FakeJiraClient) -> None:
+    adapter = _creating_adapter(client)
+    with pytest.raises(NotSupported, match="overwrite"):
+        await adapter.create_card(_new_card(), overwrite=True)
+    with pytest.raises(NotFound, match="OTHER"):
+        await adapter.create_card(
+            Card(title="x", placements=[Placement(board_id="OTHER", column_id="1")])
+        )
+    with pytest.raises(ValueError, match="one placement"):
+        await adapter.create_card(Card(title="x"))
+    with pytest.raises(ValueError, match="title"):
+        await adapter.create_card(_new_card(title="  "))
+    assert client.calls == []
+
+
+def test_create_card_posts_the_fields_returns_the_new_key_and_drops_the_cache(
+    client: FakeJiraClient,
+) -> None:
+    asyncio.run(_create_card(client))
+
+
+async def _create_card(client: FakeJiraClient) -> None:
+    adapter = _creating_adapter(client)
+    todo = _status("1", "To Do", "new")
+    client.statuses["AIR"] = [todo]
+    client.search_results = [_issue("AIR-1", status=todo)]
+    client.issues["AIR-9"] = _issue("AIR-9", status=todo, labels=["vlm"], description=_adf("x"))
+    await adapter.list_cards("AIR")
+
+    created = await adapter.create_card(
+        _new_card(description="first line\n\nsecond", labels=["vlm"]),
+    )
+    (project_key, fields) = client.posted[0]
+    assert project_key == "AIR"
+    assert fields == {
+        "summary": "Dashboard shows zeros",
+        "issuetype": {"name": "Task"},
+        "description": text_to_adf("first line\n\nsecond"),
+        "labels": ["vlm"],
+    }
+    assert [c[0] for c in client.calls][-2:] == ["create_issue", "issue"]
+    assert created.id == "AIR-9"
+    assert created.placements == [Placement(board_id="AIR", column_id="1")]
+    assert created.ext["jira"]["url"] == "https://x/browse/AIR-9"
+
+    await adapter.list_cards("AIR")
+    assert len([c for c in client.calls if c[0] == "search"]) == 2
+
+
+def test_create_card_takes_issue_type_and_assignee_from_ext_jira_only(
+    client: FakeJiraClient,
+) -> None:
+    asyncio.run(_create_from_ext(client))
+
+
+async def _create_from_ext(client: FakeJiraClient) -> None:
+    adapter = _creating_adapter(client)
+    client.issues["AIR-9"] = _issue("AIR-9", status=_status("1", "To Do", "new"))
+    await adapter.create_card(
+        _new_card(
+            assignees=["Jan Kozák"],
+            ext={"jira": {"issue_type": "Bug", "assignee_account_id": "acc-jan"}},
+        )
+    )
+    await adapter.create_card(_new_card(assignees=["Jan Kozák"]))
+    typed, named_only = (fields for _, fields in client.posted)
+    assert typed["issuetype"] == {"name": "Bug"}
+    assert typed["assignee"] == {"accountId": "acc-jan"}
+    assert named_only["issuetype"] == {"name": "Task"}
+    assert "assignee" not in named_only and "description" not in named_only
+
+
+def test_create_issue_posts_the_fields_under_the_project(jira_site: JiraSite) -> None:
+    asyncio.run(_create_issue_posts(jira_site))
+
+
+async def _create_issue_posts(site: JiraSite) -> None:
+    captured: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["method"] = request.method
+        captured["path"] = request.url.path
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(201, json={"id": "10009", "key": "AIR-9", "self": "https://x"})
+
+    client = _mocked_client(site, handler)
+    doc = text_to_adf("body")
+    raw = await client.create_issue(
+        "AIR", {"summary": "s", "issuetype": {"name": "Bug"}, "description": doc}
+    )
+    assert (captured["method"], captured["path"]) == ("POST", "/rest/api/3/issue")
+    assert captured["body"] == {
+        "fields": {
+            "project": {"key": "AIR"},
+            "summary": "s",
+            "issuetype": {"name": "Bug"},
+            "description": doc,
+        }
+    }
+    assert raw["key"] == "AIR-9"
+    await client.aclose()
+
+
+# --- routes.toml: the writes list ---
 
 
 def _route_site(spec: dict[str, Any]) -> JiraSite:
@@ -715,13 +855,22 @@ def _route_site(spec: dict[str, Any]) -> JiraSite:
     return adapter._site  # noqa: SLF001
 
 
-def test_route_reads_the_comments_flag_and_defaults_to_local(jira_site: JiraSite) -> None:
+def test_route_reads_the_writes_list_and_defaults_to_none(jira_site: JiraSite) -> None:
     spec = {"base_url": jira_site.base_url, "project_keys": ["vlm"]}
-    assert _route_site(spec).comments == "local"
-    assert _route_site({**spec, "comments": "jira"}).comments == "jira"
+    assert _route_site(spec).writes == []
+    assert _route_site({**spec, "writes": ["comments", "issues"]}).writes == [
+        "comments",
+        "issues",
+    ]
 
 
-def test_route_refuses_an_unknown_comments_value(jira_site: JiraSite) -> None:
-    spec = {"base_url": jira_site.base_url, "project_keys": ["vlm"], "comments": "maybe"}
-    with pytest.raises(ValueError, match="VLM"):
+def test_route_refuses_an_unknown_write_by_name(jira_site: JiraSite) -> None:
+    spec = {"base_url": jira_site.base_url, "project_keys": ["vlm"], "writes": ["maybe"]}
+    with pytest.raises(ValueError, match="VLM.*'maybe'"):
+        _build_jira_route("VLM", spec, MemoryBackend(), ExtStore())
+
+
+def test_route_refuses_the_comments_key_and_names_writes(jira_site: JiraSite) -> None:
+    spec = {"base_url": jira_site.base_url, "project_keys": ["vlm"], "comments": "jira"}
+    with pytest.raises(ValueError, match="VLM.*writes"):
         _build_jira_route("VLM", spec, MemoryBackend(), ExtStore())

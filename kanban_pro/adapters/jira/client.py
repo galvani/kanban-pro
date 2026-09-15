@@ -3,10 +3,10 @@
 Lifted from `~/code/gitlab-pro/gitlab_pro/adapters/jira.py` (gitlab-pro is local-only,
 unpublished, with no git remote, so kanban-pro cannot depend on it as a package — this
 is a copy, not an import). The read surface came across whole: `fetch_issues`, `search`,
-`issue`, `myself`, `aclose`, the two JQL builders and `adf_to_text`. The one write is
-`add_comment`, reached only through a route whose `comments = "jira"`; transitions and
-worklogs stay behind, since a method that exists but must never be called is a method
-someone eventually calls.
+`issue`, `myself`, `aclose`, the two JQL builders and `adf_to_text`. The writes are
+`add_comment` and `create_issue`, each reached only through a route whose `writes` names
+it; transitions and worklogs stay behind, since a method that exists but must never be
+called is a method someone eventually calls.
 
 Two field projections exist because an MCP response is one SSE event capped at 1 MiB:
 a project with hundreds of tickets blows that limit if every card in a list carries a
@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any
 
 import httpx
 from pydantic import BaseModel, Field
@@ -58,6 +58,7 @@ _ISSUE_KEY_RE = re.compile(r"^[A-Z][A-Z0-9]{1,9}-\d+$")
 STATUS_FILTERS = tuple(_STATUS_CLAUSES)
 ASSIGNEE_FILTERS = tuple(_ASSIGNEE_CLAUSES)
 ORDERS = tuple(_ORDER_CLAUSES)
+WRITES = frozenset({"comments", "issues"})
 
 
 def build_backlog_jql(
@@ -112,7 +113,8 @@ def adf_to_text(node: Any) -> str:
 
 def text_to_adf(text: str) -> dict[str, Any]:
     """Plain text -> minimal ADF: one paragraph per non-empty line, blank lines dropped.
-    Jira Cloud v3 refuses a string body, so this is the only shape a comment may take.
+    Jira Cloud v3 refuses a string body, so this is the only shape a comment or an issue
+    description may take.
     A `[~accountid:<id>]` token becomes a mention node — the kind that notifies; plain
     "@Name" text stays literal and pings nobody."""
     content = [
@@ -145,9 +147,10 @@ class JiraSite(BaseModel):
     """Which Jira site this adapter talks to, and the whitelist that bounds it.
 
     `project_keys` is the whitelist enforced by `JiraAdapter._project` — empty refuses
-    every project, which is the required default. `comments` says where an agent's
-    comment on a routed card lands: `"local"` keeps it in kanban-pro's own store,
-    `"jira"` posts it to the ticket. The env var names default to
+    every project, which is the required default. `writes` names what may reach the
+    site (`WRITES`): `"comments"` posts an agent's comment on a routed card to the
+    ticket instead of kanban-pro's own store, `"issues"` creates an issue from
+    `create_card`; the empty default is read-only. The env var names default to
     gitlab-pro's own (`GILAB_PRO_JIRA_EMAIL`/`GITLAB_PRO_JIRA_TOKEN` — see below) so one
     keys-pro-held credential can serve both processes; they stay overridable fields so
     that sharing is a choice, not an accident.
@@ -158,7 +161,7 @@ class JiraSite(BaseModel):
     email_env: str = "GITLAB_PRO_JIRA_EMAIL"
     token_env: str = "GITLAB_PRO_JIRA_TOKEN"
     poll_minutes: int = 5
-    comments: Literal["local", "jira"] = "local"
+    writes: list[str] = Field(default_factory=list)
 
     def credentials(self) -> tuple[str, str]:
         import os
@@ -289,6 +292,16 @@ class JiraClient:
         resp = await self._request("POST", f"/rest/api/3/issue/{key}/comment", json={"body": body})
         return dict(resp.json())
 
+    async def create_issue(self, project_key: str, fields: dict[str, Any]) -> dict[str, Any]:
+        """POST one issue into `project_key`; `fields` is Jira's own `fields` object minus
+        `project`, a `description` in ADF (see `text_to_adf`)."""
+        resp = await self._request(
+            "POST",
+            "/rest/api/3/issue",
+            json={"fields": {"project": {"key": project_key}, **fields}},
+        )
+        return dict(resp.json())
+
     async def project_statuses(self, key: str) -> list[dict[str, Any]]:
         """`GET /project/{key}/statuses` answers PER ISSUE TYPE (bug statuses, story
         statuses, ...); this returns their union, deduplicated by status id, since
@@ -308,6 +321,7 @@ __all__ = [
     "ORDERS",
     "RATE_LIMIT",
     "STATUS_FILTERS",
+    "WRITES",
     "JiraClient",
     "JiraSite",
     "RateLimit",

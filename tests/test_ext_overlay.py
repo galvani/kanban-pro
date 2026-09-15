@@ -21,14 +21,12 @@ from kanban_pro.ports import Capability, Fulfilment, NotSupported
 
 
 class _NoExtBackend(MemoryBackend):
-    """A backend like hermes: no home for ext, and it refuses any patch carrying one."""
+    """A backend like hermes: no home for ext — dropped at create, refused in a patch."""
 
     capabilities = MemoryBackend.capabilities - {Capability.CUSTOM_FIELDS}
 
     async def create_card(self, card: Card, *, overwrite: bool = False) -> Card:
-        if card.ext:
-            raise NotSupported("this backend cannot store ext")
-        return await super().create_card(card, overwrite=overwrite)
+        return await super().create_card(card.model_copy(update={"ext": {}}), overwrite=overwrite)
 
     async def update_card(self, card_id: str, patch: CardPatch) -> Card:
         if patch.model_dump(exclude_unset=True).get("ext") is not None:
@@ -96,14 +94,13 @@ async def _without_the_store_it_fails_honestly() -> None:
         await be.raise_attention(card.id, "x", severity="warn")
 
 
-def test_ext_at_create_is_kept_out_of_the_adapter_and_stored_by_us() -> None:
-    asyncio.run(_ext_at_create_is_kept_out_of_the_adapter_and_stored_by_us())
+def test_ext_the_adapter_drops_at_create_is_stored_by_us() -> None:
+    asyncio.run(_ext_dropped_at_create_is_stored_by_us())
 
 
-async def _ext_at_create_is_kept_out_of_the_adapter_and_stored_by_us() -> None:
+async def _ext_dropped_at_create_is_stored_by_us() -> None:
     be = _stack()
     board = await be.create_board(Board(name="B", columns=[Column(name="todo")]))
-    # _NoExtBackend raises if handed ext at create; the overlay must strip it and store it
     card = await be.create_card(
         Card(
             title="t",
@@ -113,6 +110,41 @@ async def _ext_at_create_is_kept_out_of_the_adapter_and_stored_by_us() -> None:
     )
     assert card.ext["kanban_pro.origin"]["id"] == "PROJ-1"
     assert (await be.get_card(card.id)).ext["kanban_pro.origin"]["id"] == "PROJ-1"
+
+
+class _ProjectingBackend(_NoExtBackend):
+    """Consumes `ext["remote"]` at create and projects it back, the way hermes and jira do."""
+
+    async def create_card(self, card: Card, *, overwrite: bool = False) -> Card:
+        created = await super().create_card(card, overwrite=overwrite)
+        self._projected = {"remote": {**card.ext.get("remote", {}), "key": created.id}}
+        return created.model_copy(update={"ext": self._projected})
+
+    async def get_card(self, card_id: str, board_id: str | None = None) -> Card:
+        card = await super().get_card(card_id, board_id)
+        return card.model_copy(update={"ext": self._projected})
+
+
+def test_an_ext_key_the_adapter_projects_back_is_not_shadowed_by_the_store() -> None:
+    asyncio.run(_projected_key_not_shadowed())
+
+
+async def _projected_key_not_shadowed() -> None:
+    inner = AugmentingBackend(_ProjectingBackend(), ext_store=ExtStore())
+    be = RecordingBackend(inner, ChangeLog(), "agent:t")
+    board = await be.create_board(Board(name="B", columns=[Column(name="todo")]))
+    card = await be.create_card(
+        Card(
+            title="t",
+            ext={"remote": {"issue_type": "Bug"}, "kanban_pro.origin": {"id": "PROJ-1"}},
+            placements=[Placement(board_id=board.id, column_id=board.columns[0].id)],
+        )
+    )
+    assert card.ext["remote"] == {"issue_type": "Bug", "key": card.id}
+    assert card.ext["kanban_pro.origin"] == {"id": "PROJ-1"}
+    again = await be.get_card(card.id)
+    assert again.ext["remote"] == {"issue_type": "Bug", "key": card.id}
+    assert again.ext["kanban_pro.origin"] == {"id": "PROJ-1"}
 
 
 def test_a_non_ext_patch_still_reaches_the_backend() -> None:
