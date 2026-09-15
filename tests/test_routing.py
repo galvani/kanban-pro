@@ -416,6 +416,61 @@ async def _add_comment_local_only() -> None:
     assert (await overlay.list_comments("REM-1"))[0].id == "new"
 
 
+class AcceptingRemote(FakeRemoteAdapter):
+    """`FakeRemoteAdapter` that also implements `AcceptsComments`, answering `accepts`."""
+
+    def __init__(self, accepts: bool) -> None:
+        super().__init__()
+        self.accepts = accepts
+        self.accepted: list[Comment] = []
+
+    async def accepts_comments(self, card_id: str) -> bool:
+        self.calls.append(("accepts_comments", (card_id,)))
+        return self.accepts
+
+    async def accept_comment(self, comment: Comment) -> Comment:
+        self.calls.append(("accept_comment", (comment.card_id,)))
+        self.accepted.append(comment)
+        return comment.model_copy(update={"id": "jira:REM-1:1", "ext": {"origin": "jira"}})
+
+
+async def _accepting_world(
+    accepts: bool,
+) -> tuple[AugmentingBackend, AcceptingRemote, MemoryBackend]:
+    remote = AcceptingRemote(accepts)
+    remote.boards["REM"] = Board(id="REM", name="REM", columns=[Column(id="col", name="open")])
+    remote.cards["REM-1"] = _remote_card("REM-1", "REM", "col")
+    overlay = MemoryBackend()
+    await overlay.create_board(Board(id="REM", name="REM", columns=[Column(id="col", name="open")]))
+    await overlay.create_card(_remote_card("REM-1", "REM", "col"), overwrite=True)
+    return AugmentingBackend(remote, overlay=overlay), remote, overlay
+
+
+def test_add_comment_goes_to_an_accepting_adapter_and_skips_the_overlay() -> None:
+    asyncio.run(_add_comment_accepted())
+
+
+async def _add_comment_accepted() -> None:
+    backend, remote, overlay = await _accepting_world(accepts=True)
+    added = await backend.add_comment(Comment(id="new", card_id="REM-1", author="a", body="hi"))
+    assert added.id == "jira:REM-1:1"
+    assert [c[0] for c in remote.calls] == ["accepts_comments", "accept_comment"]
+    assert await overlay.list_comments("REM-1") == []
+
+
+def test_add_comment_stays_local_when_the_adapter_declines() -> None:
+    asyncio.run(_add_comment_declined())
+
+
+async def _add_comment_declined() -> None:
+    backend, remote, overlay = await _accepting_world(accepts=False)
+    added = await backend.add_comment(Comment(id="new", card_id="REM-1", author="a", body="hi"))
+    assert added.id == "new"
+    assert [c[0] for c in remote.calls] == ["accepts_comments"]
+    assert remote.accepted == []
+    assert [c.id for c in await overlay.list_comments("REM-1")] == ["new"]
+
+
 # --- add_relation across backends refuses ---------------------------------------------
 
 
@@ -453,9 +508,7 @@ async def _relation_over_shared_store() -> None:
         owns_card_id=lambda c: c.startswith("REM-"),
     )
     router = RoutingBackend(default, [route])
-    added = await router.add_relation(
-        Relation(kind=RK.DUPLICATES, from_card="d1", to_card="REM-1")
-    )
+    added = await router.add_relation(Relation(kind=RK.DUPLICATES, from_card="d1", to_card="REM-1"))
     assert added.to_card == "REM-1"
     assert [r.from_card for r in await router.list_relations("REM-1")] == ["d1"]
     assert [r.to_card for r in await router.list_relations("d1")] == ["REM-1"]
@@ -494,8 +547,11 @@ async def _transitions_through_routing() -> None:
     remote = FakeRemoteAdapter()
     remote.boards["REM"] = Board(id="REM", name="REM", columns=[Column(id="col", name="open")])
     remote.cards["REM-1"] = _remote_card("REM-1", "REM", "col")
-    route = Route(backend=AugmentingBackend(remote), boards=frozenset({"REM"}),
-                  owns_card_id=lambda c: c.startswith("REM-"))
+    route = Route(
+        backend=AugmentingBackend(remote),
+        boards=frozenset({"REM"}),
+        owns_card_id=lambda c: c.startswith("REM-"),
+    )
     recording = RecordingBackend(RoutingBackend(default, [route]), CL(None), actor="human:jan")
     native = await recording.transitions("d1", "default")
     assert native.current_column_id == col
@@ -563,12 +619,17 @@ async def _born_is_created() -> None:
     state: dict[str, datetime] = {"REM": mark}
     remote.changes["REM"] = [
         _remote_card("REM-1", "REM", "col").model_copy(
-            update={"created_at": datetime(2025, 12, 1, tzinfo=UTC),
-                    "updated_at": datetime(2026, 1, 2, tzinfo=UTC), "assignees": ["x"]}
+            update={
+                "created_at": datetime(2025, 12, 1, tzinfo=UTC),
+                "updated_at": datetime(2026, 1, 2, tzinfo=UTC),
+                "assignees": ["x"],
+            }
         ),
         _remote_card("REM-2", "REM", "col").model_copy(
-            update={"created_at": datetime(2026, 1, 3, tzinfo=UTC),
-                    "updated_at": datetime(2026, 1, 3, tzinfo=UTC)}
+            update={
+                "created_at": datetime(2026, 1, 3, tzinfo=UTC),
+                "updated_at": datetime(2026, 1, 3, tzinfo=UTC),
+            }
         ),
     ]
     assert await poll_once([route], changelog, state) == 2
@@ -589,8 +650,10 @@ async def _first_pass_updated() -> None:
     route = _polled_route(remote)
     remote.changes["REM"] = [
         _remote_card("REM-9", "REM", "col").model_copy(
-            update={"created_at": datetime(2026, 1, 3, tzinfo=UTC),
-                    "updated_at": datetime(2026, 1, 3, tzinfo=UTC)}
+            update={
+                "created_at": datetime(2026, 1, 3, tzinfo=UTC),
+                "updated_at": datetime(2026, 1, 3, tzinfo=UTC),
+            }
         ),
     ]
     changelog = ChangeLog(None)

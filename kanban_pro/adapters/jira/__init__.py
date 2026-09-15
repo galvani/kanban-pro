@@ -1,9 +1,10 @@
-"""JiraAdapter — a read-only, whitelist-bounded KanbanBackend over Jira Cloud.
+"""JiraAdapter — a whitelist-bounded KanbanBackend over Jira Cloud, read-only by default.
 
-Reads only: everything that writes to Jira (create/update/move/archive/delete a card,
-comments, flow) stays `BaseAdapter`'s `NotSupported`. `list_relations`/
-`list_relations_for_board` do too — Jira issue links are a different vocabulary this
-package does not attempt to translate.
+Every port write (create/update/move/archive/delete a card, comments, flow) stays
+`BaseAdapter`'s `NotSupported`. `list_relations`/`list_relations_for_board` do too — Jira
+issue links are a different vocabulary this package does not attempt to translate. The
+one thing that reaches a ticket is a comment, and only on a site whose
+`comments = "jira"` (see `AcceptsComments` below).
 
 The whitelist (`site.project_keys`) is enforced in exactly one place, `_project`: every
 public method routes through it, and an empty whitelist therefore refuses everything,
@@ -11,10 +12,11 @@ which is the required default. A project that fails the syntax check or is absen
 the whitelist is `NotFound`, worded as "no such board" — it is ABSENT, not refused, so a
 caller has no permission error to retry past.
 
-Beyond the port, this adapter implements two optional protocols — `ContributesComments`
-and `PollsChanges`, defined on `kanban_pro.ports` (not here: core's augmenting layer and
-its poller probe for them, and core must not import a specific adapter package to do it).
-Re-exported below so a caller of this package sees the whole picture in one import.
+Beyond the port, this adapter implements three optional protocols — `ContributesComments`,
+`AcceptsComments` and `PollsChanges`, defined on `kanban_pro.ports` (not here: core's
+augmenting layer and its poller probe for them, and core must not import a specific
+adapter package to do it). Re-exported below so a caller of this package sees the whole
+picture in one import.
 """
 
 from __future__ import annotations
@@ -32,9 +34,11 @@ from kanban_pro.adapters.jira.client import (
     JiraSite,
     build_backlog_jql,
     build_delta_jql,
+    text_to_adf,
 )
+from kanban_pro.adapters.jira.mentions import people_on_issue, resolve_mentions
 from kanban_pro.domain import Board, Card, Column, Comment
-from kanban_pro.ports import ContributesComments, NotFound, PollsChanges
+from kanban_pro.ports import AcceptsComments, ContributesComments, NotFound, PollsChanges
 
 #: Jira status schemes change about never; a per-project TTL avoids a
 #: `project/{key}/statuses` round trip on every board/card read without risking a
@@ -119,6 +123,36 @@ class JiraAdapter(BaseAdapter):
         raw = await self._client.list_comments(card_id)
         return [mapping.comment(c, card_id) for c in raw]
 
+    async def accepts_comments(self, card_id: str) -> bool:
+        return self._site.comments == "jira" and bool(
+            _ISSUE_KEY_RE.match(card_id) and card_id.split("-", 1)[0] in self._site.project_keys
+        )
+
+    async def accept_comment(self, comment: Comment) -> Comment:
+        """Post the comment to the ticket, `@Name` resolved against the people on it."""
+        key = comment.card_id
+        project_key = self._project_of_card(key)
+        if not comment.body.strip():
+            raise ValueError("comment body is empty")
+        raw_issue = await self._client.issue(key, fields="reporter,assignee,comment")
+        if raw_issue is None:
+            raise NotFound(f"no such card {key!r}")
+        text, mentioned, unresolved = resolve_mentions(comment.body, people_on_issue(raw_issue))
+        raw = await self._client.add_comment(key, text_to_adf(text))
+        self._cards_cache.pop(project_key, None)
+        posted = mapping.comment(raw, key)
+        return posted.model_copy(
+            update={
+                "ext": {
+                    **posted.ext,
+                    "mentioned": mentioned,
+                    "unresolved_mentions": unresolved,
+                    "url": f"{self._site.base_url.rstrip('/')}/browse/{key}"
+                    f"?focusedCommentId={posted.ext['jira_comment_id']}",
+                }
+            }
+        )
+
     async def changed_since(self, board_id: str, minutes: int) -> list[Card]:
         project_key = self._project(board_id)
         raw = await self._client.search(build_delta_jql(project_key, minutes))
@@ -127,4 +161,4 @@ class JiraAdapter(BaseAdapter):
         return [mapping.card(r, project_key, self._site.base_url) for r in raw]
 
 
-__all__ = ["ContributesComments", "JiraAdapter", "PollsChanges"]
+__all__ = ["AcceptsComments", "ContributesComments", "JiraAdapter", "PollsChanges"]

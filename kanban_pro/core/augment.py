@@ -57,6 +57,7 @@ from kanban_pro.domain import (
     RelationKind,
 )
 from kanban_pro.ports import (
+    AcceptsComments,
     Capability,
     Conflict,
     ContributesComments,
@@ -706,6 +707,10 @@ class AugmentingBackend:
         return sorted(local + contributed, key=_comment_sort_key)
 
     async def add_comment(self, comment: Comment) -> Comment:
+        if isinstance(self._adapter, AcceptsComments) and await self._adapter.accepts_comments(
+            comment.card_id
+        ):
+            return await self._adapter.accept_comment(comment)
         return await self._route(Capability.COMMENTS).add_comment(comment)
 
     async def delete_comment(self, comment_id: str) -> None:

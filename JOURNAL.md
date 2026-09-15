@@ -1,5 +1,25 @@
 # kanban-pro — Journal
 
+## 2026-09-15 — A Jira project's comments are written from its board, with real mentions
+
+Jan's decision: Jira leaves codehost-pro, and a Jira project is a kanban-pro board — so an
+agent's comment on a routed card has to be able to reach the ticket from here, where every
+other write on the card already lands. The route says whether it may: `comments = "jira"`
+in `routes.toml` posts the comment to the ticket, the default `"local"` keeps today's
+overlay store, and the customer's tracker stays on the default. The adapter takes the write
+through a third optional protocol, `AcceptsComments`, probed by the augmenting layer before
+the store and answered per card; `COMMENTS` stays undeclared, since declaring it would make
+Jira the record for every route at once.
+
+A comment goes as ADF, one paragraph per line, because Jira Cloud v3 refuses a string body.
+`@Name` is resolved against the ticket's own reporter, assignee and commenters — first or
+full name, diacritics and case ignored — and becomes a mention node only when exactly one
+person matches; a name that matches nobody or two people stays as written, and the returned
+comment says so in `ext.mentioned` and `ext.unresolved_mentions`. Jan's reason for the
+report: a draft that says "@Ivo" in plain text notifies nobody, and the writer must know
+that before assuming the reporter saw it. The card's `ext.jira` now carries the reporter's
+and assignee's account ids beside their names.
+
 ## 2026-09-14 — The Brief leads with the spec and folds the ticket as filed
 
 Jan asked for nicer briefs: a ticket card showed the Jira text as fetched, a build card showed a

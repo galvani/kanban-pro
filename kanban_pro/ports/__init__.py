@@ -238,6 +238,20 @@ class ContributesComments(Protocol):
 
 
 @runtime_checkable
+class AcceptsComments(Protocol):
+    """A backend that takes a comment onto its own record when it says so, per card.
+
+    Probed by `AugmentingBackend.add_comment` (core), beside `ContributesComments`: when
+    `accepts_comments` answers True the comment goes to `accept_comment` and nothing is
+    stored locally — it comes back through `contributed_comments` on the next read.
+    """
+
+    async def accepts_comments(self, card_id: str) -> bool: ...
+
+    async def accept_comment(self, comment: Comment) -> Comment: ...
+
+
+@runtime_checkable
 class PollsChanges(Protocol):
     """A backend with no webhooks, polled on the core's behalf.
 
@@ -249,6 +263,7 @@ class PollsChanges(Protocol):
 
 
 __all__ = [
+    "AcceptsComments",
     "BackendUnavailable",
     "Capability",
     "Conflict",

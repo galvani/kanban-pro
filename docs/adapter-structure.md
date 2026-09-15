@@ -151,5 +151,6 @@ we guarantee every adapter behaves identically at the port.
 2. Extract the shared contract test suite; point memory + native at it.
 3. First remote adapter = `hermes`.
 4. Then `jira` (package layout, the workflow/transition-rich case) — read-only toward
-   Jira, whitelisted per project; per-board routing (`core/routing.py`) lets it and the
+   Jira apart from a comment where the route allows it, whitelisted per project; per-board
+   routing (`core/routing.py`) lets it and the
    native boards share one process and one change-log.

@@ -1,12 +1,12 @@
-"""Jira Cloud REST v3 client, read-only, plus the JQL/ADF helpers it depends on.
+"""Jira Cloud REST v3 client, plus the JQL/ADF helpers it depends on.
 
 Lifted from `~/code/gitlab-pro/gitlab_pro/adapters/jira.py` (gitlab-pro is local-only,
 unpublished, with no git remote, so kanban-pro cannot depend on it as a package — this
-is a copy, not an import). Only the READ surface came across: `fetch_issues`, `search`,
-`issue`, `myself`, `aclose`, the two JQL builders and `adf_to_text`. Everything that
-writes to Jira (comments, transitions, worklogs, `text_to_adf`) was left behind on
-purpose — this adapter never calls a Jira write endpoint, so a method that exists but
-must never be called is a method someone eventually calls.
+is a copy, not an import). The read surface came across whole: `fetch_issues`, `search`,
+`issue`, `myself`, `aclose`, the two JQL builders and `adf_to_text`. The one write is
+`add_comment`, reached only through a route whose `comments = "jira"`; transitions and
+worklogs stay behind, since a method that exists but must never be called is a method
+someone eventually calls.
 
 Two field projections exist because an MCP response is one SSE event capped at 1 MiB:
 a project with hundreds of tickets blows that limit if every card in a list carries a
@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from pydantic import BaseModel, Field
@@ -110,11 +110,44 @@ def adf_to_text(node: Any) -> str:
     return inner
 
 
+def text_to_adf(text: str) -> dict[str, Any]:
+    """Plain text -> minimal ADF: one paragraph per non-empty line, blank lines dropped.
+    Jira Cloud v3 refuses a string body, so this is the only shape a comment may take.
+    A `[~accountid:<id>]` token becomes a mention node — the kind that notifies; plain
+    "@Name" text stays literal and pings nobody."""
+    content = [
+        {"type": "paragraph", "content": _line_nodes(line)}
+        for line in (raw.strip("\r") for raw in text.split("\n"))
+        if line.strip()
+    ]
+    if not content:
+        raise ValueError("comment body is empty")
+    return {"type": "doc", "version": 1, "content": content}
+
+
+_MENTION_RE = re.compile(r"\[~accountid:([0-9A-Za-z:_-]+)\]")
+
+
+def _line_nodes(line: str) -> list[dict[str, Any]]:
+    nodes: list[dict[str, Any]] = []
+    pos = 0
+    for m in _MENTION_RE.finditer(line):
+        if m.start() > pos:
+            nodes.append({"type": "text", "text": line[pos : m.start()]})
+        nodes.append({"type": "mention", "attrs": {"id": m.group(1)}})
+        pos = m.end()
+    if pos < len(line):
+        nodes.append({"type": "text", "text": line[pos:]})
+    return nodes or [{"type": "text", "text": line}]
+
+
 class JiraSite(BaseModel):
     """Which Jira site this adapter talks to, and the whitelist that bounds it.
 
     `project_keys` is the whitelist enforced by `JiraAdapter._project` — empty refuses
-    every project, which is the required default. The env var names default to
+    every project, which is the required default. `comments` says where an agent's
+    comment on a routed card lands: `"local"` keeps it in kanban-pro's own store,
+    `"jira"` posts it to the ticket. The env var names default to
     gitlab-pro's own (`GILAB_PRO_JIRA_EMAIL`/`GITLAB_PRO_JIRA_TOKEN` — see below) so one
     keys-pro-held credential can serve both processes; they stay overridable fields so
     that sharing is a choice, not an accident.
@@ -125,6 +158,7 @@ class JiraSite(BaseModel):
     email_env: str = "GITLAB_PRO_JIRA_EMAIL"
     token_env: str = "GITLAB_PRO_JIRA_TOKEN"
     poll_minutes: int = 5
+    comments: Literal["local", "jira"] = "local"
 
     def credentials(self) -> tuple[str, str]:
         import os
@@ -152,7 +186,7 @@ RATE_LIMIT = RateLimit(status_codes=frozenset({429}), retry_after_header="Retry-
 
 
 class JiraClient:
-    """Async httpx client over Jira Cloud REST v3, read methods only."""
+    """Async httpx client over Jira Cloud REST v3."""
 
     def __init__(self, site: JiraSite) -> None:
         email, token = site.credentials()
@@ -250,6 +284,11 @@ class JiraClient:
             if not page or start >= int(data.get("total", 0)):
                 return out
 
+    async def add_comment(self, key: str, body: dict[str, Any]) -> dict[str, Any]:
+        """POST one comment; `body` is an ADF document (see `text_to_adf`)."""
+        resp = await self._request("POST", f"/rest/api/3/issue/{key}/comment", json={"body": body})
+        return dict(resp.json())
+
     async def project_statuses(self, key: str) -> list[dict[str, Any]]:
         """`GET /project/{key}/statuses` answers PER ISSUE TYPE (bug statuses, story
         statuses, ...); this returns their union, deduplicated by status id, since
@@ -275,4 +314,5 @@ __all__ = [
     "adf_to_text",
     "build_backlog_jql",
     "build_delta_jql",
+    "text_to_adf",
 ]

@@ -247,7 +247,8 @@ poll_minutes = 5                   # default shown — how often changed issues 
 deliberate on switch, not a default worth relying on by omission: no route is built, no
 `RoutingBackend` layer exists, and nothing here is even read from disk.
 
-The Jira adapter is **read-only toward Jira**. Reads go to Jira on demand (board and card
+The Jira adapter is **read-only toward Jira** except for one write, a comment on a route
+with `comments = "jira"`. Reads go to Jira on demand (board and card
 reads, a five-minute status cache). Changes reach the shared change-log by polling: the
 keyed daemon (`--http --keys`) runs `core/polling.py` for every route on its `poll_minutes`,
 appending `card.created` for an issue born since the last pass and `card.updated` for any
@@ -255,11 +256,15 @@ other change (a comment bumps `updated` too), with `column_id` and `assignees` o
 Watermarks persist in `poll-<profile>.json` beside the store, so a restart resumes where
 it stopped; a first pass looks back one minute, never at history. One process polls, so
 each remote change is logged once — a stdio server or the UI never polls. It does not
-declare the `comments`
-capability toward Jira, so `add_comment` on a routed card polyfills into kanban-pro's own
-store instead of posting to the ticket, merged back into `list_comments` in time order and
-tagged `ext.origin: "jira"` so the two streams stay distinguishable. It does not declare
-`custom_fields` either — Jira has nowhere to hold kanban-pro's `ext`.
+declare the `comments` capability toward Jira, so `add_comment` on a routed card polyfills
+into kanban-pro's own store, merged back into `list_comments` in time order and tagged
+`ext.origin: "jira"` so the two streams stay distinguishable. A route with
+`comments = "jira"` posts the comment to the ticket instead: plain text, one paragraph
+per line, `@Name` (first or full name, diacritics ignored) turned into a real mention when
+exactly one of the ticket's reporter, assignee or commenters matches; the returned comment
+carries `ext.mentioned` and `ext.unresolved_mentions`, and an unresolved name notified
+nobody. It does not declare `custom_fields` either — Jira has nowhere to hold kanban-pro's
+`ext`.
 
 **Credentials never sit in a file an agent reads.** The process serving a Jira board needs
 `GITLAB_PRO_JIRA_EMAIL` and `GITLAB_PRO_JIRA_TOKEN` (or whatever `email_env`/`token_env`

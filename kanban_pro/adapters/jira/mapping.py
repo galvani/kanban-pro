@@ -111,6 +111,12 @@ def card(raw_issue: dict[str, Any], project_key: str, base_url: str) -> Card:
                 "reporter": (
                     str(reporter.get("displayName") or "") if isinstance(reporter, dict) else ""
                 ),
+                "reporter_account_id": (
+                    str(reporter.get("accountId") or "") if isinstance(reporter, dict) else ""
+                ),
+                "assignee_account_id": (
+                    str(assignee.get("accountId") or "") if isinstance(assignee, dict) else ""
+                ),
                 "status_name": str(status.get("name") or ""),
                 "status_category": str(category.get("key") or ""),
                 "priority_name": str(priority.get("name") or ""),

@@ -15,8 +15,24 @@ from typing import Any, cast
 import httpx
 import pytest
 
-from kanban_pro.adapters.jira import ContributesComments, JiraAdapter, PollsChanges, mapping
-from kanban_pro.adapters.jira.client import LIST_FIELDS, JiraClient, JiraSite, build_delta_jql
+from kanban_pro.adapters.jira import (
+    AcceptsComments,
+    ContributesComments,
+    JiraAdapter,
+    PollsChanges,
+    mapping,
+)
+from kanban_pro.adapters.jira.client import (
+    LIST_FIELDS,
+    JiraClient,
+    JiraSite,
+    build_delta_jql,
+    text_to_adf,
+)
+from kanban_pro.adapters.jira.mentions import people_on_issue, resolve_mentions
+from kanban_pro.adapters.memory import MemoryBackend
+from kanban_pro.config import _build_jira_route
+from kanban_pro.core import ExtStore
 from kanban_pro.domain import (
     Board,
     BoardFlow,
@@ -73,7 +89,7 @@ def _issue(
         "labels": labels or [],
     }
     if assignee:
-        fields["assignee"] = {"displayName": assignee}
+        fields["assignee"] = {"displayName": assignee, "accountId": f"acc-{assignee.lower()}"}
     if description is not None:
         fields["description"] = description
     return {"key": key, "fields": fields}
@@ -88,6 +104,7 @@ class FakeJiraClient:
         self.issues: dict[str, dict[str, Any]] = {}
         self.search_results: list[dict[str, Any]] = []
         self.comments: dict[str, list[dict[str, Any]]] = {}
+        self.posted: list[tuple[str, dict[str, Any]]] = []
 
     async def project_statuses(self, key: str) -> list[dict[str, Any]]:
         self.calls.append(("project_statuses", (key,)))
@@ -100,8 +117,18 @@ class FakeJiraClient:
         return self.search_results
 
     async def issue(self, key: str, *, fields: str = "") -> dict[str, Any] | None:
-        self.calls.append(("issue", (key,)))
+        self.calls.append(("issue", (key, fields)))
         return self.issues.get(key)
+
+    async def add_comment(self, key: str, body: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append(("add_comment", (key,)))
+        self.posted.append((key, body))
+        return {
+            "id": "777",
+            "author": {"displayName": "Bot", "accountId": "acc-1"},
+            "body": body,
+            "created": "2026-09-15T10:00:00.000+0200",
+        }
 
     async def list_comments(self, key: str) -> list[dict[str, Any]]:
         self.calls.append(("list_comments", (key,)))
@@ -141,6 +168,7 @@ def test_conforms_to_port(adapter: JiraAdapter) -> None:
 
 def test_protocols_are_implemented(adapter: JiraAdapter) -> None:
     assert isinstance(adapter, ContributesComments)
+    assert isinstance(adapter, AcceptsComments)
     assert isinstance(adapter, PollsChanges)
 
 
@@ -221,7 +249,10 @@ async def _lanes_ordered(adapter: JiraAdapter, client: FakeJiraClient) -> None:
     ]
     board = await adapter.get_board("AIR")
     assert [(c.name, c.order) for c in board.columns] == [
-        ("Backlog", 0), ("To Do", 1), ("In Progress", 2), ("Done", 3)
+        ("Backlog", 0),
+        ("To Do", 1),
+        ("In Progress", 2),
+        ("Done", 3),
     ]
 
 
@@ -288,6 +319,8 @@ async def _ext_jira(adapter: JiraAdapter, client: FakeJiraClient) -> None:
     assert jira_ext["status_category"] == "new"
     assert jira_ext["priority_name"] == "Medium"
     assert jira_ext["url"] == "https://example.atlassian.net/browse/AIR-1"
+    assert jira_ext["assignee_account_id"] == "acc-alice"
+    assert jira_ext["reporter_account_id"] == ""
     assert card.labels == ["urgent"]
     assert card.assignees == ["Alice"]
     dumped = json.dumps(card.model_dump(mode="json"))
@@ -348,6 +381,179 @@ async def _no_writes(adapter: JiraAdapter, client: FakeJiraClient) -> None:
     for op in ops:
         with pytest.raises(NotSupported):
             await op()
+    assert client.calls == []
+
+
+def test_card_carries_reporter_and_assignee_account_ids() -> None:
+    raw = _issue("AIR-1", status=_status("1", "To Do", "new"), assignee="Alice")
+    raw["fields"]["reporter"] = {"displayName": "Ivo Polášek", "accountId": "acc-ivo"}
+    card = mapping.card(raw, "AIR", "https://x")
+    assert card.ext["jira"]["reporter"] == "Ivo Polášek"
+    assert card.ext["jira"]["reporter_account_id"] == "acc-ivo"
+    assert card.ext["jira"]["assignee_account_id"] == "acc-alice"
+
+
+# --- mentions: @Name -> accountId, bounded to the people on the issue ---
+
+PEOPLE = [("acc-ivo", "Ivo Polášek"), ("acc-adam", "Adam Novák"), ("acc-jan", "Jan Kozák")]
+
+
+def test_resolve_mentions_turns_a_first_name_into_the_token_ignoring_diacritics() -> None:
+    text, mentioned, unresolved = resolve_mentions("@ivo, prošel jsem body.\n@Adam ok", PEOPLE)
+    assert text == "[~accountid:acc-ivo], prošel jsem body.\n[~accountid:acc-adam] ok"
+    assert mentioned == ["Ivo Polášek", "Adam Novák"] and unresolved == []
+
+
+def test_resolve_mentions_takes_a_full_name_and_keeps_a_following_word() -> None:
+    text, _, _ = resolve_mentions("@Ivo Polasek koukni", PEOPLE)
+    assert text == "[~accountid:acc-ivo] koukni"
+    text, _, _ = resolve_mentions("@Ivo Prosím koukni", PEOPLE)
+    assert text == "[~accountid:acc-ivo] Prosím koukni"
+
+
+def test_resolve_mentions_leaves_unknown_and_ambiguous_names_literal_and_reports_them() -> None:
+    two_ivos = PEOPLE + [("acc-ivo2", "Ivo Svoboda")]
+    text, mentioned, unresolved = resolve_mentions("@Petr a @Ivo", two_ivos)
+    assert text == "@Petr a @Ivo" and mentioned == []
+    assert unresolved == ["@Petr", "@Ivo"]
+
+
+def test_resolve_mentions_skips_email_addresses_and_existing_tokens() -> None:
+    src = "pište na jan@firma.cz nebo [~accountid:acc-jan]"
+    assert resolve_mentions(src, PEOPLE) == (src, [], [])
+
+
+def test_people_on_issue_lists_reporter_assignee_and_commenters_once() -> None:
+    raw = {
+        "fields": {
+            "reporter": {"accountId": "acc-ivo", "displayName": "Ivo Polášek"},
+            "assignee": {"accountId": "acc-jan", "displayName": "Jan Kozák"},
+            "comment": {
+                "comments": [
+                    {"author": {"accountId": "acc-ivo", "displayName": "Ivo Polášek"}},
+                    {"author": {"accountId": "acc-adam", "displayName": "Adam Novák"}},
+                    {"author": {"displayName": "no id"}},
+                ]
+            },
+        }
+    }
+    assert people_on_issue(raw) == [
+        ("acc-ivo", "Ivo Polášek"),
+        ("acc-jan", "Jan Kozák"),
+        ("acc-adam", "Adam Novák"),
+    ]
+
+
+def test_text_to_adf_renders_a_mention_token_as_a_real_mention_node() -> None:
+    doc = text_to_adf("Ahoj [~accountid:5f5a-abc:123], podívej se.\ndruhý řádek")
+    first = doc["content"][0]["content"]
+    assert first[0] == {"type": "text", "text": "Ahoj "}
+    assert first[1] == {"type": "mention", "attrs": {"id": "5f5a-abc:123"}}
+    assert first[2]["text"] == ", podívej se."
+    assert doc["content"][1]["content"] == [{"type": "text", "text": "druhý řádek"}]
+
+
+def test_text_to_adf_refuses_an_empty_body() -> None:
+    with pytest.raises(ValueError, match="empty"):
+        text_to_adf(" \n\r\n ")
+
+
+# --- accepting a comment onto the ticket ---
+
+
+def _issue_with_people(key: str) -> dict[str, Any]:
+    raw = _issue(key, status=_status("1", "To Do", "new"))
+    raw["fields"]["reporter"] = {"displayName": "Ivo Polášek", "accountId": "acc-ivo"}
+    raw["fields"]["assignee"] = {"displayName": "Jan Kozák", "accountId": "acc-jan"}
+    raw["fields"]["comment"] = {
+        "comments": [{"author": {"displayName": "Adam Novák", "accountId": "acc-adam"}}]
+    }
+    return raw
+
+
+def test_accepts_comments_only_on_a_jira_route_and_a_whitelisted_key(
+    client: FakeJiraClient,
+) -> None:
+    asyncio.run(_accepts_comments(client))
+
+
+async def _accepts_comments(client: FakeJiraClient) -> None:
+    local = JiraAdapter(
+        JiraSite(base_url="https://x", project_keys=["AIR"]), cast(JiraClient, client)
+    )
+    assert await local.accepts_comments("AIR-1") is False
+    posting = JiraAdapter(
+        JiraSite(base_url="https://x", project_keys=["AIR"], comments="jira"),
+        cast(JiraClient, client),
+    )
+    assert await posting.accepts_comments("AIR-1") is True
+    assert await posting.accepts_comments("OTHER-1") is False
+    assert await posting.accepts_comments("not a key") is False
+    assert client.calls == []
+
+
+def test_accept_comment_resolves_names_posts_adf_and_drops_the_listing_cache(
+    client: FakeJiraClient,
+) -> None:
+    asyncio.run(_accept_comment(client))
+
+
+async def _accept_comment(client: FakeJiraClient) -> None:
+    site = JiraSite(
+        base_url="https://example.atlassian.net/", project_keys=["AIR"], comments="jira"
+    )
+    adapter = JiraAdapter(site, cast(JiraClient, client))
+    status = _status("1", "To Do", "new")
+    client.statuses["AIR"] = [status]
+    client.search_results = [_issue("AIR-1", status=status)]
+    client.issues["AIR-1"] = _issue_with_people("AIR-1")
+    await adapter.list_cards("AIR")
+
+    posted = await adapter.accept_comment(
+        Comment(card_id="AIR-1", author="agent:jay", body="@Ivo díky, @Adam koukni\n\n@Pavel?")
+    )
+    assert ("issue", ("AIR-1", "reporter,assignee,comment")) in client.calls
+    (key, body) = client.posted[0]
+    assert key == "AIR-1"
+    assert body["content"][0]["content"][0] == {"type": "mention", "attrs": {"id": "acc-ivo"}}
+    assert body["content"][0]["content"][2] == {"type": "mention", "attrs": {"id": "acc-adam"}}
+    assert body["content"][1]["content"] == [{"type": "text", "text": "@Pavel?"}]
+    assert posted.id == "jira:AIR-1:777"
+    assert posted.ext["origin"] == "jira"
+    assert posted.ext["mentioned"] == ["Ivo Polášek", "Adam Novák"]
+    assert posted.ext["unresolved_mentions"] == ["@Pavel"]
+    assert posted.ext["url"] == "https://example.atlassian.net/browse/AIR-1?focusedCommentId=777"
+
+    await adapter.list_cards("AIR")
+    assert len([c for c in client.calls if c[0] == "search"]) == 2
+
+
+def test_accept_comment_reports_an_ambiguous_name_unresolved(client: FakeJiraClient) -> None:
+    asyncio.run(_ambiguous(client))
+
+
+async def _ambiguous(client: FakeJiraClient) -> None:
+    site = JiraSite(base_url="https://x", project_keys=["AIR"], comments="jira")
+    adapter = JiraAdapter(site, cast(JiraClient, client))
+    raw = _issue_with_people("AIR-1")
+    raw["fields"]["comment"]["comments"].append(
+        {"author": {"displayName": "Ivo Svoboda", "accountId": "acc-ivo2"}}
+    )
+    client.issues["AIR-1"] = raw
+    posted = await adapter.accept_comment(Comment(card_id="AIR-1", author="a", body="@Ivo ahoj"))
+    assert client.posted[0][1]["content"][0]["content"] == [{"type": "text", "text": "@Ivo ahoj"}]
+    assert posted.ext["mentioned"] == [] and posted.ext["unresolved_mentions"] == ["@Ivo"]
+
+
+def test_accept_comment_refuses_an_empty_body_before_any_call(client: FakeJiraClient) -> None:
+    asyncio.run(_empty_body(client))
+
+
+async def _empty_body(client: FakeJiraClient) -> None:
+    site = JiraSite(base_url="https://x", project_keys=["AIR"], comments="jira")
+    adapter = JiraAdapter(site, cast(JiraClient, client))
+    with pytest.raises(ValueError, match="empty"):
+        await adapter.accept_comment(Comment(card_id="AIR-1", author="a", body="  \n "))
     assert client.calls == []
 
 
@@ -475,3 +681,47 @@ async def _search_list_fields(site: JiraSite) -> None:
     await client.search("project = AIR")
     assert captured["body"]["fields"] == LIST_FIELDS.split(",")
     await client.aclose()
+
+
+def test_add_comment_posts_the_adf_document(jira_site: JiraSite) -> None:
+    asyncio.run(_add_comment_posts(jira_site))
+
+
+async def _add_comment_posts(site: JiraSite) -> None:
+    captured: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["method"] = request.method
+        captured["path"] = request.url.path
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(201, json={"id": "5", "author": {}, "body": captured["body"]})
+
+    client = _mocked_client(site, handler)
+    doc = text_to_adf("hi [~accountid:acc-a]")
+    raw = await client.add_comment("AIR-1", doc)
+    assert (captured["method"], captured["path"]) == ("POST", "/rest/api/3/issue/AIR-1/comment")
+    assert captured["body"] == {"body": doc}
+    assert raw["id"] == "5"
+    await client.aclose()
+
+
+# --- routes.toml: the comments flag ---
+
+
+def _route_site(spec: dict[str, Any]) -> JiraSite:
+    route = _build_jira_route("VLM", spec, MemoryBackend(), ExtStore())
+    adapter = route.backend._adapter  # noqa: SLF001
+    assert isinstance(adapter, JiraAdapter)
+    return adapter._site  # noqa: SLF001
+
+
+def test_route_reads_the_comments_flag_and_defaults_to_local(jira_site: JiraSite) -> None:
+    spec = {"base_url": jira_site.base_url, "project_keys": ["vlm"]}
+    assert _route_site(spec).comments == "local"
+    assert _route_site({**spec, "comments": "jira"}).comments == "jira"
+
+
+def test_route_refuses_an_unknown_comments_value(jira_site: JiraSite) -> None:
+    spec = {"base_url": jira_site.base_url, "project_keys": ["vlm"], "comments": "maybe"}
+    with pytest.raises(ValueError, match="VLM"):
+        _build_jira_route("VLM", spec, MemoryBackend(), ExtStore())

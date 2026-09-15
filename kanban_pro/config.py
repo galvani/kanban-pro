@@ -148,12 +148,18 @@ def _build_jira_route(
     except KeyError:
         raise ValueError(f"routes.toml: route {name!r} (adapter=jira) needs a base_url") from None
     project_keys = [str(k).strip().upper() for k in spec.get("project_keys", [])]
+    comments = spec.get("comments", "local")
+    if comments not in ("local", "jira"):
+        raise ValueError(
+            f"routes.toml: route {name!r} has comments = {comments!r}; expected local or jira"
+        )
     site = JiraSite(
         base_url=base_url,
         project_keys=project_keys,
         email_env=str(spec.get("email_env", "GITLAB_PRO_JIRA_EMAIL")),
         token_env=str(spec.get("token_env", "GITLAB_PRO_JIRA_TOKEN")),
         poll_minutes=int(spec.get("poll_minutes", 5)),
+        comments=comments,
     )
     backend = AugmentingBackend(JiraAdapter(site), overlay=overlay, ext_store=ext_store)
     keys = frozenset(project_keys)

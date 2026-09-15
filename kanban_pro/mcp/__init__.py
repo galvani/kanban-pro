@@ -1215,7 +1215,13 @@ async def add_comment(
     """Add a comment to a card: pass `card_id` and `body`. `author` (a User id) defaults
     to this connection's actor. `comment={card_id, author, body}` is the older wrapped
     form and still works — pass that OR the flat fields, never both.
-    idempotency_key (reused on retry) prevents duplicate comments."""
+    idempotency_key (reused on retry) prevents duplicate comments.
+    On a Jira-routed board whose route posts comments, the body goes to Jira as plain
+    text, one paragraph per line; `@Name` (first name or full name, diacritics ignored)
+    becomes a real mention when exactly one of the ticket's reporter, assignee or
+    commenters matches, and the returned comment's `ext.mentioned` /
+    `ext.unresolved_mentions` say who was and was not notified — an unresolved name
+    notified nobody."""
     # Flat fields exist because the wrapped-object-only signature was a documented trap:
     # this docstring named card_id/author/body, so callers sent them flat and were refused,
     # and weaker models degraded to `comment="<the text>"` — a bare string, no card named.
@@ -1900,9 +1906,19 @@ def _print_http_config(harness: str, label: str, url: str, key_env: str) -> None
         print(f'http_headers = {{ "Authorization" = "Bearer ${{{key_env}}}" }}')
     elif harness == "opencode":
         print('# merge into opencode.json under "mcp":')
-        print(json.dumps({label: {"type": "remote", "url": url, "enabled": True,
-                                  "headers": {"Authorization": f"Bearer {{env:{key_env}}}"}}},
-                         indent=2))
+        print(
+            json.dumps(
+                {
+                    label: {
+                        "type": "remote",
+                        "url": url,
+                        "enabled": True,
+                        "headers": {"Authorization": f"Bearer {{env:{key_env}}}"},
+                    }
+                },
+                indent=2,
+            )
+        )
     else:
         print("# streamable-HTTP MCP server; send the bearer on every request:")
         print(json.dumps({"url": url, "headers": {"Authorization": f"Bearer ${{{key_env}}}"}}))
@@ -2035,13 +2051,13 @@ def main(default_surface: str = "full") -> None:
         "--url",
         default=None,
         help="with --print-config: register the harness as an HTTP client of the keyed "
-             "daemon at this URL instead of spawning a server over stdio",
+        "daemon at this URL instead of spawning a server over stdio",
     )
     parser.add_argument(
         "--key-env",
         default="KANBAN_PRO_KEY",
         help="with --print-config --url: the environment variable the harness reads its "
-             "bearer key from at connect time (default: KANBAN_PRO_KEY)",
+        "bearer key from at connect time (default: KANBAN_PRO_KEY)",
     )
     parser.add_argument(
         "--install-skills",

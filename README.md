@@ -87,9 +87,10 @@ with which agent did it. Concretely:
 - **Keep your own board *next to* the team's Jira.** Per-board routing (`routes.toml`)
   puts a whitelisted Jira project and your native boards behind the same server, one
   shared change-log and cursor across both — a routed card's id is its Jira key, resolved
-  by shape, nothing to prefix or mount by hand. Read-only toward Jira: a comment or a
-  move on a routed card lands in kanban-pro's own store, never back on the ticket. Trello
-  is not built (🔜).
+  by shape, nothing to prefix or mount by hand. A move on a routed card lands in
+  kanban-pro's own store, never back on the ticket; a comment does too unless the route
+  says `comments = "jira"`, which posts it to the ticket with `@Name` resolved to a real
+  mention. Trello is not built (🔜).
 
 ## Built for harness-driven agentic pipelines
 
@@ -361,10 +362,12 @@ the board API is deliberately separated from where cards are stored, via **adapt
 The scenario that motivates this: your team tracks work in Jira. You point kanban-pro
 at a whitelisted Jira project, and your agents see and discuss real Jira tickets through
 the exact same safe, attributed kanban tools — no agent ever learns the Jira API or
-holds a Jira token. Today that's **read-only toward Jira**: a comment your agent adds
-lands in kanban-pro's own store, merged into `list_comments` alongside Jira's real ones,
-never posted back to the ticket — say so plainly rather than let an agent assume a
-transition or a comment reaches Jira. And where Jira lacks something kanban-pro offers
+holds a Jira token. By default that's **read-only toward Jira**: a comment your agent
+adds lands in kanban-pro's own store, merged into `list_comments` alongside Jira's real
+ones, and no transition reaches the ticket. A route with `comments = "jira"` posts the
+agent's comment to the ticket instead, `@Name` resolved to a real mention when exactly
+one person on the ticket matches — the returned comment says who was notified and who
+was not. And where Jira lacks something kanban-pro offers
 (WIP limits, per-board flow, checklists), kanban-pro **fills the gap itself** — and
 tells you honestly which is which: query `capabilities` and each one reports
 **`native`** (the backend does it), **`polyfilled`** (kanban-pro does it on top), or
@@ -394,8 +397,8 @@ polyfilled comments and relations live in the overlay.* Full breakdown:
   │ WIP + flow enforcement · capability polyfills           │
   └───────┬───────────────────┬────────────────────┬────────┘
      native SQLite         memory              jira
-     (default system      (ephemeral,     (read-only, polled;
-      of record)           for tests)      whitelisted per project)
+     (default system      (ephemeral,     (polled; whitelisted;
+      of record)           for tests)      comments per route)
 ```
 
 Adapters today: **`native`** (the default SQLite system of record), **`memory`**, one
@@ -403,11 +406,12 @@ harness adapter (`hermes` — the pattern for wiring in your own harness's built
 kanban), and **`jira`** — a Jira project is a board, a ticket a card, the card id the
 Jira key. It runs under its own credential-holding process (`keys-pro run --as
 gitlab-pro`, reading a Jira email + API token that never touch a file an agent reads)
-and is **read-only toward Jira**: it polls a whitelisted set of projects into the shared
-change-log, and neither `add_comment` nor a transition nor a field write reaches a real
-ticket — a comment lands in kanban-pro's own store, tagged `ext.origin: "jira"` when
-merged back into `list_comments` alongside Jira's own. All four pass one shared contract
-test suite.
+and is **read-only toward Jira** unless a route says otherwise: it polls a whitelisted
+set of projects into the shared change-log, and neither a transition nor a field write
+reaches a real ticket — a comment lands in kanban-pro's own store, merged back into
+`list_comments` alongside Jira's own (tagged `ext.origin: "jira"`), or is posted to the
+ticket on a route with `comments = "jira"`. All four pass one shared contract test
+suite.
 
 Pick the backend with a **profile** — `--profile default` / `--profile memory` (or
 `KANBAN_PRO_PROFILE`). A profile bundles an adapter with its settings; kanban-pro
@@ -550,7 +554,8 @@ interface can bypass the guards or the audit trail. Directory layout:
 ## Status / Roadmap
 
 **Working today:** the canonical model and port, four adapters behind one contract
-suite (native, memory, hermes, and a read-only Jira adapter, whitelisted per project),
+suite (native, memory, hermes, and a Jira adapter, whitelisted per project, writing
+nothing but a comment and only where a route allows it),
 per-board routing so several of them share one process and one change-log, per-operation
 ACL on top of board scope, the augmenting layer (WIP enforcement, comments/relations
 polyfill, honest capability reporting), the MCP server (51 tools + 9 resources), actor
