@@ -12,6 +12,8 @@ Payloads stay slim (ids + the changed bits) — consumers `get_*` for full state
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from kanban_pro.core.changelog import ChangeEvent, ChangeLog
 from kanban_pro.core.protected import enforce_hold, refuse_held_role, refuse_protected_fields
 from kanban_pro.domain import (
@@ -200,6 +202,7 @@ class RecordingBackend:
             "raised_by": self.actor,
             "for": for_actor,
             "severity": severity,
+            "raised_at": datetime.now(UTC).isoformat(timespec="seconds"),
         }
         card = await self._inner.update_card(card_id, CardPatch(ext={ATTENTION_EXT_KEY: flag}))
         await self._record(

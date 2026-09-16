@@ -101,7 +101,10 @@ async def _attention() -> None:
     )
 
     flagged = await be.raise_attention(card.id, "which auth provider?", for_actor="human:jan")
-    assert flagged.ext[ATTENTION_EXT_KEY] == {
+    flag = dict(flagged.ext[ATTENTION_EXT_KEY])
+    raised_at = flag.pop("raised_at")
+    assert raised_at.startswith("20") and raised_at.endswith("+00:00")
+    assert flag == {
         "reason": "which auth provider?",
         "raised_by": "agent:test",
         "for": "human:jan",

@@ -3301,6 +3301,16 @@ function taskVerdict(card) {
     return { rank: 0, label: "needs you", group: "needs", h: 70, act: true, quiet: false,
              text: detail ? `Waiting on your answer: ${detail}` : sl.text,
              next: sl.next || "" };
+  /* An ask on ANOTHER PERSON is a wait, whatever lane the card sits in — the same row a
+     waiting lane draws, so Jan's own question to Adam is filed under "waiting on someone"
+     and not under "needs you". */
+  if (sl.other) {
+    const idleDays = Math.floor(idleMs / 86400000);
+    return { rank: 1, label: "waiting", group: "waiting", h: 45, act: false, quiet: false,
+             where: askUrl(card, q || need || att, ext["kanban_pro.waiting"]),
+             text: `Waiting on ${who || "someone"}${idleDays ? ` for ${idleDays} day${idleDays === 1 ? "" : "s"}` : ""}${detail ? `: ${detail}` : ""}`,
+             next: idleDays >= 3 ? `chase ${who || "them"}` : "" };
+  }
   if (att || q)
     return { rank: 1, label: "blocked", group: "stuck", h: 45, act: false, quiet: false,
              text: detail ? `Blocked — waiting on ${who || "an agent"}: ${detail}` : sl.text,
@@ -3351,6 +3361,16 @@ function taskVerdict(card) {
                ? "A drafted reply is waiting on your send — review it on the card."
                : `${needCount} open need${needCount > 1 ? "s" : ""} — something only you can supply.`,
              next: "" };
+  }
+  const otherNeed = spActionables(card).find(a => a.type === "need" && askOnOther(needActor(a.n)));
+  if (otherNeed) {
+    const idleDays = Math.floor(idleMs / 86400000);
+    const on = needActor(otherNeed.n).split(":").pop();
+    return { rank: 1, label: "waiting", group: "waiting", h: 45, act: false, quiet: false,
+             where: askUrl(card, otherNeed.n, ext["kanban_pro.waiting"]),
+             text: `Waiting on ${on}${idleDays ? ` for ${idleDays} day${idleDays === 1 ? "" : "s"}` : ""}: `
+               + stripMd(String(otherNeed.n.need || otherNeed.n.text || "")).slice(0, 220),
+             next: idleDays >= 3 ? `chase ${on}` : "" };
   }
   const agentNeed = spActionables(card).find(a => a.type === "need" && !needIsOnHuman(a.n));
   if (agentNeed)
@@ -4040,7 +4060,14 @@ const isOpenNeed = n => !!n && !n.answer
   && !!(n.need || n.text);
 /* Who a need waits on. Unnamed means a human, the same reading a question gets. */
 const needActor = n => String((n && (n.for_actor || n.needed_from)) || "");
-const needIsOnHuman = n => { const w = needActor(n); return !w || /jan|human/.test(w); };
+/* WHO an ask is on. Unnamed, `human`, or anything naming Jan is his; `human:adam`, `human:ivo`
+   or a free-text party ("someone with Strapi CMS access", "AIR-2609 owner") is another
+   person; an `agent:` / `verde:` / role-prefixed actor is a machine. Before this every
+   `human:*` read as "needs you", so a question Jan himself asked Adam sat in his own inbox. */
+const askOnJan = w => !w || /jan/i.test(String(w)) || /^human:?$/i.test(String(w));
+const askOnMachine = w => /^(agent|verde|jira|slack|system|codehost|kanban)[-\w]*:/i.test(String(w || ""));
+const askOnOther = w => !!w && !askOnJan(w) && !askOnMachine(w);
+const needIsOnHuman = n => askOnJan(needActor(n));
 
 /* A question's `options` used to be bare strings only — a decision with no word on what
    happens after you pick one. Each entry is NOW either a str (unchanged) or an object
@@ -4101,13 +4128,13 @@ function statusLine(card, ext, claim, missing) {
     const oq = (wr.questions || []).find(isOpenQuestion) || {};
     const qFor = oq.for_actor || (att && att.for) || "";
     const who = qFor ? String(qFor).split(":").pop() : "you";
-    return { h: 15, act: !qFor || /jan|human/.test(String(qFor)),
+    return { h: 15, act: askOnJan(qFor), other: askOnOther(qFor),
              text: `Blocked — an agent asked a question and is waiting on ${who}. Answer it above and the card resumes.`,
              next: doNext || "", nextActor };
   }
   if (att && (att.severity || "block") === "block") {
     const who = att.for ? String(att.for).split(":").pop() : "you";
-    return { h: 15, act: !att.for || /jan|human/.test(String(att.for)),
+    return { h: 15, act: askOnJan(att.for), other: askOnOther(att.for),
              text: `Blocked — waiting on ${who}: ${short(att.reason)}`,
              next: doNext || "", nextActor };
   }
