@@ -102,6 +102,34 @@ def card_outline(card: Card) -> dict[str, Any]:
     return out
 
 
+#: What a WRITE hands back: the state the caller acts on next — where the card is, who holds
+#: it, what its contract says, whether a flag is up — and never a body. A move that returned
+#: the whole card cost 75KB per call on a card carrying a day of work reports; nothing in the
+#: turn after a move reads those, and a caller that wants one asks for it by name.
+_RECEIPT_EXT = ("kanban_pro.attention", "kanban_pro.claim", "kanban_pro.hold", "verde.project")
+
+
+def card_receipt(card: Card) -> dict[str, Any]:
+    data = card.model_dump(mode="json")
+    ext = data.get("ext") or {}
+    out: dict[str, Any] = {
+        "id": data.get("id"),
+        "title": data.get("title"),
+        "placements": data.get("placements") or [],
+        "assignees": data.get("assignees") or [],
+        "archived": data.get("archived", False),
+        "updated_at": data.get("updated_at"),
+        "checks": [
+            {"key": c.get("key"), "status": c.get("status"), "required": c.get("required", True)}
+            for c in (data.get("checks") or [])
+        ],
+        "ext": {k: ext[k] for k in _RECEIPT_EXT if k in ext},
+        "_receipt": "state only — card_outline(card_id) for the contract and description, "
+                    "card_part(card_id, 'work_report:<section>') for a report body",
+    }
+    return out
+
+
 #: The two stamps a card may carry about its Jira tickets: `jira_ticket` is the card's OWN
 #: ticket (ours, the one written to); `jira_origin` is the ticket it mirrors on somebody else's
 #: tracker. Both are written by whatever mirrors the boards; this only reads them.

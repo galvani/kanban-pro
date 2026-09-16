@@ -1,5 +1,25 @@
 # kanban-pro — Journal
 
+## 2026-09-16 — A write returns a receipt, a read takes `fields`, comments take a `limit`
+
+Jan, reading the morning's spend: *"why this big kanban results? kanban allows for selected
+fields only to be returned. we need to shrink this significantly."* verde's seven wake
+sessions had 3.0MB of tool results across 111 calls, and the shape of it was the server's,
+not his: `move_card`, `update_card`, `raise_attention` and `clear_attention` each handed back
+the WHOLE card — 72–75KB on a card carrying a day of work reports and evidence — for a call
+whose next step reads a placement; `record_work_report` returned the whole report (49KB) for
+one section written; `get_card` had no projection at all (15 calls, 866KB, the most-called
+tool of the month at 2,487); `list_comments` returned every round's report (64KB). He was
+already projecting `list_cards` on all 30 calls — the one tool whose description told him to.
+
+Now every write that returned a `Card` returns a RECEIPT: id, title, placements, assignees,
+archived, updated_at, each check's key/status/required, and the small load-bearing ext
+(attention, claim, hold, project) — under 2KB, with `_receipt` naming where the rest is. The
+work-report writes return the section they wrote plus every section's size. `get_card` takes
+`fields`, projected exactly as `list_cards` does, and its description says to pass it.
+`list_comments` takes `limit` — the newest N, still oldest first. Nothing changes below the
+MCP layer: the core still returns the card, the REST routes and the UI are untouched.
+
 ## 2026-09-15 — A card's open questions ride every chat message
 
 Jan answered the DESIGNDEV-40 question in verde's chat three times and the card recorded

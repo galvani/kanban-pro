@@ -78,9 +78,10 @@ from kanban_pro.core.copy import copy_card as _copy_card
 from kanban_pro.core.finish import (
     finish_card as _finish_card,
 )
+from kanban_pro.core.outline import _size, project_cards
 from kanban_pro.core.outline import card_outline as _card_outline
 from kanban_pro.core.outline import card_part as _card_part
-from kanban_pro.core.outline import project_cards
+from kanban_pro.core.outline import card_receipt as _card_receipt
 from kanban_pro.core.polling import run_poller
 from kanban_pro.core.presets import PRESETS, build_preset_board
 from kanban_pro.core.retention import stale_cards
@@ -605,16 +606,33 @@ async def list_cards(
 
 
 @mcp.tool(annotations=_RO, structured_output=False)
-async def get_card(card_id: str, board_id: str | None = None) -> Card:
+async def get_card(
+    card_id: str, board_id: str | None = None, fields: list[str] | None = None
+) -> Card | dict[str, Any]:
     """Get one card (works for archived cards too).
+
+    PASS `fields`. Without it the whole card is sent, and a card that has been worked carries
+    every work-report section and every check's pasted evidence — 75KB on a card a day old,
+    most of which the next step never reads. `fields` PROJECTS the card the way `list_cards`
+    does: name what you will read (`title`, `placements`, `assignees`, `checks`, or a dotted
+    path into `ext` such as `ext.work_report.handoff` or `ext.kanban_pro.attention`) and only
+    that is sent; `id` always comes. Naming `ext` alone narrows nothing. An unknown top-level
+    name is refused rather than ignored.
 
     `board_id` disambiguates a card id that could belong to more than one board — a routed
     board (e.g. Jira) whose ids can collide with a native board's `seq:`/`prefix:` scheme.
     Pass it when a bare `card_id` call refuses as ambiguous.
 
-    A card carrying a lot of check EVIDENCE can exceed what an agent's bridge will show it —
-    use `card_outline` when you need to be sure you have seen the whole verification contract."""
-    return await _call((await _get_backend()).get_card(card_id, board_id))
+    To be certain you have seen the whole verification contract, `card_outline` names every
+    check and every report section with its size; `card_part` fetches one body."""
+    card = await _call((await _get_backend()).get_card(card_id, board_id))
+    if fields is None:
+        return card
+    try:
+        (row,) = project_cards([card], fields)
+    except KeyError as e:
+        raise ToolError(f"invalid: {e.args[0]}") from e
+    return row
 
 
 @mcp.tool(annotations=_RO, structured_output=False)
@@ -662,7 +680,7 @@ async def create_card(card: Card, idempotency_key: str | None = None) -> Card:
 
 
 @mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
-async def update_card(card_id: str, patch: CardPatch) -> Card:
+async def update_card(card_id: str, patch: CardPatch) -> dict[str, Any]:
     """Partially update a card — only the fields set in `patch` are applied.
 
     NOT for the work report: a patch carrying `ext.work_report` is REFUSED (use
@@ -677,8 +695,10 @@ async def update_card(card_id: str, patch: CardPatch) -> Card:
     held role is refused unless you are a human actor, and an agent may only ADD roles to the
     hold — removing the key or dropping a role from it is refused. A human assigning a held
     role lifts that role.
+
+    Returns a RECEIPT — placements, assignees, check statuses, flags — not the card.
     """
-    return await _call((await _get_backend()).update_card(card_id, patch))
+    return _card_receipt(await _call((await _get_backend()).update_card(card_id, patch)))
 
 
 @mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
@@ -689,7 +709,7 @@ async def record_work_report(
     op: str = "upsert",
     idempotency_key: str | None = None,
 ) -> dict[str, object]:
-    """Update a work_report section/item; return the updated work report.
+    """Update a work_report section/item; return the updated section.
 
     Current state lives in card.ext["work_report"]; every successful call also emits a
     work_report.updated changelog event. Use this instead of rewriting the whole ext
@@ -710,14 +730,26 @@ async def record_work_report(
             idempotency_key=idempotency_key,
         )
     )
-    return dict(card.ext.get("work_report", {}))
+    return _report_section(card, section)
+
+
+def _report_section(card: Card, section: str) -> dict[str, object]:
+    """The section just written, and the size of every other one — a write that returned
+    the whole report cost 50KB a call once a card carried a day of findings."""
+    report = dict(card.ext.get("work_report", {}))
+    return {
+        "section": section,
+        "value": report.get(section),
+        "sections": {k: _size(v) for k, v in report.items() if not k.startswith("_")},
+        "_fetch": "card_part(card_id, 'work_report:<section>')",
+    }
 
 
 @mcp.tool(annotations=_WRITE, structured_output=False)
 async def answer_work_report_question(
     card_id: str, question_id: str, answer: str, hold_roles: list[str] | None = None
 ) -> dict[str, object]:
-    """Answer a work_report question; return the updated work report.
+    """Answer a work_report question; return the updated `questions` section.
 
     `hold_roles` makes the answer BINDING: it writes a dispatch hold on those roles
     (`ext["kanban_pro.hold"]`, reason `"<question id>: <answer>"`), after which no agent can
@@ -731,7 +763,7 @@ async def answer_work_report_question(
             await _get_backend(), card_id, question_id, answer, hold_roles=hold_roles
         )
     )
-    return dict(card.ext.get("work_report", {}))
+    return _report_section(card, "questions")
 
 
 @mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
@@ -739,7 +771,7 @@ async def declare_checks(
     card_id: str,
     checks: list[dict[str, object]],
     idempotency_key: str | None = None,
-) -> Card:
+) -> dict[str, Any]:
     """Declare what a card must VERIFY before it may advance. The card's verification contract.
 
     This is the spec's job, not the worker's — whoever writes the task says what proving it
@@ -751,9 +783,9 @@ async def declare_checks(
     refining the contract mid-flight never resets a check somebody ran green. Checks are the ONLY
     card state that gates the flow — a checklist does not, however many boxes are ticked.
     """
-    return await _call(
+    return _card_receipt(await _call(
         _declare_checks(await _get_backend(), card_id, checks, idempotency_key=idempotency_key)
-    )
+    ))
 
 
 @mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
@@ -763,7 +795,7 @@ async def record_check_result(
     status: str,
     evidence: str,
     idempotency_key: str | None = None,
-) -> Card:
+) -> dict[str, Any]:
     """Record what happened when you ran a declared check. `status` + `evidence`, against a `key`.
 
     status: `passed` (ran, green) · `failed` (red) · `skipped` (chose not to run it) ·
@@ -800,7 +832,7 @@ async def record_check_result(
     was opened for still unverified (AIR-2915). If the contract is wrong, say so; don't route
     around it.
     """
-    return await _call(
+    return _card_receipt(await _call(
         _record_check_result(
             await _get_backend(),
             card_id,
@@ -809,18 +841,18 @@ async def record_check_result(
             evidence,
             idempotency_key=idempotency_key,
         )
-    )
+    ))
 
 
 @mcp.tool(annotations=_DESTRUCTIVE, structured_output=False)
-async def retract_check(card_id: str, key: str, reason: str) -> Card:
+async def retract_check(card_id: str, key: str, reason: str) -> dict[str, Any]:
     """Remove a declared check from a card. Requires a reason; permanently audited.
 
     Dropping a gate is the act that most needs to be visible, so it is never a side effect of
     another write. If you are the one being gated by this check, retracting it is not your call —
     raise_attention and let the actor who declared it decide.
     """
-    return await _call(_retract_check(await _get_backend(), card_id, key, reason))
+    return _card_receipt(await _call(_retract_check(await _get_backend(), card_id, key, reason)))
 
 
 @mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
@@ -833,7 +865,7 @@ async def finish_card(
     reason: str | None = None,
     board_id: str | None = None,
     idempotency_key: str | None = None,
-) -> Card:
+) -> dict[str, Any]:
     """End your turn on a card in ONE call: report + check results + where it goes next.
 
     Prefer this over hand-rolling the sequence. Doing it by hand means eight-plus separate writes
@@ -876,7 +908,7 @@ async def finish_card(
 
     Your claim is released on success.
     """
-    return await _call(
+    return _card_receipt(await _call(
         _finish_card(
             await _get_backend(),
             card_id,
@@ -888,7 +920,7 @@ async def finish_card(
             reason=reason,
             idempotency_key=idempotency_key,
         )
-    )
+    ))
 
 
 @mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
@@ -898,7 +930,7 @@ async def move_card(
     to_column_id: str,
     position: int = 0,
     force: bool = False,
-) -> Card:
+) -> dict[str, Any]:
     """Move a card within a board it's already on (re-column / re-position).
 
     Errors if the card has no placement on to_board_id (use add_placement), or if the
@@ -908,10 +940,12 @@ async def move_card(
     """
     backend = await _get_backend()
     if force and core.unwrap(backend, (core.RecordingBackend, core.AugmentingBackend)):
-        return await _call(
+        return _card_receipt(await _call(
             backend.move_card(card_id, to_board_id, to_column_id, position, force=True)
-        )
-    return await _call(backend.move_card(card_id, to_board_id, to_column_id, position))
+        ))
+    return _card_receipt(
+        await _call(backend.move_card(card_id, to_board_id, to_column_id, position))
+    )
 
 
 @mcp.tool(annotations=_RO, structured_output=False)
@@ -1086,7 +1120,7 @@ async def set_check_gate(board_id: str, column_ids: list[str]) -> Board:
 
 
 @mcp.tool(annotations=_WRITE, structured_output=False)
-async def add_placement(card_id: str, placement: Placement) -> Card:
+async def add_placement(card_id: str, placement: Placement) -> dict[str, Any]:
     """Put a card on an additional board (one placement per board; errors if already on it).
 
     This is how a board takes on work that lives on another board — it SHARES the card
@@ -1096,7 +1130,7 @@ async def add_placement(card_id: str, placement: Placement) -> Card:
     two states — one claim and one work report per card — so don't place a card someone else
     is actively working. See SPEC decision 4.
     """
-    return await _call((await _get_backend()).add_placement(card_id, placement))
+    return _card_receipt(await _call((await _get_backend()).add_placement(card_id, placement)))
 
 
 @mcp.tool(annotations=_WRITE, structured_output=False)
@@ -1128,16 +1162,16 @@ async def copy_card(
 
 
 @mcp.tool(annotations=_WRITE, structured_output=False)
-async def remove_placement(card_id: str, board_id: str) -> Card:
+async def remove_placement(card_id: str, board_id: str) -> dict[str, Any]:
     """Take a card off one board (its other placements stay). The last placement can't
     be removed — archive_card instead."""
-    return await _call((await _get_backend()).remove_placement(card_id, board_id))
+    return _card_receipt(await _call((await _get_backend()).remove_placement(card_id, board_id)))
 
 
 @mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
-async def archive_card(card_id: str) -> Card:
+async def archive_card(card_id: str) -> dict[str, Any]:
     """Archive a card (soft, recoverable — the default way to remove one)."""
-    return await _call((await _get_backend()).archive_card(card_id))
+    return _card_receipt(await _call((await _get_backend()).archive_card(card_id)))
 
 
 @mcp.tool(annotations=_WRITE, structured_output=False)
@@ -1206,9 +1240,9 @@ async def archive_stale(
 
 
 @mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
-async def unarchive_card(card_id: str) -> Card:
+async def unarchive_card(card_id: str) -> dict[str, Any]:
     """Restore an archived card."""
-    return await _call((await _get_backend()).unarchive_card(card_id))
+    return _card_receipt(await _call((await _get_backend()).unarchive_card(card_id)))
 
 
 @mcp.tool(annotations=_DESTRUCTIVE, structured_output=False)
@@ -1222,9 +1256,14 @@ async def delete_card(card_id: str) -> str:
 
 
 @mcp.tool(annotations=_RO, structured_output=False)
-async def list_comments(card_id: str) -> list[Comment]:
-    """List a card's comments."""
-    return await _call((await _get_backend()).list_comments(card_id))
+async def list_comments(card_id: str, limit: int = 0) -> list[Comment]:
+    """List a card's comments, oldest first.
+
+    PASS `limit` — the NEWEST `limit` comments, still oldest first. A worked card carries
+    every round's report as a comment, 60KB and more; what a reader wants after a wake is
+    the last few. `0` (the default) returns them all."""
+    rows = await _call((await _get_backend()).list_comments(card_id))
+    return rows[-limit:] if limit > 0 else rows
 
 
 @mcp.tool(annotations=_WRITE, structured_output=False)
@@ -1397,7 +1436,7 @@ async def raise_attention(
     reason: str,
     for_actor: str | None = None,
     severity: str = "block",
-) -> Card:
+) -> dict[str, Any]:
     """Flag a card as needing a decision or input (e.g. a question only a human or a
     specific agent can answer). Routable: the change-log event carries the reason, the
     target actor and the severity, so notifier agents DM the right party. Put the actual
@@ -1413,15 +1452,17 @@ async def raise_attention(
     Do not use warn/info for something you actually need answered: nobody is required to
     act on them, and the card will move on without you."""
     backend = await _get_backend()
-    return await _call(_recording(backend).raise_attention(card_id, reason, for_actor, severity))
+    return _card_receipt(
+        await _call(_recording(backend).raise_attention(card_id, reason, for_actor, severity))
+    )
 
 
 @mcp.tool(annotations=_WRITE, structured_output=False)
-async def clear_attention(card_id: str, resolution: str | None = None) -> Card:
+async def clear_attention(card_id: str, resolution: str | None = None) -> dict[str, Any]:
     """Clear a card's attention flag (question answered / decision made). Put the
     answer in a comment; `resolution` is a one-liner for the event stream."""
     backend = await _get_backend()
-    return await _call(_recording(backend).clear_attention(card_id, resolution))
+    return _card_receipt(await _call(_recording(backend).clear_attention(card_id, resolution)))
 
 
 # --- change feed (decision 9 pull surface; WS/MCP push land with the UI) ---

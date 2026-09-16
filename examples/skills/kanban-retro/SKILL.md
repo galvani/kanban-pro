@@ -310,7 +310,7 @@ Rules for the entries you propose:
 - `add_comment(card_id?, body?, author?, comment?, idempotency_key?)` — Add a comment to a card: pass `card_id` and `body`. `author` (a User id) defaults
 - `add_placement(card_id, placement)` — Put a card on an additional board (one placement per board; errors if already on it).
 - `add_relation(relation, idempotency_key?)` — Link two cards with a typed relation. Subtask = kind 'child' from parent card.
-- `answer_work_report_question(card_id, question_id, answer, hold_roles?)` — Answer a work_report question; return the updated work report.
+- `answer_work_report_question(card_id, question_id, answer, hold_roles?)` — Answer a work_report question; return the updated `questions` section.
 - `archive_card(card_id)` — Archive a card (soft, recoverable — the default way to remove one).
 - `archive_stale(board_id, days?, categories?, dry_run?)` — Archive cards on this board that nobody has touched in `days`, and report which.
 - `capabilities(board_id?)` — Per-capability fulfilment: `native`, `polyfilled`, or `unavailable` (SPEC decision 2).
@@ -331,14 +331,14 @@ Rules for the entries you propose:
 - `delete_relation(relation_id)` — Delete a relation permanently.
 - `finish_card(card_id, outcome, report?, checks?, next_role?, reason?, board_id?, idempotency_key?)` — End your turn on a card in ONE call: report + check results + where it goes next.
 - `get_board(board_id)` — Get one board (includes its columns and label registry).
-- `get_card(card_id, board_id?)` — Get one card (works for archived cards too).
+- `get_card(card_id, board_id?, fields?)` — Get one card (works for archived cards too).
 - `heartbeat_claim(card_id, ttl_seconds?, owner?)` — Renew your live lease on a card while still working it. `owner` must match
 - `init_board(board_id, name?, preset?, id_scheme?, anonymous_writes?)` — Onboard a NEW board pre-seeded from a preset — columns + a matching workflow, built
 - `list_boards()` — List all boards.
 - `list_cards(board_id, include_archived?, fields?)` — List a board's cards. Archived cards are hidden unless include_archived=true
 - `list_changes(since?, limit?)` — Change feed: every recorded write after cursor `since` (audit trail + sync).
 - `list_columns(board_id)` — List a board's columns (name, order, semantic category, wip_limit).
-- `list_comments(card_id)` — List a card's comments.
+- `list_comments(card_id, limit?)` — List a card's comments, oldest first.
 - `list_flows()` — Every board's workflow — the allowed column->column moves (by column id) that
 - `list_relations(card_id)` — List a card's typed relations (blocks, parent/child, duplicates, ...).
 - `list_transitions(card_id, board_id?)` — What moves are legal for this card right now, and under which resolved flow.
@@ -346,7 +346,7 @@ Rules for the entries you propose:
 - `move_card(card_id, to_board_id, to_column_id, position?, force?)` — Move a card within a board it's already on (re-column / re-position).
 - `raise_attention(card_id, reason, for_actor?, severity?)` — Flag a card as needing a decision or input (e.g. a question only a human or a
 - `record_check_result(card_id, key, status, evidence, idempotency_key?)` — Record what happened when you ran a declared check. `status` + `evidence`, against a `key`.
-- `record_work_report(card_id, section, item, op?, idempotency_key?)` — Update a work_report section/item; return the updated work report.
+- `record_work_report(card_id, section, item, op?, idempotency_key?)` — Update a work_report section/item; return the updated section.
 - `release_claim(card_id, owner?)` — Release your lease (done or giving up). `owner` overrides the actor
 - `remove_placement(card_id, board_id)` — Take a card off one board (its other placements stay). The last placement can't
 - `retract_check(card_id, key, reason)` — Remove a declared check from a card. Requires a reason; permanently audited.

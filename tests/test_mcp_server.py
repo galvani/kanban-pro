@@ -309,6 +309,40 @@ async def _record_work_report_updates_current_state_and_changelog() -> None:
     }
 
 
+async def _writes_return_a_receipt_and_reads_project() -> None:
+    """One orchestrator's day: 14 writes returned the whole card, 72-75KB each, and 15
+    unprojected get_card calls another 866KB — half the context of every wake session."""
+    board, card = await _make_board_with_card()
+    big = "x" * 20_000
+    await kmcp.record_work_report(card.id, "findings", {"id": "f1", "text": big})
+    written = await kmcp.record_work_report(card.id, "handoff", {"id": "h", "text": "take it"})
+    assert written["section"] == "handoff" and written["value"]["text"] == "take it"
+    assert written["sections"]["findings"] > 20_000
+    assert big not in json.dumps(written["value"])
+    moved = await kmcp.move_card(card.id, board.id, board.columns[0].id, 3)
+    assert moved["id"] == card.id and moved["placements"][0]["position"] == 3
+    assert big not in json.dumps(moved) and len(json.dumps(moved)) < 2_000
+    assert moved["_receipt"].startswith("state only")
+    flagged = await kmcp.raise_attention(card.id, "look", "human:jan", "block")
+    assert flagged["ext"]["kanban_pro.attention"]["reason"] == "look"
+    assert len(json.dumps(flagged)) < 2_000
+    slim = await kmcp.get_card(card.id, fields=["title", "ext.work_report.handoff"])
+    assert slim == {"id": card.id, "title": card.title,
+                    "ext": {"work_report": {"handoff": written["value"]}}}
+    assert isinstance(await kmcp.get_card(card.id), Card)
+    with pytest.raises(ToolError, match=r"^invalid: "):
+        await kmcp.get_card(card.id, fields=["titel"])
+    for i in range(4):
+        await kmcp.add_comment(card.id, f"round {i}", "verde:reviewer")
+    last = await kmcp.list_comments(card.id, limit=2)
+    assert [c.body for c in last] == ["round 2", "round 3"]
+    assert len(await kmcp.list_comments(card.id)) == 4
+
+
+def test_writes_return_a_receipt_and_reads_project() -> None:
+    asyncio.run(_writes_return_a_receipt_and_reads_project())
+
+
 def test_record_work_report_updates_current_state_and_changelog() -> None:
     asyncio.run(_record_work_report_updates_current_state_and_changelog())
 
