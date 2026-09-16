@@ -105,6 +105,8 @@ class FakeJiraClient:
         self.search_results: list[dict[str, Any]] = []
         self.comments: dict[str, list[dict[str, Any]]] = {}
         self.posted: list[tuple[str, dict[str, Any]]] = []
+        # project key -> the users Jira's assignable search would return
+        self.project_people: dict[str, list[tuple[str, str]]] = {}
 
     async def project_statuses(self, key: str) -> list[dict[str, Any]]:
         self.calls.append(("project_statuses", (key,)))
@@ -124,6 +126,15 @@ class FakeJiraClient:
         self.calls.append(("create_issue", (project_key,)))
         self.posted.append((project_key, fields))
         return {"id": "10009", "key": f"{project_key}-9", "self": "https://x/10009"}
+
+    async def assignable_users(self, project_key: str, query: str) -> list[tuple[str, str]]:
+        self.calls.append(("assignable_users", (project_key, query)))
+        q = query.casefold()
+        return [
+            (account_id, name)
+            for account_id, name in self.project_people.get(project_key, [])
+            if name.casefold().startswith(q)
+        ]
 
     async def add_comment(self, key: str, body: dict[str, Any]) -> dict[str, Any]:
         self.calls.append(("add_comment", (key,)))
@@ -548,6 +559,62 @@ async def _ambiguous(client: FakeJiraClient) -> None:
     posted = await adapter.accept_comment(Comment(card_id="AIR-1", author="a", body="@Ivo ahoj"))
     assert client.posted[0][1]["content"][0]["content"] == [{"type": "text", "text": "@Ivo ahoj"}]
     assert posted.ext["mentioned"] == [] and posted.ext["unresolved_mentions"] == ["@Ivo"]
+    assert posted.ext["ambiguous_mentions"] == {"@Ivo": ["Ivo Polášek", "Ivo Svoboda"]}
+
+
+def test_accept_comment_resolves_a_name_the_ticket_lacks_against_the_project(
+    client: FakeJiraClient,
+) -> None:
+    asyncio.run(_project_pool(client))
+
+
+async def _project_pool(client: FakeJiraClient) -> None:
+    """Everyone on the ticket is Jan; the customer's contact who must confirm the
+    estimate has never touched it. The project's people are the second pool, a first
+    name two of them share resolves to nobody — named — and the full name resolves."""
+    site = JiraSite(base_url="https://x", project_keys=["AIR"], writes=["comments"])
+    adapter = JiraAdapter(site, cast(JiraClient, client))
+    raw = _issue("AIR-1", status=_status("1", "To Do", "new"))
+    raw["fields"]["reporter"] = {"displayName": "Jan Kozák", "accountId": "acc-jan"}
+    raw["fields"]["assignee"] = {"displayName": "Jan Kozák", "accountId": "acc-jan"}
+    raw["fields"]["comment"] = {"comments": []}
+    client.issues["AIR-1"] = raw
+    client.project_people["AIR"] = [
+        ("acc-ivo-ghost", "ivo"),
+        ("acc-ivo", "Ivo Polášek"),
+        ("acc-adela", "Adéla Kopřivová"),
+    ]
+
+    posted = await adapter.accept_comment(Comment(card_id="AIR-1", author="a", body="@Ivo, odhad"))
+    assert ("assignable_users", ("AIR", "Ivo")) in client.calls
+    assert client.posted[0][1]["content"][0]["content"] == [{"type": "text", "text": "@Ivo, odhad"}]
+    assert posted.ext["unresolved_mentions"] == ["@Ivo"]
+    assert posted.ext["ambiguous_mentions"] == {"@Ivo": ["ivo", "Ivo Polášek"]}
+
+    posted = await adapter.accept_comment(
+        Comment(card_id="AIR-1", author="a", body="@Ivo Polasek, odhad")
+    )
+    nodes = client.posted[1][1]["content"][0]["content"]
+    assert nodes[0] == {"type": "mention", "attrs": {"id": "acc-ivo"}}
+    assert nodes[1] == {"type": "text", "text": ", odhad"}
+    assert posted.ext["mentioned"] == ["Ivo Polášek"]
+    assert posted.ext["unresolved_mentions"] == [] and posted.ext["ambiguous_mentions"] == {}
+
+
+def test_accept_comment_prefers_the_person_on_the_ticket_over_the_project(
+    client: FakeJiraClient,
+) -> None:
+    asyncio.run(_ticket_first(client))
+
+
+async def _ticket_first(client: FakeJiraClient) -> None:
+    site = JiraSite(base_url="https://x", project_keys=["AIR"], writes=["comments"])
+    adapter = JiraAdapter(site, cast(JiraClient, client))
+    client.issues["AIR-1"] = _issue_with_people("AIR-1")
+    client.project_people["AIR"] = [("acc-ivo-ghost", "ivo"), ("acc-ivo", "Ivo Polášek")]
+    posted = await adapter.accept_comment(Comment(card_id="AIR-1", author="a", body="@Ivo ok"))
+    assert posted.ext["mentioned"] == ["Ivo Polášek"]
+    assert not [c for c in client.calls if c[0] == "assignable_users"]
 
 
 def test_accept_comment_refuses_an_empty_body_before_any_call(client: FakeJiraClient) -> None:

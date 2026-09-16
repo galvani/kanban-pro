@@ -287,6 +287,22 @@ class JiraClient:
             if not page or start >= int(data.get("total", 0)):
                 return out
 
+    async def assignable_users(self, project_key: str, query: str) -> list[tuple[str, str]]:
+        """(accountId, displayName) of the users Jira would let a caller assign an issue
+        to in this project whose name or e-mail starts with `query` — the people on the
+        project, as opposed to the people on one ticket. Jira matches the prefix
+        itself, so a bare first name is the right query and `_match` narrows it."""
+        resp = await self._request(
+            "GET",
+            "/rest/api/3/user/assignable/search",
+            params={"project": project_key, "query": query, "maxResults": 50},
+        )
+        return [
+            (str(u.get("accountId") or ""), str(u.get("displayName") or ""))
+            for u in resp.json()
+            if u.get("accountId") and u.get("active", True)
+        ]
+
     async def add_comment(self, key: str, body: dict[str, Any]) -> dict[str, Any]:
         """POST one comment; `body` is an ADF document (see `text_to_adf`)."""
         resp = await self._request("POST", f"/rest/api/3/issue/{key}/comment", json={"body": body})

@@ -1,5 +1,19 @@
 # kanban-pro — Journal
 
+## 2026-09-16 — a name the ticket lacks is looked up among the project's people
+
+Jan: *"⚠️ @Ivo matched nobody on AIR-2957 — the comment is up but notified nobody"*. The
+estimate went out through codehost-pro (AIR is not a board here yet), but this adapter's
+resolver is the same one and had the same bound: the ticket's reporter, assignee and
+commenters, and on a ticket Jan filed and holds himself that is Jan three times over.
+
+`accept_comment` now consults two pools in turn: the ticket's people, then the project's
+assignable users (`/user/assignable/search?project=`) for a token none of them carries.
+Exactly one match or the token stays literal. The customer's site has two Ivos — `ivo`, an
+account with no ticket ever, beside `Ivo Polášek` — so a bare `@Ivo` on a ticket Ivo has not
+touched is ambiguous by name; `ext.ambiguous_mentions` names the collision, and the full
+name resolves. Same change in codehost-pro (`0299a28`).
+
 ## 2026-09-16 — A write returns a receipt, a read takes `fields`, comments take a `limit`
 
 Jan, reading the morning's spend: *"why this big kanban results? kanban allows for selected

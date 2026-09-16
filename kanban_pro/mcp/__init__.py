@@ -1280,10 +1280,11 @@ async def add_comment(
     idempotency_key (reused on retry) prevents duplicate comments.
     On a Jira-routed board whose route posts comments, the body goes to Jira as plain
     text, one paragraph per line; `@Name` (first name or full name, diacritics ignored)
-    becomes a real mention when exactly one of the ticket's reporter, assignee or
-    commenters matches, and the returned comment's `ext.mentioned` /
-    `ext.unresolved_mentions` say who was and was not notified — an unresolved name
-    notified nobody."""
+    becomes a real mention when exactly one person matches — the ticket's reporter,
+    assignee or commenters first, else the project's assignable users — and the
+    returned comment's `ext.mentioned` / `ext.unresolved_mentions` say who was and was
+    not notified; an unresolved name notified nobody, and `ext.ambiguous_mentions`
+    names the people a first name collided on, where the full name resolves."""
     # Flat fields exist because the wrapped-object-only signature was a documented trap:
     # this docstring named card_id/author/body, so callers sent them flat and were refused,
     # and weaker models degraded to `comment="<the text>"` — a bare string, no card named.

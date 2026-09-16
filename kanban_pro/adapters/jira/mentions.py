@@ -2,9 +2,10 @@
 
 A comment a reader wrote as "@Ivo" is words to Jira and notifies nobody; the token
 `[~accountid:<id>]` is what `text_to_adf` turns into a mention node. Resolution is
-bounded to the issue's own reporter, assignee and commenters — never a site-wide user
-search — and a name that matches nobody, or more than one person, stays as written,
-because a wrong person notified is worse than nobody.
+bounded to two pools the adapter consults in turn — the issue's own reporter, assignee
+and commenters, then the project's assignable users — never a site-wide search — and a
+name that matches nobody, or more than one person, stays as written, because a wrong
+person notified is worse than nobody.
 """
 
 from __future__ import annotations
@@ -72,4 +73,19 @@ def resolve_mentions(text: str, people: list[tuple[str, str]]) -> tuple[str, lis
     return _NAME_MENTION_RE.sub(swap, text), mentioned, unresolved
 
 
-__all__ = ["people_on_issue", "resolve_mentions"]
+def ambiguous_mentions(
+    unresolved: list[str], people: list[tuple[str, str]]
+) -> dict[str, list[str]]:
+    """Of the tokens `resolve_mentions` left literal, the ones that matched MORE than
+    one person, with the names that collided — the caller's line to whoever wrote
+    `@Ivo` on a site with two Ivos, since "matched nobody" sends them looking for a
+    typo. A token that matched nobody is absent."""
+    out: dict[str, list[str]] = {}
+    for token in unresolved:
+        hits = _match(token.lstrip("@"), people)
+        if len(hits) > 1:
+            out[token] = [name for _, name in hits]
+    return out
+
+
+__all__ = ["ambiguous_mentions", "people_on_issue", "resolve_mentions"]

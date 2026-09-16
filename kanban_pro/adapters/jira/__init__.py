@@ -36,7 +36,11 @@ from kanban_pro.adapters.jira.client import (
     build_delta_jql,
     text_to_adf,
 )
-from kanban_pro.adapters.jira.mentions import people_on_issue, resolve_mentions
+from kanban_pro.adapters.jira.mentions import (
+    ambiguous_mentions,
+    people_on_issue,
+    resolve_mentions,
+)
 from kanban_pro.domain import Board, Card, Column, Comment
 from kanban_pro.ports import (
     AcceptsComments,
@@ -175,7 +179,11 @@ class JiraAdapter(BaseAdapter):
         )
 
     async def accept_comment(self, comment: Comment) -> Comment:
-        """Post the comment to the ticket, `@Name` resolved against the people on it."""
+        """Post the comment to the ticket, `@Name` resolved in two pools: the people on
+        the ticket, and for a token none of them carries, the project's assignable
+        users — the ticket a reply belongs on is not always one its addressee has
+        touched. Exactly one match in the pool consulted, or the token stays literal;
+        a name two people share is reported in `ext.ambiguous_mentions` with both."""
         key = comment.card_id
         project_key = self._project_of_card(key)
         if not comment.body.strip():
@@ -183,7 +191,19 @@ class JiraAdapter(BaseAdapter):
         raw_issue = await self._client.issue(key, fields="reporter,assignee,comment")
         if raw_issue is None:
             raise NotFound(f"no such card {key!r}")
-        text, mentioned, unresolved = resolve_mentions(comment.body, people_on_issue(raw_issue))
+        people = people_on_issue(raw_issue)
+        text, mentioned, unresolved = resolve_mentions(comment.body, people)
+        if unresolved:
+            known = {account_id for account_id, _ in people}
+            for token in unresolved:
+                for account_id, name in await self._client.assignable_users(
+                    project_key, token.lstrip("@").split()[0]
+                ):
+                    if account_id not in known:
+                        known.add(account_id)
+                        people.append((account_id, name))
+            text, more, unresolved = resolve_mentions(text, people)
+            mentioned.extend(more)
         raw = await self._client.add_comment(key, text_to_adf(text))
         self._cards_cache.pop(project_key, None)
         posted = mapping.comment(raw, key)
@@ -193,6 +213,7 @@ class JiraAdapter(BaseAdapter):
                     **posted.ext,
                     "mentioned": mentioned,
                     "unresolved_mentions": unresolved,
+                    "ambiguous_mentions": ambiguous_mentions(unresolved, people),
                     "url": f"{self._site.base_url.rstrip('/')}/browse/{key}"
                     f"?focusedCommentId={posted.ext['jira_comment_id']}",
                 }
