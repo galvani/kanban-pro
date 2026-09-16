@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from typing import Any, get_origin
 
-from kanban_pro.domain import Card
+from kanban_pro.domain import Card, Comment
 
 #: Kept whole because an agent has to reason about them, not merely list them. `description` is
 #: the spec; dropping it would trade one blindness for another.
@@ -221,6 +221,13 @@ MAPPING_FIELDS: frozenset[str] = frozenset(
     name for name, f in Card.model_fields.items() if get_origin(f.annotation) is dict
 )
 
+#: A field `list_cards` computes on request rather than reads off the card: the newest comment,
+#: as `{author, created_at, head}` (`head` is its first line), or null on a card without one.
+#: A reader whose question per card is "has anyone spoken since I last did?" answers it from
+#: the listing instead of one `list_comments` round trip per card — jay's board review was
+#: twenty such trips, each a model call over the whole transcript, every wake.
+LAST_COMMENT = "last_comment"
+
 
 def _narrow(value: Any, paths: list[tuple[str, ...]]) -> dict[str, Any]:
     """`value` carrying only the named sub-paths.
@@ -303,7 +310,7 @@ def project_cards(cards: list[Card], fields: list[str]) -> list[dict[str, Any]]:
         else:
             nested.setdefault(parts[0], []).append(tuple(parts[1:]))
 
-    unknown = sorted((whole | set(nested)) - CARD_FIELDS)
+    unknown = sorted((whole | set(nested)) - CARD_FIELDS - {LAST_COMMENT})
     if unknown:
         raise KeyError(
             f"no such card field(s): {', '.join(unknown)}; "
@@ -316,7 +323,7 @@ def project_cards(cards: list[Card], fields: list[str]) -> list[dict[str, Any]]:
             f"a dotted path narrows one of: {', '.join(sorted(MAPPING_FIELDS))}"
         )
 
-    keep = whole | set(nested) | {"id"}
+    keep = (whole | set(nested) | {"id"}) - {LAST_COMMENT}
     out = [c.model_dump(mode="json", include=keep) for c in cards]
     for root, paths in nested.items():
         if root in whole:  # `ext` and `ext.a` together: the whole field wins
@@ -324,3 +331,15 @@ def project_cards(cards: list[Card], fields: list[str]) -> list[dict[str, Any]]:
         for card in out:
             card[root] = _narrow(card.get(root) or {}, paths)
     return out
+
+
+def last_comment(comments: list[Comment]) -> dict[str, Any] | None:
+    """The `last_comment` projection of one card's comments, newest by `created_at`."""
+    if not comments:
+        return None
+    last = max(comments, key=lambda c: c.created_at.isoformat() if c.created_at else "")
+    return {
+        "author": last.author,
+        "created_at": last.created_at.isoformat() if last.created_at else None,
+        "head": last.body.strip().splitlines()[0] if last.body.strip() else "",
+    }

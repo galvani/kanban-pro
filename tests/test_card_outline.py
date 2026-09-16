@@ -244,8 +244,9 @@ def test_a_dotted_path_narrows_ext_to_one_subtree():
         ["title", "placements", "ext.work_report.handoff"],
     )
 
-    assert got[0]["ext"] == {"work_report": {"handoff": {"branch": "chore/LETU-371/x",
-                                                        "mr_state": "open"}}}
+    assert got[0]["ext"] == {
+        "work_report": {"handoff": {"branch": "chore/LETU-371/x", "mr_state": "open"}}
+    }
 
 
 def test_naming_ext_alone_narrows_nothing_and_a_path_is_the_difference():
@@ -257,8 +258,9 @@ def test_naming_ext_alone_narrows_nothing_and_a_path_is_the_difference():
 
     board = [_watched(f"c{i}", branch=f"b{i}", mr_state="open", ext_kb=50) for i in range(21)]
     named_whole = len(json.dumps(project_cards(board, ["title", "placements", "ext"])))
-    by_path = len(json.dumps(
-        project_cards(board, ["title", "placements", "ext.work_report.handoff"])))
+    by_path = len(
+        json.dumps(project_cards(board, ["title", "placements", "ext.work_report.handoff"]))
+    )
 
     assert named_whole > 1024 * 1024, "the fixture must reach the ceiling that broke mr-watch"
     assert by_path < 5_000

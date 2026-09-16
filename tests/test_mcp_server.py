@@ -790,3 +790,35 @@ def test_a_bind_address_that_is_taken_says_so_and_stops() -> None:
         port = taken.getsockname()[1]
         with pytest.raises(SystemExit, match=f"127.0.0.1:{port}"):
             kmcp._listen("127.0.0.1", port)
+
+
+async def _last_comment_rides_the_listing() -> None:
+    """One `list_cards` answers "has anyone spoken since I last did?" for every card — the
+    question jay's board review used to ask with one `list_comments` round trip per card."""
+    board, judged = await _make_board_with_card()
+    fresh = await kmcp.create_card(Card(
+        title="fresh", placements=[Placement(board_id=board.id, column_id=board.columns[0].id)]))
+    silent = await kmcp.create_card(Card(
+        title="silent", placements=[Placement(board_id=board.id, column_id=board.columns[0].id)]))
+    await kmcp.add_comment(judged.id, "arrival\nbody", "estes")
+    await kmcp.add_comment(judged.id, "reaction: none\nnothing to send", "agent:jay")
+    await kmcp.add_comment(fresh.id, "reaction: reply\n---\ndraft", "agent:jay")
+    await kmcp.add_comment(fresh.id, "another mail folded on", "estes")
+
+    rows = {r["id"]: r for r in await kmcp.list_cards(board.id, fields=["title", "last_comment"])}
+    assert set(rows[judged.id]) == {"id", "title", "last_comment"}
+    assert rows[judged.id]["last_comment"]["author"] == "agent:jay"
+    assert rows[judged.id]["last_comment"]["head"] == "reaction: none"
+    assert rows[judged.id]["last_comment"]["created_at"]
+    assert rows[fresh.id]["last_comment"]["author"] == "estes"
+    assert rows[fresh.id]["last_comment"]["head"] == "another mail folded on"
+    assert rows[silent.id]["last_comment"] is None
+
+    plain = await kmcp.list_cards(board.id, fields=["title"])
+    assert all("last_comment" not in r for r in plain)
+    with pytest.raises(ToolError, match="invalid"):
+        await kmcp.list_cards(board.id, fields=["last_comments"])
+
+
+def test_last_comment_rides_the_listing() -> None:
+    asyncio.run(_last_comment_rides_the_listing())

@@ -78,7 +78,7 @@ from kanban_pro.core.copy import copy_card as _copy_card
 from kanban_pro.core.finish import (
     finish_card as _finish_card,
 )
-from kanban_pro.core.outline import _size, project_cards
+from kanban_pro.core.outline import LAST_COMMENT, _size, last_comment, project_cards
 from kanban_pro.core.outline import card_outline as _card_outline
 from kanban_pro.core.outline import card_part as _card_part
 from kanban_pro.core.outline import card_receipt as _card_receipt
@@ -593,16 +593,27 @@ async def list_cards(
     reporting only "SSE stream ended without a response". A 21-card board reached it. Two
     fields instead of all of them is the difference between a call that works for years and
     one that dies on a Tuesday.
+
+    `last_comment` is a field the listing COMPUTES: each card's newest comment as
+    `{author, created_at, head}` (`head` is its first line), null on a card without one.
+    Name it when your question per card is "has anyone spoken since I last did?" — it
+    answers for the whole board in this one call, where `list_comments` per card is one
+    round trip, and one model turn, per card.
     """
-    cards = await _call((await _get_backend()).list_cards(board_id, include_archived))
+    be = await _get_backend()
+    cards = await _call(be.list_cards(board_id, include_archived))
     if fields is None:
         return cards
     try:
-        return project_cards(cards, fields)
+        rows = project_cards(cards, fields)
     except KeyError as e:
         # `card_part` refuses an unknown part the same way. Surfaced as `invalid` so the
         # caller sees a canonical code rather than a bare KeyError's repr.
         raise ToolError(f"invalid: {e.args[0]}") from e
+    if LAST_COMMENT in fields:
+        for row in rows:
+            row[LAST_COMMENT] = last_comment(await _call(be.list_comments(row["id"])))
+    return rows
 
 
 @mcp.tool(annotations=_RO, structured_output=False)
