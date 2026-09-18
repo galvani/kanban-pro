@@ -3674,9 +3674,12 @@ function spActionables(card, board) {
   const att = ext["kanban_pro.attention"];
   // a flag raised FOR an open question is the same ask twice: the answer clears the flag, so the
   // question is the item and the flag stays context
-  const asks = items.map(a => stripMd(String(a.q.question || a.q.text || "")).slice(0, 80).toLowerCase()).filter(Boolean);
-  const reason = att ? stripMd(String(att.reason || "")).toLowerCase() : "";
-  const flagIsQuestion = asks.some(a => a.length > 20 && reason.includes(a));
+  const words = t => stripMd(String(t || "")).toLowerCase().match(/[a-z0-9"']{3,}/g) || [];
+  const reasonWords = new Set(att ? words(att.reason) : []);
+  const flagIsQuestion = items.some(a => {
+    const w = words(a.q.question || a.q.text).slice(0, 15);
+    return w.length >= 6 && w.filter(x => reasonWords.has(x)).length >= w.length * 0.7;
+  });
   if (att && (att.severity || "block") === "block" && !flagIsQuestion) items.push({ type: "attention", att });
   const ho = wr.handoff && typeof wr.handoff === "object" ? wr.handoff : {};
   const pc = ho.proposed_comment;
