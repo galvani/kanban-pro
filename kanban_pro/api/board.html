@@ -1693,6 +1693,17 @@
   .sp-mastMoves .sp-actionGroup { display: inline; }
   .sp-mastMoves .sp-sideBtn { padding: 3px 10px; font-size: 12px; }
   .sp-mastMoves .lfForce { height: 28px; font-size: 11.5px; }
+  .sp-moreMoves { background: none; border: 1px dashed var(--border); color: var(--dim); border-radius: 8px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+  .sp-moreMoves:hover, .sp-moreMoves.on { color: var(--text); border-style: solid; }
+  .sp-moveTray { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 2px; padding: 8px 10px;
+    border: 1px solid var(--border); border-radius: 10px; background: oklch(0.2 0.01 250 / 0.6); animation: spTrayIn .16s ease-out; }
+  .sp-moveTray .sp-actionGroup { display: inline; }
+  .sp-moveTray .sp-sideBtn { padding: 3px 10px; font-size: 12px; }
+  .sp-moveTray .lfForce { height: 28px; font-size: 11.5px; }
+  .sp-moveTray[hidden] { display: none; }
+  body.spCtrl .sp-moveTray[hidden] { display: flex; }
+  @keyframes spTrayIn { from { opacity: 0; transform: translateY(-4px); } }
+  @media (prefers-reduced-motion: reduce) { .sp-moveTray { animation: none; } }
   .sp-asg { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .sp-asg select { font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--panel); color: var(--text); border: 1px solid var(--border-hi); }
   .sp-overallSince { font-size: 11.5px; color: var(--dim); margin-top: 4px; }
@@ -4313,6 +4324,10 @@ function addChatMention(card) {
   setChatMentions([...chatMentions, card]);
   toast(`tagged for your next message: ${shortRef(card.title) || card.id.slice(0, 8)}`);
 }
+// the tray also shows while Ctrl is held, so a force move is one gesture: hold, click
+document.addEventListener("keydown", ev => { if (ev.key === "Control" && pageCardId) document.body.classList.add("spCtrl"); });
+document.addEventListener("keyup", ev => { if (ev.key === "Control") document.body.classList.remove("spCtrl"); });
+window.addEventListener("blur", () => document.body.classList.remove("spCtrl"));
 function initChatDock() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(CHAT_DOCK_KEY)) || {}; } catch {}
@@ -8559,7 +8574,31 @@ function spDecision(ctx, condensed) {
 
 // board.ext["kanban_pro.check_gated_columns"] — the same set renderLaneFlow already reads to mark
 // a NEXT lane ⛿; a move button here names it too, so "gated by checks" is never a surprise refusal
-function spLegalMoveButtons(trans, compact = false) {
+/* The masthead offers the one or two moves the card is expected to make next — the next lanes
+   on its path that the flow allows right now. Every other legal move, and the force select for
+   refused lanes, sits in a tray that slides open on "more" or while Ctrl is held. */
+function spMastMoves(ctx) {
+  const { trans } = ctx;
+  const col = cardColumn(ctx.card) || {};
+  const options = trans ? trans.options || [] : [];
+  if (!options.length && !(lastBoard && lastBoard.columns && lastBoard.columns.length))
+    return `<div class="sp-mastMoves"><span class="sp-mastMovesLbl">move</span><span class="sp-numSub">no legal move from ${esc(col.name || "here")}</span></div>`;
+  const legal = new Set(options.map(o => o.column_id));
+  const n = spNextSteps(ctx);
+  const onPath = n ? n.steps.map(([k]) => n.idOf(k)).filter(id => id && id !== col.id && legal.has(id)) : [];
+  const primary = [...new Set([...onPath, ...options.map(o => o.column_id)])].slice(0, 2);
+  const rest = options.filter(o => !primary.includes(o.column_id)).length;
+  const cols = (lastBoard ? lastBoard.columns : []).filter(c => c.id !== col.id && !legal.has(c.id)).length;
+  const more = rest + (cols ? 1 : 0);
+  return `<div class="sp-mastMoves"><span class="sp-mastMovesLbl">move</span>
+      ${spLegalMoveButtons({ ...trans, options: primary.map(id => options.find(o => o.column_id === id)) }, true, false)
+        || `<span class="sp-numSub">no legal move from ${esc(col.name || "here")}</span>`}
+      ${more ? `<button type="button" class="sp-moreMoves" id="spMoreMoves" title="every other move · also while Ctrl is held">⋯ ${rest ? `${rest} more` : "force"}</button>` : ""}
+    </div>
+    ${more ? `<div class="sp-moveTray" id="spMoveTray" hidden>${spLegalMoveButtons({ ...trans, options: options.filter(o => !primary.includes(o.column_id)) }, true)}</div>` : ""}`;
+}
+
+function spLegalMoveButtons(trans, compact = false, withForce = true) {
   const cols = (lastBoard ? [...lastBoard.columns] : []).sort((a, b) => a.order - b.order);
   const colsById = new Map(cols.map(c => [c.id, c]));
   const gated = new Set(((lastBoard || {}).ext || {})["kanban_pro.check_gated_columns"] || []);
@@ -8578,7 +8617,7 @@ function spLegalMoveButtons(trans, compact = false) {
   const refused = cols.filter(c => c.id !== nowId && !legal.has(c.id));
   const force = refused.length ? `<select class="lfForce sp-forceSel" title="Move to a lane this board's flow refuses. The move is allowed, and is stamped forced on the event forever.">
       <option value="">⋯ force a refused lane</option>${refused.map(c => `<option value="${esc(c.id)}">${esc(c.name)} — refused by flow</option>`).join("")}</select>` : "";
-  return buttons + force;
+  return buttons + (withForce ? force : "");
 }
 
 function spDisposition(ctx) {
@@ -9138,16 +9177,25 @@ function spLastActor(ctx) {
   return `<div class="sp-overallSince">last touched by ${esc(String(ev.actor || "?"))} ${esc(age(ev.ts))} ago · ${esc(ev.entity)} ${esc(ev.op)}</div>`;
 }
 function spNextStrip(ctx) {
+  const n = spNextSteps(ctx);
+  if (!n) return "";
+  if (n.undeclared) return `<div class="sp-nextStrip"><span class="sp-nextLbl">next</span><span class="sp-numSub">route ${esc(n.undeclared)} is not declared on this board — the card cannot move until it is</span></div>`;
+  return spNextHtml(n.key, n.col.name, n.steps, n.name);
+}
+/* The lanes a card is expected to pass through from here, in order — the strip draws them, the
+   masthead offers the first legal ones as its primary moves. */
+function spNextSteps(ctx) {
   const { card } = ctx;
   const col = cardColumn(card) || {};
   const cat = col.category, key = String(col.id || "").split(":").pop();
-  if (cat === "done" || cat === "canceled" || cat === "triage") return "";
+  if (cat === "done" || cat === "canceled" || cat === "triage") return null;
   const cols = ((lastBoard || {}).columns || []);
   const name = k => (cols.find(c => String(c.id).split(":").pop() === k) || {}).name;
+  const idOf = k => (cols.find(c => String(c.id).split(":").pop() === k) || {}).id;
   const ext = card.ext || {};
   const role = (card.assignees || []).find(a => dispatchInfo.roles[a]) || "builder-coder";
   const localChild = !!ext["verde.local_epic_of"], pushes = !!ext["verde.local_epic_push"];
-  if (ext["verde.local_epic"]) return spNextHtml(key, col.name, [["ready", "verde reads the plan, creates the cards"], ["parked", "waits while the cards are worked"], ["done", "closes itself, one report to Jan"]], name);
+  if (ext["verde.local_epic"]) return { key, col, name, idOf, steps: [["ready", "verde reads the plan, creates the cards"], ["parked", "waits while the cards are worked"], ["done", "closes itself, one report to Jan"]] };
   const path = [
     ["ready", `verde-wake starts ${roleWho(role)}`],
     ["queued", "a project slot is busy; drains back to ready"],
@@ -9166,13 +9214,12 @@ function spNextStrip(ctx) {
   const route = cardRoute(card);
   if (route) {
     const transitions = routeTransitions(lastBoard, route);
-    if (!transitions) return `<div class="sp-nextStrip"><span class="sp-nextLbl">next</span><span class="sp-numSub">route ${esc(route)} is not declared on this board — the card cannot move until it is</span></div>`;
-    const idOf = k => (cols.find(c => String(c.id).split(":").pop() === k) || {}).id;
+    if (!transitions) return { key, col, name, idOf, steps: [], undeclared: route };
     const can = reachableLanes(transitions, idOf(resume || key) || col.id);
     const modeled = new Set(Object.keys(transitions).concat(...Object.values(transitions)));
     steps = steps.filter(([k]) => { const id = idOf(k); return k === key || !id || !modeled.has(id) || can.has(id); });
   }
-  return spNextHtml(key, col.name, steps, name);
+  return { key, col, name, idOf, steps };
 }
 function spNextHtml(key, laneName, steps, name) {
   const idx = steps.findIndex(([k]) => k === key);
@@ -9372,7 +9419,7 @@ function spMasthead(ctx) {
       <button type="button" class="sp-detailBtn" id="spDetailBtn">card detail ⧉</button>
     </div>
     <div class="sp-title">${esc(titleText)}</div>
-    <div class="sp-mastMoves"><span class="sp-mastMovesLbl">move</span>${spLegalMoveButtons(ctx.trans, true) || `<span class="sp-numSub">no legal move from ${esc(col.name || "here")}</span>`}</div>
+    ${spMastMoves(ctx)}
     <div class="sp-facts">
       <span class="sp-asg" id="spAssignees">${spAssigneeHtml(card)}</span>
       <span class="sp-route" id="spRoute">${spRouteHtml(card)}</span>
@@ -9847,6 +9894,8 @@ function spWireBlockActions(ctx) {
       spMoveCard(cardId, b.dataset.colId);
     };
   });
+  const moreBtn = $("spMoreMoves"), tray = $("spMoveTray");
+  if (moreBtn && tray) moreBtn.onclick = () => { tray.hidden = !tray.hidden; moreBtn.classList.toggle("on", !tray.hidden); };
   document.querySelectorAll("#spPage .sp-forceSel").forEach(sel => {
     sel.onchange = () => { const v = sel.value; sel.value = ""; if (v) spMoveCard(cardId, v, true); };
   });
