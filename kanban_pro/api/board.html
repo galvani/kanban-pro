@@ -1636,6 +1636,7 @@
   .sp-nextStep.sp-nextCur b { color: var(--text); }
   .sp-nextStep.sp-nextPast b { text-decoration: line-through; opacity: .6; }
   .sp-nextArrow { align-self: center; color: var(--dim); }
+  .sp-ago { color: var(--faint, oklch(0.55 0.01 260)); }
   .sp-epicToggle { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: var(--dim); }
   .sp-epicToggle input { accent-color: var(--accent); }
   .sp-asg { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -2727,6 +2728,11 @@ document.addEventListener("click", ev => {
   if (!$("boardMenu").hidden && !$("boardPicker").contains(ev.target)) closeBoardMenu();
 });
 
+// one date shape everywhere, day first and the month spelled: 7/3/2026 reads as March in Prague and July in Boston
+const DATE_FMT = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const DATETIME_FMT = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+function fmtDate(ts) { const d = ts instanceof Date ? ts : new Date(ts); return isNaN(d) ? "" : DATE_FMT.format(d); }
+function fmtDateTime(ts) { const d = ts instanceof Date ? ts : new Date(ts); return isNaN(d) ? "" : DATETIME_FMT.format(d); }
 function age(ts) {
   if (!ts) return "";
   const s = (Date.now() - new Date(ts).getTime()) / 1000;
@@ -2934,7 +2940,7 @@ function cardEl(card) {
   if (prio != null && prio !== 0) chips.push(`<span class="chip" style="--chip-h:${prio >= 7 ? 25 : 250}"><span class="cdot"></span>p${esc(prio)}</span>`);
   if (ext["kanban_pro.scheme"]) chips.push(`<span class="chip"><span class="cdot"></span>${esc(ext["kanban_pro.scheme"])}</span>`);
   const retry = (ext.work || {}).retry_at;
-  if (retry) chips.push(`<span class="chip" style="--chip-h:200"><span class="cdot"></span>📅 ${esc(new Date(retry * 1000).toLocaleString())}</span>`);
+  if (retry) chips.push(`<span class="chip" style="--chip-h:200"><span class="cdot"></span>📅 ${esc(fmtDateTime(retry * 1000))}</span>`);
 
   /* PARENT vs SUBCARD. A parent and its children read as duplicates on the board — the child is
      routinely the parent's own title behind a [BUILD]/[FIX] prefix — so a board with a lot of
@@ -3793,7 +3799,7 @@ function famHeader(p, kids, f) {
     <button type="button" class="tChatBtn${(ext["verde.chat"] || {}).session ? " has" : ""}" title="${(ext["verde.chat"] || {}).session ? "open this card's chat with verde" : "start a chat with verde about this task"}">💬</button>
     <button type="button" class="sp-detailIcon" title="open the card-detail modal">⧉</button>
     <button type="button" class="copy" title="Copy card id">copy id</button>
-    <span class="tWhen" title="created ${esc(new Date(card.created_at).toLocaleString())} · last activity ${esc(new Date(card.updated_at || card.created_at).toLocaleString())}">${age(card.created_at)} old · idle ${age(card.updated_at || card.created_at)}</span>`;
+    <span class="tWhen" title="created ${esc(fmtDateTime(card.created_at))} · last activity ${esc(fmtDateTime(card.updated_at || card.created_at))}">${age(card.created_at)} old · idle ${age(card.updated_at || card.created_at)}</span>`;
   wireCopyId(el, card.id);
   const chatB = el.querySelector(".tChatBtn");
   if (chatB) chatB.addEventListener("click", ev => {
@@ -4625,8 +4631,8 @@ let reportTimes = new Map();   // rebuilt per openCard; the render path is sync 
 function itemWhen(section, id) {
   const t = reportTimes.get(`${section}:${id ?? ""}`);
   if (!t) return "";
-  const changed = t.last !== t.first ? `\nfirst recorded ${new Date(t.first).toLocaleString()}` : "";
-  const tip = `last written ${new Date(t.last).toLocaleString()} by ${t.actor}${changed}`;
+  const changed = t.last !== t.first ? `\nfirst recorded ${fmtDateTime(t.first)}` : "";
+  const tip = `last written ${fmtDateTime(t.last)} by ${t.actor}${changed}`;
   return `<span class="rpWhen" title="${esc(tip)}">${esc(age(t.last))} ago</span>`;
 }
 
@@ -5028,7 +5034,7 @@ function proposedMessageBlock(pc) {
   const reacts = pc.reacts_to ? String(pc.reacts_to) : "";
   const where = target ? `will appear as a Jira comment on ${target}` : "target not stamped";
   const reactLine = reacts ? `reacts to ${reacts} → ${where}` : where;
-  const posted = pc.posted_at ? `<span class="ovMsgWhen">posted ${esc(new Date(pc.posted_at).toLocaleString())}</span>` : "";
+  const posted = pc.posted_at ? `<span class="ovMsgWhen">posted ${esc(fmtDateTime(pc.posted_at))}</span>` : "";
   return `<div class="ovMsg">
     <div class="ovMsgHead">${pill(meta, state)}<span class="ovMsgReacts">${esc(reactLine)}</span>${posted}</div>
     ${text ? `<div class="ovMsgText">${esc(text)}</div>` : `<div class="ovMsgText dim"><i>no message text stamped</i></div>`}
@@ -5238,7 +5244,7 @@ function numbersStrip(estimate, activity, sessions, claim) {
   }
   if (span && span.from) {
     tiles.push(`<div class="ovNum"><span class="ovNumLabel">Worked</span>
-      <span class="ovNumVal loose">${esc(span.from.toLocaleDateString())} → ${span.ongoing || !span.to ? "now" : esc(span.to.toLocaleDateString())}</span>
+      <span class="ovNumVal loose">${esc(fmtDate(span.from))} → ${span.ongoing || !span.to ? "now" : esc(fmtDate(span.to))}</span>
       <span class="ovNumSub">first → last recorded work activity</span></div>`);
   }
   return (tiles.length ? `<div class="ovNumbers">${tiles.join("")}</div>` : "") + estimateRows;
@@ -5509,7 +5515,7 @@ function renderLaneFlow(cardId, card, trans, activity) {
       (forced.length ? `<span class="bolt">⚡</span>` : "");
     const forcedByFinish = forced.some(v => v.forcedBy === "finish_card");
     chip.title = `${col.name}${vs.length ? ` · ${vs.length} visit${vs.length > 1 ? "s" : ""} · last ${
-      new Date(last).toLocaleString()}` : ""}${forced.length
+      fmtDateTime(last)}` : ""}${forced.length
       ? `\n${forcedByFinish ? "forced by finish_card" : "FORCED entry — the flow refused this move and it was made anyway (recorded as forced)"}` : ""}`;
     host.appendChild(chip);
   });
@@ -6094,7 +6100,7 @@ async function openCard(id, opts = {}) {
     if (why) why.onclick = () => why.classList.toggle("open");
   }
 
-  const fmt = ts => ts ? new Date(ts).toLocaleString() : "—";
+  const fmt = ts => ts ? fmtDateTime(ts) : "—";
   const provenance = (card.ext || {})["kanban_pro.migrated_from"];
   // `kanban_pro.origin` = {id, url} — see originHtml() above (global: the facts strip renders
   // the same field with the same link-or-plain rule) for the render rule and why we never fetch.
@@ -6200,7 +6206,7 @@ async function openCard(id, opts = {}) {
     const warn = exhausted ? ` <span style="color:var(--danger);font-weight:600">⚠️ exhausted (${work.attempts}/${maxRetries})</span>` : "";
     stateRows.push(metaRow("dispatch attempts", String(work.attempts) + warn, true));
   }
-  if (work && work.retry_at) stateRows.push(metaRow("retry at", new Date(work.retry_at * 1000).toLocaleString()));
+  if (work && work.retry_at) stateRows.push(metaRow("retry at", fmtDateTime(work.retry_at * 1000)));
   if (card.priority) stateRows.push(metaRow("priority", `${card.priority} / 10`));
   else if (hermes && hermes.priority) stateRows.push(metaRow("priority", String(hermes.priority)));
 
@@ -6749,7 +6755,7 @@ function turnSummary(events) {
 }
 
 const clock = ts => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-const day = ts => new Date(ts).toLocaleDateString([], { month: "short", day: "numeric" });
+const day = ts => fmtDate(ts).replace(/ \d{4}$/, "");
 const mins = (a, b) => {
   const m = Math.round((new Date(b) - new Date(a)) / 60000);
   return m < 1 ? "<1m" : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`;
@@ -6764,7 +6770,7 @@ const mins = (a, b) => {
 const actRow = (e, sameActor) => {
   const g = digest(e, true);
   return `<div class="ev">
-    <span class="t" title="${esc(new Date(e.ts).toLocaleString())}">${clock(e.ts)}</span>
+    <span class="t" title="${esc(fmtDateTime(e.ts))}">${clock(e.ts)}</span>
     <span class="who" title="${esc(e.actor)}">${sameActor ? "" : agentChip(e.actor)}</span>
     <span class="opPill" style="--op-h:${g.hue}">${esc(g.label)}</span>
     <span class="evTxt">${esc(g.text || "")}</span></div>`;
@@ -7112,7 +7118,7 @@ function renderStory() {
          <div class="sList">${lead.cards.map(id => storyRef(id)).join("")}</div>`
       : g.beats.map(storySay).join("");
     return `${sep}<div class="storyRow">
-      <span class="t" title="${esc(new Date(lead.e.ts).toLocaleString())}">${clock(lead.e.ts)}</span>
+      <span class="t" title="${esc(fmtDateTime(lead.e.ts))}">${clock(lead.e.ts)}</span>
       ${head}<div class="sBody">${body}</div></div>`;
   }).join("");
   host.innerHTML = rows || `<div class="emptyPane"><div class="glyph">□</div>
@@ -7326,7 +7332,7 @@ function paintSessionPicker(cardId, sessions) {
     // model (and where, in the tooltip) when the run stamped them — older sessions have neither
     const where = runWhere(s);
     const tip = !s.exists ? "log file missing or refused"
-              : `${s.runtime || s.kind || "session"}${s.model ? ` · ${s.model}${where ? ` (${where})` : ""}` : ""} · last write ${new Date(s.last_write).toLocaleString()}`;
+              : `${s.runtime || s.kind || "session"}${s.model ? ` · ${s.model}${where ? ` (${where})` : ""}` : ""} · last write ${fmtDateTime(s.last_write)}`;
     const when = s.live ? "live" : s.last_write ? age(s.last_write) : "no log";
     return `<button type="button" class="flowBtn${on ? "" : " illegal"}"
               style="--lane-h:${agentHue(label)}" data-srole="${esc(s.role)}" title="${esc(tip)}">
@@ -7529,7 +7535,7 @@ function renderComments(comments) {
     String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")));
   view.innerHTML = list.map(c =>
     `<div class="comment"><div class="who">${boldAgent(esc(c.author))} · ${
-      c.created_at ? new Date(c.created_at).toLocaleString() : ""}</div>${formatComment(c.body)}</div>`
+      c.created_at ? fmtDateTime(c.created_at) : ""}</div>${formatComment(c.body)}</div>`
   ).join("") || `<div class="comment" style="color:var(--dim)">no comments</div>`;
   view.dataset.card = openCardId || "";
   if (atBottom || initial) scrollCommentsToEnd();
@@ -8103,7 +8109,7 @@ function spContextPanel(ctx) {
   const meta = spAttentionMeta(ctx);
   const metaHtml = meta ? `<div class="sp-ctxMeta">
     <span><b>raised by</b> ${esc(meta.raisedBy ? String(meta.raisedBy).split(":").pop() : "?")}</span>
-    <span><b>at</b> ${meta.at ? esc(new Date(meta.at).toLocaleString()) : "unknown — no attention.raised event on record"}</span>
+    <span><b>at</b> ${meta.at ? esc(fmtDateTime(meta.at)) : "unknown — no attention.raised event on record"}</span>
     <span><b>for</b> ${esc(meta.forActor ? String(meta.forActor).split(":").pop() : "?")}</span>
     <span><b>severity</b> ${esc(meta.severity)}</span>
   </div>` : "";
@@ -8111,7 +8117,7 @@ function spContextPanel(ctx) {
   const lastComment = (comments || []).slice().sort((a, b) => new Date(a.created_at || 0) - new Date(b.created_at || 0)).pop();
   const commentHtml = lastComment ? `<div class="sp-lastComment">
     <div class="sp-ctxLbl">Last comment — likely the answer the flag refers to</div>
-    <div class="sp-commentHead"><b>${esc(lastComment.author || "?")}</b><span class="sp-numSub">${esc(lastComment.created_at ? new Date(lastComment.created_at).toLocaleString() : "")}</span></div>
+    <div class="sp-commentHead"><b>${esc(lastComment.author || "?")}</b><span class="sp-numSub">${esc(lastComment.created_at ? fmtDateTime(lastComment.created_at) : "")}</span></div>
     <div class="sp-clamp">${md(lastComment.body || "")}</div>
   </div>` : "";
 
@@ -8124,7 +8130,7 @@ function spContextPanel(ctx) {
     const num = t.match(/\d+/)[0];
     const hit = (comments || []).find(c => String(c.id) === num);
     return hit ? `<div class="sp-lastComment"><div class="sp-ctxLbl">${esc(t)}</div>
-      <div class="sp-commentHead"><b>${esc(hit.author || "?")}</b><span class="sp-numSub">${esc(hit.created_at ? new Date(hit.created_at).toLocaleString() : "")}</span></div>
+      <div class="sp-commentHead"><b>${esc(hit.author || "?")}</b><span class="sp-numSub">${esc(hit.created_at ? fmtDateTime(hit.created_at) : "")}</span></div>
       <div class="sp-clamp">${md(hit.body || "")}</div></div>` : "";
   }).filter(Boolean).join("");
 
@@ -8146,7 +8152,7 @@ function spContextPanel(ctx) {
   }
   rows.sort((a, b) => new Date(a.ts) - new Date(b.ts));
   const tlRows = rows.slice(-6).map(r =>
-    `<div class="sp-tlRow"><span class="mono">${esc(new Date(r.ts).toLocaleString())}</span><span>${esc(r.actor ? String(r.actor).split(":").pop() : "?")}</span><span>${esc(r.what)}</span></div>`).join("");
+    `<div class="sp-tlRow"><span class="mono">${esc(fmtDateTime(r.ts))}</span><span>${esc(r.actor ? String(r.actor).split(":").pop() : "?")}</span><span>${esc(r.what)}</span></div>`).join("");
   const timelineHtml = tlRows ? `<div class="sp-timeline"><div class="sp-ctxLbl">Timeline</div>${tlRows}</div>` : "";
 
   if (!metaHtml && !commentHtml && !resolvedRefs && !timelineHtml) return "";
@@ -8593,7 +8599,7 @@ function spFooter(ctx) {
     <span class="sp-copyId" id="spFooterCopy" title="click to copy the card id">${esc(card.id.slice(0, 12))}</span>
     ${src ? `<span>source: ${esc(src)}</span>` : ""}
     <span>board: ${esc(boardId)}</span>
-    <span>generated ${esc(new Date().toLocaleString())}</span>
+    <span>generated ${esc(fmtDateTime())}</span>
   </div>`;
 }
 
@@ -8838,7 +8844,7 @@ function spTreeRow(node, ctx, o) {
     <span class="sp-treeLane" style="--lane-h:${laneHue(lane)}">${esc(lane.name || "?")}${foreign ? ` <small>· ${esc(lane.board || lane.board_id)}</small>` : ""}</span>
     ${mrOk ? `<a class="sp-treeMr" href="${esc(mrLink)}" target="_blank" rel="noopener">MR${mrIid ? ` !${esc(String(mrIid))}` : ""}${mrState ? ` ${esc(String(mrState))}` : ""}</a>` : "<span></span>"}
     <span class="sp-treeJira">${jira.status ? `Jira ${esc(jira.status)}` : ""}</span>
-    <span class="sp-treeAge" title="${esc(`in ${lane.name || "this lane"} since ${node.lane_since ? new Date(node.lane_since).toLocaleString() : "?"} · last activity ${new Date(card.updated_at || card.created_at).toLocaleString()}`)}">${node.lane_since ? `${esc(age(node.lane_since))} in lane` : ""}${node.lane_since ? " · " : ""}idle ${esc(age(card.updated_at || card.created_at))}</span>
+    <span class="sp-treeAge" title="${esc(`in ${lane.name || "this lane"} since ${node.lane_since ? fmtDateTime(node.lane_since) : "?"} · last activity ${fmtDateTime(card.updated_at || card.created_at)}`)}">${node.lane_since ? `${esc(age(node.lane_since))} in lane` : ""}${node.lane_since ? " · " : ""}idle ${esc(age(card.updated_at || card.created_at))}</span>
     <span class="sp-treeSays">${[st.label === String(lane.name || "").toLowerCase() ? "" : `<b>${esc(st.label)}</b>`, st.says ? esc(st.says) : ""].filter(Boolean).join(" · ")}</span>
   </div>`;
 }
@@ -8932,7 +8938,7 @@ function spMasthead(ctx) {
   const kindTag = (card.title.match(/^\s*\[([A-Z][A-Z -]{1,14})\]/) || [])[1] || "";
   const titleText = kindTag ? card.title.replace(/^\s*\[[A-Z][A-Z -]{1,14}\]\s*/, "") : card.title;
   const ticketKey = jira && jira.key ? jira.key : (card.title.match(/\b([A-Z]{2,}-\d+)\b/) || [])[1] || "";
-  const created = card.created_at ? new Date(card.created_at).toLocaleDateString() : "";
+  const created = card.created_at ? fmtDate(card.created_at) : "";
   const assignees = (card.assignees || []).join(", ");
   return `<div class="sp-mast">
     <div class="sp-mastTop">
@@ -8951,7 +8957,7 @@ function spMasthead(ctx) {
     <div class="sp-facts">
       <span class="sp-asg" id="spAssignees">${spAssigneeHtml(card)}</span>
       ${ext["verde.local_epic_of"] ? "" : `<label class="sp-epicToggle" title="a local epic: verde reads its description as a plan, creates the cards under it, no estimate, no ticket, nothing pushed"><input type="checkbox" id="spEpicToggle"${ext["verde.local_epic"] ? " checked" : ""}> local epic</label>`}
-      <span><b>created</b> ${esc(created)}</span>
+      <span><b>created</b> ${esc(created)} <span class="sp-ago">${esc(age(card.created_at))} ago</span></span>
       <span><b>idle</b> ${esc(age(card.updated_at || card.created_at))}</span>
       ${claim ? `<span><b>claim</b> ${esc(String(claim.owner).split(":").pop())}${claim.expires_at ? ` · until ${esc(new Date(claim.expires_at).toLocaleTimeString())}` : ""}</span>` : ""}
     </div>
@@ -9004,7 +9010,7 @@ function spDraftItem(pc, ctx) {
   const whereWho = `<div class="sp-numSub">${jiraUrl
     ? `<a href="${esc(jiraUrl)}" target="_blank" rel="noopener">Jira comment on ${target}</a>`
     : `Jira comment on ${target}`}${addressee ? ` · to ${esc(addressee)}` : ""}${why ? ` · because: ${esc(why)}` : ""}</div>`;
-  const meta = [pc.created_at ? `drafted ${new Date(pc.created_at).toLocaleString()}` : ""].filter(Boolean).join(" · ");
+  const meta = [pc.created_at ? `drafted ${fmtDateTime(pc.created_at)}` : ""].filter(Boolean).join(" · ");
   const body = `<div class="sp-lastComment"><div class="sp-clamp">${md(pc.text)}</div></div>`;
   const ordered = pc.request && activity.find(e => e.entity === "action" && e.op === "clicked"
     && e.data && e.data.kind === "publish" && e.data.request === pc.request && e.data.source !== "drop");
