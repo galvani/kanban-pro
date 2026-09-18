@@ -1675,7 +1675,7 @@
   .sp-blockWrap[data-drop="after"]::after { top: 8px; bottom: 8px; right: -9px; width: 3px; }
   .sp-blockWrap.sp-dropRow[data-drop="before"]::after { top: -9px; bottom: auto; left: 0; right: 0; width: auto; height: 3px; }
   .sp-blockWrap.sp-dropRow[data-drop="after"]::after { top: auto; bottom: -9px; left: 0; right: 0; width: auto; height: 3px; }
-  .sp-resize { position: absolute; top: 10px; bottom: 10px; right: -10px; width: 14px; padding: 0; border: 0;
+  .sp-resize { position: absolute; top: 10px; bottom: 10px; right: -10px; width: 14px; padding: 0; border: 0; z-index: 2;
     background: transparent; cursor: col-resize; touch-action: none; z-index: 2; }
   .sp-resize::before { content: ""; position: absolute; top: 0; bottom: 0; left: 5px; width: 3px; border-radius: 2px;
     background: oklch(0.72 0.14 var(--sp-bh, 260)); opacity: 0; transition: opacity .12s; }
@@ -8982,19 +8982,21 @@ function spRenderOrder(situation, tmpl, interrupt, promote, needsOnDesk) {
 function spFillRowGaps(ids, spanOf) {
   const folded = storedSet(SP_FOLD_KEY);
   const eff = {};
-  let remaining = 4, lastId = null;
+  let remaining = 4, row = [];
+  const close = () => {
+    const last = row[row.length - 1];
+    if (row.length > 1 && remaining > 0 && last != null && !folded.has(last)) eff[last] += remaining;
+    remaining = 4; row = [];
+  };
   for (const id of ids) {
     const span = Math.max(1, Math.min(4, spanOf(id)));
-    if (folded.has(id)) { eff[id] = span; continue; }   // folded blocks keep their own width, never stretched
-    if (span > remaining) {
-      if (lastId != null && remaining > 0 && !folded.has(lastId)) eff[lastId] += remaining;
-      remaining = 4;
-    }
+    if (folded.has(id)) { eff[id] = span; continue; }
+    if (span > remaining) close();
     eff[id] = span;
     remaining -= span;
-    lastId = id;
+    row.push(id);
   }
-  if (lastId != null && remaining > 0 && !folded.has(lastId)) eff[lastId] += remaining;
+  close();
   return eff;
 }
 
