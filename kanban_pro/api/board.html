@@ -8017,6 +8017,7 @@ function spDeriveSituation(card, ext, claim) {
   const att = ext["kanban_pro.attention"];
   if (att && (att.severity || "block") === "block") return "blocked";
   if (claim) return "running";
+  if (taskVerdict(card).act) return "needs";
   const col = cardColumn(card) || {};
   if (col.category === "triage") return "triage";
   if (col.category === "done") return "done";
@@ -8031,7 +8032,7 @@ function spDeriveSituation(card, ext, claim) {
 
 const SP_SPINE = ["links", "brief", "numbers", "verification", "work", "record", "family", "trail", "comments", "footer"];
 const SP_TEMPLATES = {
-  question: { lead: "decision" }, triage: { lead: "disposition" }, backlog: { lead: null },
+  question: { lead: "decision" }, needs: { lead: null }, triage: { lead: "disposition" }, backlog: { lead: null },
   running: { lead: "live" }, blocked: { lead: "blocker" }, review: { lead: "signoff" },
   done: { lead: "outcome" }, wontdo: { lead: "outcome" },
 };
@@ -8048,11 +8049,13 @@ const SP_BID = {
    used to leave a hole where a block that situation lacks would have sat). A situation with no
    widths of its own falls back to the shared "sp_span" arrangement once, then goes independent
    the first time it's resized. --- */
-function spLoadOrder() {
+function spLoadOrder(sit) {
+  const own = sit ? prefGet(`sp_order.${sit}`, null) : null;
+  if (Array.isArray(own) && own.length) return own;
   const v = prefGet("sp_order", null);
   return Array.isArray(v) && v.length ? v : null;
 }
-function spSaveOrder(order) { prefSet("sp_order", order); }
+function spSaveOrder(order, sit) { prefSet(sit ? `sp_order.${sit}` : "sp_order", order); }
 
 function spSpanKey(sit) { return sit ? `sp_span.${sit}` : "sp_span"; }
 function spLoadSpans(sit) {
@@ -8077,7 +8080,7 @@ function spSetHidden(sit, ids) { prefSet(spHiddenKey(sit), ids.length ? ids : nu
 function spClearLayout() {
   prefSet("sp_order", null);
   prefSet("sp_span", null);
-  for (const sit of Object.keys(SP_TEMPLATES)) { prefSet(spSpanKey(sit), null); prefSet(spHiddenKey(sit), null); }
+  for (const sit of Object.keys(SP_TEMPLATES)) { prefSet(spSpanKey(sit), null); prefSet(spHiddenKey(sit), null); prefSet(`sp_order.${sit}`, null); }
 }
 
 /* --- open/close: the page is a SIBLING of #board (see the markup), shown/hidden purely via the
@@ -9401,10 +9404,11 @@ function spRenderOrder(situation, tmpl, interrupt, promote, needsOnDesk) {
   for (const k of promote) if (!order.includes(k)) order.push(k);
   for (const k of SP_SPINE) if (!order.includes(k)) order.push(k);
 
-  const stored = spLoadOrder();
+  const stored = spLoadOrder(situation);
   if (!stored) return { order, custom: false };
   const resolved = stored.filter(id => order.includes(id));       // unknown ids dropped
   for (const id of order) if (!resolved.includes(id)) resolved.push(id);  // missing ids appended
+  if (situation === "needs" && resolved.includes("ondesk")) resolved.splice(0, 0, ...resolved.splice(resolved.indexOf("ondesk"), 1));
   return { order: resolved, custom: true };
 }
 
@@ -9501,7 +9505,7 @@ function renderSituationPage() {
     <div class="sp-top">
       <button type="button" class="sp-back" id="spBack">← board</button>
       <button type="button" class="sp-back" id="spShowInList">show in list</button>
-      <span class="sp-layoutFor" title="block order is one arrangement, the same on every card; widths are remembered per situation">layout <b>all cards</b> · widths <b>${esc(situation)}</b></span>
+      <span class="sp-layoutFor" title="order, widths and hidden sections are remembered per situation; a situation without its own order uses the shared one">layout for <b>${esc(situation)}</b> cards</span>
       ${hiddenHere.length ? `<span class="sp-addWrap"><button type="button" class="sp-reset sp-add" id="spAddSection">+ section (${hiddenHere.length} hidden)</button>
         <span class="sp-addMenu" id="spAddMenu" hidden>${[...new Set(hiddenHere)].map(id => `<button type="button" data-unhide="${esc(id)}">${esc(SP_TITLE[id] || id)}</button>`).join("")}</span></span>` : ""}
       ${adjusted ? `<button type="button" class="sp-reset" id="spResetLayout">reset layout</button>` : ""}
@@ -9773,7 +9777,7 @@ function spWireDragDrop(situation) {
     spClearDropMarks(container);
     if (t) container.insertBefore(dragEl, t.before ? t.el : t.el.nextElementSibling);
     const order = [...container.querySelectorAll(".sp-blockWrap")].map(el => el.dataset.blockId);
-    spSaveOrder(order);
+    spSaveOrder(order, spData.situation);
     renderSituationPage();   // re-render: brings up the "reset layout" control and re-wires actions
   });
 }
