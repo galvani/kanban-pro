@@ -1672,6 +1672,11 @@
   .sp-ago { color: var(--faint, oklch(0.55 0.01 260)); }
   .sp-epicToggle { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: var(--dim); }
   .sp-epicToggle input { accent-color: var(--accent); }
+  .sp-mastMoves { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 2px; }
+  .sp-mastMovesLbl { font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); margin-right: 4px; }
+  .sp-mastMoves .sp-actionGroup { display: inline; }
+  .sp-mastMoves .sp-sideBtn { padding: 3px 10px; font-size: 12px; }
+  .sp-mastMoves .lfForce { height: 28px; font-size: 11.5px; }
   .sp-asg { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .sp-asg select { font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--panel); color: var(--text); border: 1px solid var(--border-hi); }
   .sp-overallSince { font-size: 11.5px; color: var(--dim); margin-top: 4px; }
@@ -8209,7 +8214,7 @@ function spFamilyAsks(family) {
       const reason = stripMd(att.reason);
       if (!asks.some(a => a.slice(0, 40) === reason.slice(0, 40))) asks.push(reason);
     }
-    if (!asks.length && gate && !ext._claim) asks.push(`waits in ${col.name}`);
+    if (!asks.length && gate && !ext._claim && taskVerdict(child).act) asks.push(`waits in ${col.name}`);
     if (asks.length) out.push({ type: "child", child, what: asks[0], more: asks.length - 1, lane: col.name || "", gate: gate || "" });
   }
   return out;
@@ -8405,7 +8410,7 @@ function spDecision(ctx, condensed) {
 
 // board.ext["kanban_pro.check_gated_columns"] — the same set renderLaneFlow already reads to mark
 // a NEXT lane ⛿; a move button here names it too, so "gated by checks" is never a surprise refusal
-function spLegalMoveButtons(trans) {
+function spLegalMoveButtons(trans, compact = false) {
   const cols = (lastBoard ? [...lastBoard.columns] : []).sort((a, b) => a.order - b.order);
   const colsById = new Map(cols.map(c => [c.id, c]));
   const gated = new Set(((lastBoard || {}).ext || {})["kanban_pro.check_gated_columns"] || []);
@@ -8417,8 +8422,8 @@ function spLegalMoveButtons(trans) {
     if (!c) return "";
     const conseq = `moves to "${c.name}"${gated.has(o.column_id) ? " · gated by checks — refused until they pass" : ""}`;
     return `<div class="sp-actionGroup">
-      <button type="button" class="sp-sideBtn sp-moveBtn" data-col-id="${esc(o.column_id)}" data-conseq="${esc(conseq)}" title="Ctrl/⌘-click forces the move past the gate, stamped forced on the event">→ ${esc(c.name)}</button>
-      ${spConseq(conseq)}
+      <button type="button" class="sp-sideBtn sp-moveBtn" data-col-id="${esc(o.column_id)}" data-conseq="${esc(conseq)}" title="${esc(conseq)} · Ctrl/⌘-click forces the move past the gate, stamped forced on the event">→ ${esc(c.name)}</button>
+      ${compact ? "" : spConseq(conseq)}
     </div>`;
   }).join("");
   const refused = cols.filter(c => c.id !== nowId && !legal.has(c.id));
@@ -8952,9 +8957,17 @@ function spNodeState(node, tree) {
 function spOverallStatus(ctx) {
   const { card, family, onDeskItems } = ctx;
   const desk = spSortDesk(onDeskItems);
+  const ownCat = (cardColumn(card) || {}).category;
+  if (ownCat === "done" || ownCat === "canceled") {
+    const loose = (((family && family.tree) || {}).nodes || [])
+      .filter(n => n.card.id !== card.id && !n.card.archived && !["done", "canceled"].includes((n.lane || {}).category))
+      .map(n => `${spFamMemberLabel(n.card, card, family)}`);
+    const base = ownCat === "done" ? { ...SP_STATE.done, label: "done" } : { ...SP_STATE.dropped };
+    return { ...base, reason: loose.length ? `still open in the family: ${loose.join(", ")}` : "" };
+  }
   if (desk.length) return { ...SP_STATE.needs, reason: spDeskGist(desk[0]) };
   const nodes = ((family && family.tree) || {}).nodes || [];
-  const worst = nodes.map(n => ({ n, st: spNodeState(n, family.tree) })).sort((a, b) => a.st.sev - b.st.sev)[0];
+  const worst = nodes.filter(n => !n.card.archived || n.card.id === card.id).map(n => ({ n, st: spNodeState(n, family.tree) })).sort((a, b) => a.st.sev - b.st.sev)[0];
   if (worst && worst.st.sev < SP_STATE.dropped.sev) {
     const where = worst.n.card.id === card.id ? "" : ` — ${spFamMemberLabel(worst.n.card, card, family)}`;
     return { ...worst.st, reason: (worst.st.says || worst.st.label) + where };
@@ -9046,6 +9059,7 @@ function spTreeRow(node, ctx, o) {
   const foreign = lane.board_id && lane.board_id !== boardId;
   const tags = [
     cur ? `<span class="sp-treeTag" style="--tag-h:250">you are here</span>` : "",
+    card.archived ? `<span class="sp-treeTag" style="--tag-h:25">archived</span>` : "",
     o.origin ? `<span class="sp-treeTag" style="--tag-h:150" title="the origin: it closes last, once everything under it is closed">origin · closes last</span>` : "",
     o.again ? `<span class="sp-treeTag" title="this card has more than one parent; its own subcards are drawn where it first appears">also here ↑</span>` : "",
     o.rel ? `<span class="sp-treeTag">${esc(o.rel)}</span>` : "",
@@ -9081,6 +9095,7 @@ function spFamilyStripHtml(ctx) {
     if (!node) return;
     const again = drawn.has(id);
     drawn.add(id);
+    if (node.card.archived && node.card.id !== ctx.card.id) return;
     rows.push(spTreeRow(node, ctx, {
       guide: depth ? [...prefix, last ? "elbow" : "tee"] : [],
       origin: !depth && t.nodes.length > 1 && (node.lane || {}).category !== "canceled", again,
@@ -9091,7 +9106,7 @@ function spFamilyStripHtml(ctx) {
   };
   roots.forEach(r => walk(r, [], true, 0));
   const rel = t.related.length
-    ? `<div class="sp-treeSep">related, outside the hierarchy</div>` + t.related.map(r => spTreeRow(r, ctx, { rel: r.kind })).join("")
+    ? `<div class="sp-treeSep">related, outside the hierarchy</div>` + t.related.filter(r => !r.card.archived).map(r => spTreeRow(r, ctx, { rel: r.kind })).join("")
     : "";
   return `<div class="sp-famStrip" id="spFamStrip">
     ${spOverallTileHtml(ctx)}
@@ -9167,6 +9182,7 @@ function spMasthead(ctx) {
       <button type="button" class="sp-detailBtn" id="spDetailBtn">card detail ⧉</button>
     </div>
     <div class="sp-title">${esc(titleText)}</div>
+    <div class="sp-mastMoves"><span class="sp-mastMovesLbl">move</span>${spLegalMoveButtons(ctx.trans, true) || `<span class="sp-numSub">no legal move from ${esc(col.name || "here")}</span>`}</div>
     <div class="sp-facts">
       <span class="sp-asg" id="spAssignees">${spAssigneeHtml(card)}</span>
       ${ext["verde.local_epic_of"] ? "" : `<label class="sp-epicToggle" title="a local epic: verde reads its description as a plan, creates the cards under it, no estimate, no ticket, nothing pushed"><input type="checkbox" id="spEpicToggle"${ext["verde.local_epic"] ? " checked" : ""}> local epic</label>`}
@@ -9633,14 +9649,14 @@ function spWireBlockActions(ctx) {
       else if (ev.key === "Escape") { ev.preventDefault(); ta.closest(".sp-deskEdit").querySelector(".sp-draftEditCancel").click(); }
     };
   });
-  document.querySelectorAll("#spBlocks .sp-moveBtn").forEach(b => {
+  document.querySelectorAll("#spPage .sp-moveBtn").forEach(b => {
     b.onclick = ev => {
       if (ev.ctrlKey || ev.metaKey) return spMoveCard(cardId, b.dataset.colId, true);
       if (!confirm(`${b.dataset.conseq}?`)) return;
       spMoveCard(cardId, b.dataset.colId);
     };
   });
-  document.querySelectorAll("#spBlocks .sp-forceSel").forEach(sel => {
+  document.querySelectorAll("#spPage .sp-forceSel").forEach(sel => {
     sel.onchange = () => { const v = sel.value; sel.value = ""; if (v) spMoveCard(cardId, v, true); };
   });
   const resolveBtn = $("spResolveFlag");
