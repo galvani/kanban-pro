@@ -1975,8 +1975,16 @@
   .sp-plan .sp-doing { color: oklch(0.8 0.1 220); }
   .sp-plan .sp-blocked { color: oklch(0.82 0.14 25); }
   .sp-log { padding-left: 20px; margin: 4px 0; font-size: 12.5px; color: var(--dim); }
-  .sp-events { padding-left: 20px; margin: 4px 0; font-size: 12px; color: var(--dim); }
-  .sp-path { font-size: 12px; color: var(--dim); margin-bottom: 8px; }
+  .sp-events { list-style: none; padding: 0; margin: 8px 0 0; font-size: 12.5px; color: var(--dim); }
+  .sp-events li { display: grid; grid-template-columns: 7ch max-content minmax(0, 1fr); gap: 10px; padding: 3px 0; align-items: baseline; }
+  .sp-events time { font-family: var(--mono); font-size: 11px; white-space: nowrap; }
+  .sp-events b { color: var(--text); font-weight: 600; }
+  .sp-events .sp-evMove span { color: var(--text); }
+  .sp-events .sp-evAttn span { color: oklch(0.82 0.12 70); }
+  .sp-path { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 8px; font-size: 12.5px; }
+  .sp-hop { display: inline-flex; flex-direction: column; line-height: 1.2; }
+  .sp-hop small { font-size: 10.5px; color: var(--dim); }
+  .sp-hopForced b::after { content: " ⚡"; }
   .sp-logtail { background: #14161a; color: oklch(0.8 0.02 150); font-family: var(--mono);
     font-size: 11.5px; padding: 10px 12px; border-radius: 8px; overflow-x: auto;
     white-space: pre-wrap; line-height: 1.5; margin-top: 8px; max-height: 18em; overflow-y: auto; }
@@ -9011,28 +9019,68 @@ function spFamily(ctx) {
   return `<div class="sp-block">${spHeader("family", "Family")}${rows}</div>`;
 }
 
+/* One line per change-log event, in words a reader can act on: who, what, and for a move the
+   lane it went to. Bursts of the same thing by the same actor (six work-report upserts in one
+   second) fold into one line with a count. */
+function spEventText(e) {
+  const d = e.data || {};
+  const lane = id => ((laneIndex && laneIndex.get(id)) || {}).name || String(id || "").split(":").pop();
+  if (e.entity === "card") {
+    switch (e.op) {
+      case "created": return `created in ${lane(d.column_id)}`;
+      case "moved": return `→ ${lane(d.column_id)}${d.forced ? ` (forced${d.forced_by ? ` by ${d.forced_by}` : ""})` : ""}`;
+      case "claimed": return "claimed";
+      case "released": return "released the claim";
+      case "archived": return "archived";
+      case "unarchived": return "unarchived";
+      case "updated": {
+        const keys = d.ext_keys || [];
+        if (keys.includes("work_report")) return "work report";
+        if (keys.includes("kanban_pro.sessions")) return "session bound";
+        if (keys.length) return `ext ${keys.join(", ")}`;
+        return `updated ${(d.fields || []).join(", ") || "card"}`;
+      }
+    }
+  }
+  if (e.entity === "comment") return "commented";
+  if (e.entity === "work_report") return `${d.op === "remove" ? "removed" : "filed"} ${d.section || "report"}${d.item_id && !String(d.item_id).startsWith("auto-") ? ` ${d.item_id}` : ""}`;
+  if (e.entity === "attention") return e.op === "raised" ? `raised attention${d.severity ? ` (${d.severity})` : ""}${d.reason ? `: ${stripMd(String(d.reason)).slice(0, 120)}` : ""}`
+    : `cleared attention${d.resolution ? `: ${stripMd(String(d.resolution)).slice(0, 120)}` : ""}`;
+  if (e.entity === "relation") return e.op === "added" ? `linked ${d.kind || ""}`.trim() : `unlinked ${d.kind || ""}`.trim();
+  if (e.entity === "check") return `${d.status || e.op} check ${d.key || ""}`.trim();
+  return `${e.op || ""} ${e.entity || ""}`.trim();
+}
 function spTrail(ctx) {
   const { card, trans, activity, sessions } = ctx;
-  const cols = lastBoard ? [...lastBoard.columns].sort((a, b) => a.order - b.order) : [];
-  const byId = new Map(cols.map(c => [c.id, c]));
-  const visits = [], seen = new Set();
+  const laneName = id => ((laneIndex && laneIndex.get(id)) || {}).name || "";
+  // the lanes it passed through, each stamped with when it arrived — newest last
+  const hops = [];
   for (const e of activity) {
-    if (e.entity !== "card" || e.op !== "moved") continue;
+    if (e.entity !== "card" || !(e.op === "moved" || e.op === "created")) continue;
     const col = (e.data || {}).column_id;
-    if (!col || !byId.has(col) || seen.has(col)) continue;
-    seen.add(col); visits.push(byId.get(col).name);
+    if (!col || !laneName(col)) continue;
+    if (hops.length && hops[hops.length - 1].col === col) continue;
+    hops.push({ col, ts: e.ts, forced: !!(e.data || {}).forced });
   }
   const nowId = trans && trans.current_column_id;
-  if (nowId && byId.has(nowId) && !seen.has(nowId)) visits.push(byId.get(nowId).name);
-  const path = visits.join(" › ");
+  if (nowId && laneName(nowId) && !(hops.length && hops[hops.length - 1].col === nowId)) hops.push({ col: nowId, ts: null });
+  const path = hops.map(h => `<span class="sp-hop${h.forced ? " sp-hopForced" : ""}"><b>${esc(laneName(h.col))}</b>${h.ts ? `<small>${esc(fmtDate(h.ts))}</small>` : ""}</span>`).join(`<span class="sp-nextArrow">›</span>`);
   const sessRows = (sessions || []).map(s =>
     `<tr><td>${esc(s.role || "")}</td><td class="mono">${esc(s.model || "")}</td><td>${esc(s.where || "")}</td>
      <td class="mono">${esc(s.runs != null ? String(s.runs) : "")}</td><td class="mono">${esc(fmtDuration((s.seconds_total || 0) * 1000))}</td></tr>`).join("");
-  const events = activity.slice(0, 6).map(e => `<li>${esc(e.op || "")} ${esc(e.entity || "")} · ${esc(age(e.ts))} ago</li>`).join("");
+  const folded = [];
+  for (const e of [...activity].reverse()) {
+    const text = spEventText(e), who = String(e.actor || "").split(":").pop();
+    const last = folded[folded.length - 1];
+    if (last && last.text === text && last.who === who && Math.abs(new Date(last.ts) - new Date(e.ts)) < 120000) { last.n++; continue; }
+    folded.push({ text, who, ts: e.ts, n: 1, move: e.entity === "card" && e.op === "moved", attn: e.entity === "attention" });
+    if (folded.length >= 8) break;
+  }
+  const events = folded.map(f => `<li class="${f.move ? "sp-evMove" : f.attn ? "sp-evAttn" : ""}"><time title="${esc(fmtDateTime(f.ts))}">${esc(age(f.ts))} ago</time><b>${esc(f.who)}</b><span>${esc(f.text)}${f.n > 1 ? ` ×${f.n}` : ""}</span></li>`).join("");
   if (!path && !sessRows && !events) return "";
   return `<div class="sp-block">
-    ${spHeader("trail", "Trail")}
-    ${path ? `<div class="mono sp-path">${esc(path)}</div>` : ""}
+    ${spHeader("trail", "Trail", hops.length > 1 ? `${hops.length - 1} lane move${hops.length > 2 ? "s" : ""}` : "")}
+    ${path ? `<div class="sp-path">${path}</div>` : ""}
     ${sessRows ? `<table class="sp-tbl"><tr><th>role</th><th>model</th><th>where</th><th>runs</th><th>time</th></tr>${sessRows}</table>` : ""}
     ${events ? `<ul class="sp-events">${events}</ul>` : ""}
   </div>`;
