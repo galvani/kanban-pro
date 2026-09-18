@@ -24,9 +24,11 @@ from typing import Protocol, runtime_checkable
 from kanban_pro.core.ext_store import ExtStore
 from kanban_pro.core.flow import (
     BOARD,
+    DEFAULT_ROUTE,
     FLOW_EXT_KEY,
     FREE_ROAM,
     INLINE,
+    ROUTE_EXT_KEY,
     SCHEME_EXT_KEY,
     NativeTransitions,
     Resolution,
@@ -81,6 +83,18 @@ def _comment_sort_key(comment: Comment) -> tuple[int, datetime, str]:
         return (1, datetime.max.replace(tzinfo=UTC), str((comment.ext or {}).get("origin") or ""))
     aware = ts if ts.tzinfo is not None else ts.replace(tzinfo=UTC)
     return (0, aware.astimezone(UTC), str((comment.ext or {}).get("origin") or ""))
+
+
+def _without_column(flow: BoardFlow, column_id: str) -> BoardFlow | None:
+    """`flow` with every edge naming `column_id` stripped, or None when it named none."""
+    stripped = {
+        src: [d for d in dests if d != column_id]
+        for src, dests in flow.transitions.items()
+        if src != column_id
+    }
+    if stripped == flow.transitions:
+        return None
+    return flow.model_copy(update={"transitions": stripped})
 
 
 class AugmentingBackend:
@@ -200,13 +214,32 @@ class AugmentingBackend:
         ext = card.ext if isinstance(card.ext, dict) else {}
         if ext.get(SCHEME_EXT_KEY) == FREE_ROAM:
             return Resolution(resolved=FREE_ROAM)  # per-card escape hatch
+        named = ext.get(ROUTE_EXT_KEY)
+        route = str(named) if named not in (None, "", DEFAULT_ROUTE) else None
         inline_raw = ext.get(FLOW_EXT_KEY)
         if inline_raw is not None:
             inline = parse_inline_flow(inline_raw)
             if inline is not None:
                 return Resolution(resolved=INLINE, inline_flow=inline)
-            return Resolution(resolved=BOARD, fell_back=True)  # bad inline -> board flow
-        return Resolution(resolved=BOARD)
+            return Resolution(resolved=BOARD, fell_back=True, route=route)  # bad inline
+        return Resolution(resolved=BOARD, route=route)
+
+    @staticmethod
+    def _route_transitions(board: Board, route: str | None) -> dict[str, list[str]]:
+        """The edges a card on `route` is held to: a declared route's, else the board flow's.
+        A name the board does not declare is refused outright — falling back to the default
+        would silently put a card on the customer path its route was meant to skip."""
+        if route is None:
+            return board.flow.transitions if board.flow else {}
+        flow = board.routes.get(route)
+        if flow is None:
+            declared = ", ".join(sorted(board.routes)) or "none"
+            raise Conflict(
+                f"card names route {route!r}, which board {board.id!r} does not declare"
+                f" (routes: {declared}) — declare it with set_route or change"
+                f" ext[{ROUTE_EXT_KEY!r}]"
+            )
+        return flow.transitions
 
     async def _check_flow(self, card_id: str, to_board_id: str, to_column_id: str) -> None:
         """Validate a move against the card's flow. Skips: backend-native WORKFLOW (trust
@@ -247,8 +280,8 @@ class AugmentingBackend:
                 )
             return
 
-        # the board's own flow (the normal path), by column id
-        transitions = board.flow.transitions if board.flow else {}
+        # the board's own flow, or the card's named route — either way by column id
+        transitions = self._route_transitions(board, resolution.route)
         if not transitions:
             return  # free-roam board
         modeled = modeled_columns(transitions)
@@ -256,8 +289,9 @@ class AugmentingBackend:
             return  # a flow governs only the columns it names
         if to_column_id not in transitions.get(current_id, []):
             allowed = ", ".join(transitions.get(current_id, [])) or "none"
+            what = f"route {resolution.route!r}" if resolution.route else "board flow"
             raise Conflict(
-                f"board flow does not allow {current_id} -> {to_column_id}"
+                f"{what} does not allow {current_id} -> {to_column_id}"
                 f" (allowed from {current_id}: {allowed}); use force=true to override"
             )
 
@@ -326,25 +360,35 @@ class AugmentingBackend:
                 scheme=scheme, resolved_scheme=INLINE, source=INLINE, options=options(legal),
             )  # fmt: skip
 
-        # the board's own flow
-        transitions = board.flow.transitions if board.flow else {}
+        # the board's own flow, or the card's named route
+        route = resolution.route
         # a malformed inline flow falls through to here — prefix that fact onto the note.
         prefix = (
             "inline flow malformed — fell back to the board flow" if resolution.fell_back else ""
         )
         sep = "; " if prefix else ""
+        try:
+            transitions = self._route_transitions(board, route)
+        except Conflict as exc:  # an undeclared route: nothing is legal, and the note says why
+            return TransitionInfo(
+                card_id=card_id, board_id=board_id, current_column_id=current_id,
+                scheme=scheme, resolved_scheme=BOARD, source="flow", route=route, options=[],
+                note=f"{prefix}{sep}{exc}",
+            )  # fmt: skip
+        what = f"route {route!r}" if route else "the board flow"
         if not transitions:
             return TransitionInfo(
                 card_id=card_id, board_id=board_id, current_column_id=current_id,
-                scheme=scheme, resolved_scheme=BOARD, source="free", options=options(None),
-                note=f"{prefix}{sep}no board flow configured — free",
+                scheme=scheme, resolved_scheme=BOARD, source="free", route=route,
+                options=options(None), note=f"{prefix}{sep}no board flow configured — free",
             )  # fmt: skip
         modeled = modeled_columns(transitions)
         if current_id is None or current_id not in modeled:
             return TransitionInfo(
                 card_id=card_id, board_id=board_id, current_column_id=current_id,
-                scheme=scheme, resolved_scheme=BOARD, source="flow", options=options(None),
-                note=f"{prefix}{sep}current column not modeled by the board flow — free",
+                scheme=scheme, resolved_scheme=BOARD, source="flow", route=route,
+                options=options(None),
+                note=f"{prefix}{sep}current column not modeled by {what} — free",
             )  # fmt: skip
         # legal = the lane's explicit edges + any unmodeled column (free to enter)
         legal = set(transitions.get(current_id, [])) | {
@@ -352,25 +396,41 @@ class AugmentingBackend:
         }
         return TransitionInfo(
             card_id=card_id, board_id=board_id, current_column_id=current_id,
-            scheme=scheme, resolved_scheme=BOARD, source="flow", options=options(legal),
-            note=prefix or None,
+            scheme=scheme, resolved_scheme=BOARD, source="flow", route=route,
+            options=options(legal), note=prefix or None,
         )  # fmt: skip
 
     # --- flow administration (per-board, validated against the board's columns) ---
 
-    async def set_flow(self, board_id: str, flow: BoardFlow) -> Board:
-        """Replace a board's workflow. Every referenced column ID must exist on the board
-        — a flow that names a non-existent lane is refused (drift-proofing at the write)."""
-        board = await self._adapter.get_board(board_id)
+    @staticmethod
+    def _check_edges(board: Board, flow: BoardFlow) -> None:
         col_ids = {c.id for c in board.columns}
         for source, targets in flow.transitions.items():
             for cid in (source, *targets):
                 if cid not in col_ids:
                     raise Conflict(
-                        f"flow references column {cid!r} not on board {board_id!r}"
+                        f"flow references column {cid!r} not on board {board.id!r}"
                         f" (columns: {', '.join(sorted(col_ids)) or 'none'})"
                     )
+
+    async def set_flow(self, board_id: str, flow: BoardFlow) -> Board:
+        """Replace a board's workflow. Every referenced column ID must exist on the board
+        — a flow that names a non-existent lane is refused (drift-proofing at the write)."""
+        board = await self._adapter.get_board(board_id)
+        self._check_edges(board, flow)
         return await self._adapter.set_flow(board_id, flow)
+
+    async def set_route(self, board_id: str, name: str, flow: BoardFlow | None) -> Board:
+        """Declare, replace or (flow=None) drop one named route. Validated like set_flow;
+        `default` is the board's own flow and is administered by set_flow alone."""
+        if not name.strip():
+            raise Conflict("a route needs a name")
+        if name == DEFAULT_ROUTE:
+            raise Conflict(f"route {DEFAULT_ROUTE!r} is the board's own flow — use set_flow")
+        board = await self._adapter.get_board(board_id)
+        if flow is not None:
+            self._check_edges(board, flow)
+        return await self._adapter.set_route(board_id, name, flow)
 
     # --- boards / columns: delegate ---
 
@@ -402,17 +462,11 @@ class AugmentingBackend:
         # cascade: strip any board-flow edges that reference this lane, so the flow can
         # never point at a deleted column (the write-side drift guard, mirror of set_flow).
         for board in await self._adapter.list_boards():
-            if board.flow is None:
-                continue
-            stripped = {
-                src: [d for d in dests if d != column_id]
-                for src, dests in board.flow.transitions.items()
-                if src != column_id
-            }
-            if stripped != board.flow.transitions:
-                await self._adapter.set_flow(
-                    board.id, board.flow.model_copy(update={"transitions": stripped})
-                )
+            if board.flow is not None and (kept := _without_column(board.flow, column_id)):
+                await self._adapter.set_flow(board.id, kept)
+            for name, flow in board.routes.items():
+                if kept := _without_column(flow, column_id):
+                    await self._adapter.set_route(board.id, name, kept)
         await self._adapter.delete_column(column_id)
 
     # --- cards: delegate + WIP checks on column entry ---

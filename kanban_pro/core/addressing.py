@@ -32,6 +32,7 @@ BOARD_PARAM = {
     "list_columns": "board_id",
     "create_column": "board_id",
     "set_flow": "board_id",
+    "set_route": "board_id",
     "list_cards": "board_id",
     "list_relations_for_board": "board_id",
     "move_card": "to_board_id",

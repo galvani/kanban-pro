@@ -411,6 +411,11 @@ class RecordingBackend:
         await self._record("board", board_id, "updated", board_id, fields=["flow"])
         return updated
 
+    async def set_route(self, board_id: str, name: str, flow: BoardFlow | None) -> Board:
+        updated = await self._inner.set_route(board_id, name, flow)
+        await self._record("board", board_id, "updated", board_id, fields=["routes"])
+        return updated
+
     async def _maybe_decrement_attempts(self, card_id: str, old: Card) -> None:
         """Decrement ext.work.attempts by 1 if the card's board flow allows auto-reset."""
         ext = old.ext if isinstance(old.ext, dict) else {}

@@ -976,19 +976,27 @@ async def list_transitions(card_id: str, board_id: str | None = None) -> core.Tr
 @mcp.tool(annotations=_RO, structured_output=False)
 async def list_flows() -> dict[str, object]:
     """Every board's workflow — the allowed column->column moves (by column id) that
-    `set_flow`/`set_transitions` administer. A board with no flow is free-roam. The
+    `set_flow`/`set_transitions` administer — and its NAMED ROUTES (`set_route`): alternative
+    workflows over the same columns, one of which a card follows instead of the board flow
+    when its ext carries `kanban_pro.route = <name>`. A board with no flow is free-roam. The
     reserved per-card escape `ext['kanban_pro.scheme'] = 'free-roam'` frees one card;
     an inline per-card flow lives in `ext['kanban_pro.flow']`."""
     backend = await _get_backend()
     boards = await _call(backend.list_boards())
+
+    def one(b: Board) -> dict[str, object] | None:
+        flow = b.flow.transitions if b.flow and b.flow.transitions else None
+        routes = {name: f.transitions for name, f in b.routes.items()}
+        if flow is None and not routes:
+            return None
+        return {"transitions": flow, "routes": routes}
+
     return {
         "free_roam_scheme": core.FREE_ROAM,
         "scheme_ext_key": core.SCHEME_EXT_KEY,
+        "route_ext_key": core.ROUTE_EXT_KEY,
         "presets": list(PRESETS),
-        "boards": {
-            b.id: ({"transitions": b.flow.transitions} if b.flow and b.flow.transitions else None)
-            for b in boards
-        },
+        "boards": {b.id: one(b) for b in boards},
     }
 
 
@@ -1022,6 +1030,22 @@ async def set_transitions(board_id: str, from_column_id: str, to_column_ids: lis
     return await _call(
         backend.set_flow(board_id, current.model_copy(update={"transitions": edges}))
     )
+
+
+@mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
+async def set_route(board_id: str, name: str, transitions: dict[str, list[str]]) -> Board:
+    """Declare or replace one NAMED ROUTE on a board: an alternative workflow over the same
+    columns, which a card follows instead of the board flow when its ext carries
+    `kanban_pro.route = <name>`. `transitions` has set_flow's shape and every id must be a
+    real column; `{}` drops the route. `default` is the board's own flow (set_flow).
+
+    A route governs only the columns it names, exactly like the flow: an unmentioned lane
+    stays FREE to enter. To shut a lane out of a route, list it as a key with no out-edges
+    and never as a target. A card naming a route the board does not declare cannot move at
+    all until the name is fixed or the route declared — it never falls back to default."""
+    backend = await _get_backend()
+    flow = BoardFlow(transitions=transitions) if transitions else None
+    return await _call(backend.set_route(board_id, name, flow))
 
 
 @mcp.tool(annotations=_DESTRUCTIVE, structured_output=False)
@@ -1721,12 +1745,15 @@ async def workflow_resource() -> str:
 
     The workflow lives ON the board (``board.flow``): allowed column→column moves keyed by
     column id, administered with ``set_flow`` / ``set_transitions`` / ``clear_flow``. No
-    config file. ``list_transitions(card_id, board_id?)`` returns a ``TransitionInfo``:
-    ``{options: [{column_id, name}, ...], resolved_scheme, source}``.
+    config file. A board may also declare NAMED ROUTES (``board.routes``, ``set_route``):
+    alternative workflows over the same columns; a card follows one instead of the board
+    flow when its ext carries ``kanban_pro.route = <name>``, and ``list_transitions`` reports
+    the name in ``route``. ``list_transitions(card_id, board_id?)`` returns a
+    ``TransitionInfo``: ``{options: [{column_id, name}, ...], resolved_scheme, source, route}``.
 
     Each ``column_id`` in ``options[]`` is a valid target for ``move_card``.
     The ``source`` field tells you where the rules came from:
-      - ``flow`` — the board's own ``board.flow``
+      - ``flow`` — the board's own ``board.flow``, or the card's named route (``route`` set)
       - ``inline`` — a per-card ``ext['kanban_pro.flow']`` (name-based, one card)
       - ``free-roam`` — a card with ``ext['kanban_pro.scheme'] = 'free-roam'``
       - ``backend`` — the adapter's own lifecycle (e.g. Hermes ready/blocked/done)
@@ -1750,6 +1777,8 @@ async def workflow_resource() -> str:
                     "scheme": "str|null — the card's ext[kanban_pro.scheme], if set",
                     "resolved_scheme": "str|null — 'board'|'inline'|'free-roam' (what applied)",
                     "source": "str — flow|inline|free-roam|backend|free",
+                    "route": "str|null — the named board route the card follows"
+                    " (ext[kanban_pro.route])",
                     "options": "list[{column_id: str, name: str}] — valid targets for move_card",
                     "note": "str|null",
                 },
@@ -1770,6 +1799,8 @@ async def workflow_resource() -> str:
                 "set_transitions": "set_transitions(board_id, from_column_id, to_column_ids)"
                 " — set one lane's out-edges",
                 "clear_flow": "clear_flow(board_id) — drop the flow (free-roam)",
+                "set_route": "set_route(board_id, name, transitions) — declare/replace a named"
+                " route; {} drops it; a card follows it via ext['kanban_pro.route'] = name",
                 "init_board": "init_board(board_id, name?, preset) — new board from a preset",
                 "per_card_override": "ext['kanban_pro.scheme'] = 'free-roam' frees one card;"
                 " ext['kanban_pro.flow'] = {states, transitions} is an inline one-card flow",
@@ -1789,6 +1820,7 @@ async def domain_resource() -> str:
     | key | owner | meaning |
     |---|---|---|
     | ``kanban_pro.scheme`` | flow engine | ``'free-roam'`` frees this card (kanban://workflow) |
+    | ``kanban_pro.route`` | flow engine | the board route this card follows (kanban://workflow) |
     | ``kanban_pro.attention`` | attention signal | ``{reason, raised_by, for, severity}`` |
     | | | severity: ``block`` (default — HALTS the card) / ``warn`` / ``info``; absent = ``block`` |
     | ``kanban_pro.migrated_from`` | migration | provenance ``\"<profile>/<board-id>\"`` |

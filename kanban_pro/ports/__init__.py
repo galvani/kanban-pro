@@ -160,6 +160,8 @@ class KanbanBackend(Protocol):
     # Replaces the whole board flow. Backends that own their workflow natively (e.g. a
     # hermes/Jira scheme) leave this NotSupported — kanban-pro doesn't administer theirs.
     async def set_flow(self, board_id: str, flow: BoardFlow) -> Board: ...
+    # Declares, replaces or (flow=None) drops ONE named route beside the board flow.
+    async def set_route(self, board_id: str, name: str, flow: BoardFlow | None) -> Board: ...
 
     # --- cards ---
     # archived cards are hidden by default (decision 7); include_archived=True lists

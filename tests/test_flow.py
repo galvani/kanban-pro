@@ -403,3 +403,128 @@ def test_a_need_with_needed_from_counts_as_the_ask() -> None:
         assert waiting.ext["kanban_pro.waiting"]["url"] == "https://chat.example/dm/michal/123"
 
     asyncio.run(run())
+
+
+# --- named routes: an alternative workflow on the board, chosen per card by name ---------
+
+from kanban_pro.core import ROUTE_EXT_KEY  # noqa: E402
+
+
+def _routed(board: Board, lane: str, route: str) -> Card:
+    return Card(
+        title="R",
+        ext={ROUTE_EXT_KEY: route},
+        placements=[Placement(board_id=board.id, column_id=_col(board, lane))],
+    )
+
+
+async def _set_short_route(be: RecordingBackend, board: Board, name: str = "short") -> Board:
+    """todo->done directly; `review` shut out (a dead key: never a target, no out-edges)."""
+    t = {
+        _col(board, "todo"): [_col(board, "done")],
+        _col(board, "review"): [],
+    }
+    return await be.set_route(board.id, name, BoardFlow(transitions=t))
+
+
+def test_route_declared_and_enforced() -> None:
+    asyncio.run(_route_enforced())
+
+
+async def _route_enforced() -> None:
+    be, _ = _stack()
+    board = await _board(be, "todo", "doing", "review", "done")
+    await _set_default_flow(be, board)
+    board = await _set_short_route(be, board)
+    assert set(board.routes) == {"short"}
+    assert board.flow is not None and board.flow.transitions  # the default is untouched
+
+    plain = await be.create_card(_card(board, "todo"))
+    routed = await be.create_card(_routed(board, "todo", "short"))
+    # the route permits todo->done; the board flow still forbids it for the plain card
+    with pytest.raises(Conflict, match="board flow"):
+        await be.move_card(plain.id, board.id, _col(board, "done"), 0)
+    await be.move_card(routed.id, board.id, _col(board, "done"), 0)
+
+    # a lane the route lists as a dead key cannot be entered on that route
+    back = await be.create_card(_routed(board, "todo", "short"))
+    with pytest.raises(Conflict, match="route 'short'"):
+        await be.move_card(back.id, board.id, _col(board, "review"), 0)
+    # ...but a lane the route never names stays free, exactly as on the board flow
+    await be.move_card(back.id, board.id, _col(board, "doing"), 0)
+
+    info = await be.transitions(routed.id)
+    assert (info.source, info.resolved_scheme, info.route) == ("flow", "board", "short")
+    info = await be.transitions(plain.id)
+    assert info.route is None
+
+
+def test_route_named_default_is_the_board_flow() -> None:
+    asyncio.run(_route_default())
+
+
+async def _route_default() -> None:
+    be, _ = _stack()
+    board = await _board(be, "todo", "doing", "review", "done")
+    await _set_default_flow(be, board)
+    card = await be.create_card(_routed(board, "todo", "default"))
+    with pytest.raises(Conflict, match="board flow"):
+        await be.move_card(card.id, board.id, _col(board, "done"), 0)
+    assert (await be.transitions(card.id)).route is None
+    with pytest.raises(Conflict, match="use set_flow"):
+        await be.set_route(board.id, "default", BoardFlow())
+
+
+def test_undeclared_route_moves_nothing() -> None:
+    asyncio.run(_route_undeclared())
+
+
+async def _route_undeclared() -> None:
+    be, _ = _stack()
+    board = await _board(be, "todo", "doing", "review", "done")
+    await _set_default_flow(be, board)
+    card = await be.create_card(_routed(board, "todo", "nope"))
+    # never a silent fall back to the board flow: even the flow's own todo->doing is refused
+    with pytest.raises(Conflict, match="does not declare"):
+        await be.move_card(card.id, board.id, _col(board, "doing"), 0)
+    info = await be.transitions(card.id)
+    assert (info.route, info.options) == ("nope", [])
+    assert info.note is not None and "does not declare" in info.note
+    # force still moves it, as with any flow refusal
+    await be.move_card(card.id, board.id, _col(board, "doing"), 0, force=True)
+
+
+def test_set_route_validation_and_drop() -> None:
+    asyncio.run(_route_validation())
+
+
+async def _route_validation() -> None:
+    be, _ = _stack()
+    board = await _board(be, "todo", "doing", "done")
+    with pytest.raises(Conflict, match="not on board"):
+        await be.set_route(board.id, "short", BoardFlow(transitions={"b:nope": []}))
+    with pytest.raises(Conflict, match="needs a name"):
+        await be.set_route(board.id, "  ", BoardFlow())
+    board = await be.set_route(
+        board.id, "short", BoardFlow(transitions={_col(board, "todo"): [_col(board, "done")]})
+    )
+    assert "short" in board.routes
+    board = await be.set_route(board.id, "short", None)  # {} on the tool -> None here
+    assert board.routes == {}
+
+
+def test_delete_column_strips_route_edges_too() -> None:
+    asyncio.run(_route_cascade())
+
+
+async def _route_cascade() -> None:
+    be, _ = _stack()
+    board = await _board(be, "todo", "doing", "review", "done")
+    await _set_default_flow(be, board)
+    await _set_short_route(be, board)
+    review = _col(board, "review")
+    await be.delete_column(review)
+    board = await be.get_board(board.id)
+    assert review not in board.routes["short"].transitions
+    assert all(review not in t for t in board.routes["short"].transitions.values())
+    assert review not in (board.flow.transitions if board.flow else {})

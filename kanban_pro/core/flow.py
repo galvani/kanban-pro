@@ -10,8 +10,10 @@ Resolution chain for a card (ruled 2026-07-10):
 1. `ext["kanban_pro.scheme"] == "free-roam"`  -> the card is unrestricted (per-card escape).
 2. `ext["kanban_pro.flow"]` (inline one-card flow, name-based) -> wins; malformed falls
    through to the board flow, flagged.
-3. the board's own `board.flow` -> enforced by column ID.
-4. no board flow (absent/empty) -> free movement.
+3. `ext["kanban_pro.route"]` names one of `board.routes` -> that route's flow is enforced
+   by column ID; a name the board does not declare refuses every move.
+4. the board's own `board.flow` (the route named "default") -> enforced by column ID.
+5. no board flow (absent/empty) -> free movement.
 
 A column that appears in no edge of the board flow is *unmodeled*: moves in and out of it
 stay free (a flow governs only the columns it names).
@@ -29,6 +31,8 @@ logger = logging.getLogger("kanban_pro.flow")
 FREE_ROAM = "free-roam"
 SCHEME_EXT_KEY = "kanban_pro.scheme"
 FLOW_EXT_KEY = "kanban_pro.flow"  # inline ONE-CARD flow definition {states, transitions}
+ROUTE_EXT_KEY = "kanban_pro.route"  # the NAME of a board route this card follows
+DEFAULT_ROUTE = "default"  # the route name that means the board's own flow
 INLINE = "inline"
 BOARD = "board"  # the resolved-flow name when the board's own flow applies
 
@@ -112,6 +116,7 @@ class Resolution(BaseModel):
     resolved: str
     fell_back: bool = False
     inline_flow: Flow | None = None  # set only when resolved == INLINE
+    route: str | None = None  # the named board route, when resolved == BOARD and one is set
 
 
 class TransitionOption(BaseModel):
@@ -128,6 +133,7 @@ class TransitionInfo(BaseModel):
     scheme: str | None  # what the card requested (ext), if anything
     resolved_scheme: str | None  # what actually applied (None = backend-native rules)
     source: str  # "flow" | "free-roam" | "backend" | "free" | "inline"
+    route: str | None = None  # the named board route the card follows, if any
     options: list[TransitionOption]
     note: str | None = None
 

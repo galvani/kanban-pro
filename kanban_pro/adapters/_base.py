@@ -68,6 +68,9 @@ class BaseAdapter:
     async def set_flow(self, board_id: str, flow: BoardFlow) -> Board:
         raise self._not_supported("set_flow")
 
+    async def set_route(self, board_id: str, name: str, flow: BoardFlow | None) -> Board:
+        raise self._not_supported("set_route")
+
     # --- cards ---
     async def list_cards(self, board_id: str, include_archived: bool = False) -> list[Card]:
         raise self._not_supported("list_cards")

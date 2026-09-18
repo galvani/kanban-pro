@@ -24,7 +24,9 @@ from kanban_pro.core.dedupe import DedupeStore
 from kanban_pro.core.ext_store import ExtStore
 from kanban_pro.core.finish import OUTCOME_LANES_EXT_KEY, OUTCOMES, finish_card
 from kanban_pro.core.flow import (
+    DEFAULT_ROUTE,
     FREE_ROAM,
+    ROUTE_EXT_KEY,
     SCHEME_EXT_KEY,
     TransitionInfo,
 )
@@ -85,6 +87,8 @@ __all__ = [
     "OUTCOME_LANES_EXT_KEY",
     "finish_card",
     "FREE_ROAM",
+    "DEFAULT_ROUTE",
+    "ROUTE_EXT_KEY",
     "SCHEME_EXT_KEY",
     "RecordingBackend",
     "attention_blocks",

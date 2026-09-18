@@ -237,6 +237,17 @@ class NativeStore:
             await db.commit()
         return updated
 
+    async def set_route(self, board_id: str, name: str, flow: BoardFlow | None) -> Board:
+        async with aiosqlite.connect(self._path) as db:
+            board = await self._get_board(db, board_id)
+            routes = {k: v for k, v in board.routes.items() if k != name}
+            if flow is not None:
+                routes[name] = flow
+            updated = board.model_copy(update={"routes": routes})
+            await self._save_board(db, updated)
+            await db.commit()
+        return updated
+
     # --- cards ---
     async def list_cards(self, board_id: str, include_archived: bool = False) -> list[Card]:
         archived_clause = "" if include_archived else " AND c.archived=0"  # decision 7

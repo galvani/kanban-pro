@@ -278,6 +278,9 @@ class Board(BaseModel):
     labels: list[Label] = Field(default_factory=list)  # board-scoped label registry
     #: the workflow over this board's columns; None / empty ⇒ free-roam (see BoardFlow).
     flow: BoardFlow | None = None
+    #: NAMED ROUTES beside the default: alternative workflows over the same columns, one of
+    #: which a card follows instead of `flow` when its ext carries `kanban_pro.route`.
+    routes: dict[str, BoardFlow] = Field(default_factory=dict)
     #: shape of the ids this board's cards get: uuid | short[:N] | prefix:P[:N] | seq:P
     #: (None ⇒ uuid). Applies to cards created from now on; existing ids are untouched.
     id_scheme: IdSchemeSpec = None

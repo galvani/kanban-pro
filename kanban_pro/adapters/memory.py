@@ -126,6 +126,15 @@ class MemoryBackend:
         self._boards[board_id] = updated
         return updated
 
+    async def set_route(self, board_id: str, name: str, flow: BoardFlow | None) -> Board:
+        board = await self.get_board(board_id)
+        routes = {k: v for k, v in board.routes.items() if k != name}
+        if flow is not None:
+            routes[name] = flow
+        updated = board.model_copy(update={"routes": routes})
+        self._boards[board_id] = updated
+        return updated
+
     # --- cards ---
     async def list_cards(self, board_id: str, include_archived: bool = False) -> list[Card]:
         await self.get_board(board_id)  # 404 if the board is gone

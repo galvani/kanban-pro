@@ -61,8 +61,8 @@ def test_tools_registered_match_methods_doc() -> None:
         "list_comments", "add_comment", "delete_comment",
         "list_relations", "add_relation", "delete_relation",
         "list_changes", "list_transitions", "list_flows",
-        "set_flow", "set_transitions", "clear_flow", "init_board", "set_check_gate",
-        "list_work", "claim_card", "heartbeat_claim", "release_claim",
+        "set_flow", "set_transitions", "set_route", "clear_flow", "init_board",
+        "set_check_gate", "list_work", "claim_card", "heartbeat_claim", "release_claim",
         "raise_attention", "clear_attention", "wait_changes", "capabilities",
     }  # fmt: skip
     assert tools == expected
@@ -103,8 +103,8 @@ def test_planner_surface_is_worker_plus_minting() -> None:
     assert kmcp.PLANNER_TOOLS < set(original)
     assert not kmcp.PLANNER_TOOLS & {
         "create_board", "update_board", "delete_board", "create_column", "update_column",
-        "delete_column", "set_flow", "set_transitions", "clear_flow", "init_board",
-        "set_check_gate", "delete_card", "retract_check",
+        "delete_column", "set_flow", "set_transitions", "set_route", "clear_flow",
+        "init_board", "set_check_gate", "delete_card", "retract_check",
     }  # fmt: skip
     try:
         kmcp._apply_surface("planner")

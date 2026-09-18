@@ -180,6 +180,7 @@ You administer it — workers only follow it.
 - `retract_check(card_id, key, reason)` — Remove a declared check from a card. Requires a reason; permanently audited.
 - `set_check_gate(board_id, column_ids)` — Turn the verification gate ON (or off) for a live board — which lanes refuse an
 - `set_flow(board_id, transitions)` — Replace a board's whole workflow. `transitions` maps a from-column id to the list
+- `set_route(board_id, name, transitions)` — Declare or replace one NAMED ROUTE on a board: an alternative workflow over the same
 - `set_transitions(board_id, from_column_id, to_column_ids)` — Set the out-edges for ONE lane, leaving the rest of the board's flow untouched.
 - `unarchive_card(card_id)` — Restore an archived card.
 - `update_board(board_id, patch)` — Partially update a board — only the fields set in `patch` are applied.
