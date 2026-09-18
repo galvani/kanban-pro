@@ -317,6 +317,45 @@ async def _listing_cached(adapter: JiraAdapter, client: FakeJiraClient) -> None:
     assert len([c for c in client.calls if c[0] == "search"]) == 4
 
 
+def test_comments_ride_on_the_card_search(adapter: JiraAdapter, client: FakeJiraClient) -> None:
+    asyncio.run(_comments_ride_on_search(adapter, client))
+
+
+async def _comments_ride_on_search(adapter: JiraAdapter, client: FakeJiraClient) -> None:
+    status = _status("1", "To Do", "new")
+    client.statuses["AIR"] = [status]
+    raw_comment = {
+        "id": "77",
+        "author": {"displayName": "Eva", "accountId": "acc-eva"},
+        "body": _adf("looks fine"),
+        "created": "2026-09-02T10:00:00.000+0200",
+    }
+    complete = _issue("AIR-1", status=status)
+    complete["fields"]["comment"] = {"comments": [raw_comment], "total": 1}
+    truncated = _issue("AIR-2", status=status)
+    truncated["fields"]["comment"] = {"comments": [raw_comment], "total": 2}
+    bare = _issue("AIR-3", status=status)
+    client.search_results = [complete, truncated, bare]
+    client.comments["AIR-2"] = [raw_comment, {**raw_comment, "id": "78"}]
+    client.comments["AIR-3"] = []
+    await adapter.list_cards("AIR")
+
+    got = await adapter.contributed_comments("AIR-1")
+    assert [c.body for c in got] == ["looks fine"]
+    assert [c for c in client.calls if c[0] == "list_comments"] == []
+
+    assert len(await adapter.contributed_comments("AIR-2")) == 2
+    assert await adapter.contributed_comments("AIR-3") == []
+    await adapter.contributed_comments("AIR-2")
+    fetched = [c[1][0] for c in client.calls if c[0] == "list_comments"]
+    assert fetched == ["AIR-2", "AIR-3"]  # once each; the second AIR-2 read came from the cache
+
+    client.search_results = [_issue("AIR-1", status=status)]
+    await adapter.changed_since("AIR", 1)  # a change on AIR-1 drops its comments
+    await adapter.contributed_comments("AIR-1")
+    assert [c[1][0] for c in client.calls if c[0] == "list_comments"][-1] == "AIR-1"
+
+
 def test_ext_jira_survives_and_holds_no_credential(
     adapter: JiraAdapter, client: FakeJiraClient
 ) -> None:

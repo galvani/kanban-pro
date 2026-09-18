@@ -30,6 +30,7 @@ from kanban_pro.adapters.jira.capabilities import CAPABILITIES
 from kanban_pro.adapters.jira.client import (
     _ISSUE_KEY_RE,
     _PROJECT_KEY_RE,
+    LIST_FIELDS,
     JiraClient,
     JiraSite,
     build_backlog_jql,
@@ -68,6 +69,11 @@ class JiraAdapter(BaseAdapter):
         #: what defines how fresh a routed board is anyway. Dropped the moment a poll sees
         #: a change, so a listing after the feed's own event is never older than the feed.
         self._cards_cache: dict[str, tuple[float, list[Card]]] = {}
+        #: comments per issue, filled from the same search that lists the cards: a board
+        #: snapshot reads every card's comments, and one request per card is the whole
+        #: page load on a project of a hundred issues. Only an issue whose search result
+        #: carried ALL its comments is cached; a truncated one is fetched on demand.
+        self._comments_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 
     def _project(self, board_id_or_key: str) -> str:
         key = board_id_or_key.strip().upper()
@@ -112,9 +118,19 @@ class JiraAdapter(BaseAdapter):
         now = monotonic()
         if cached and now - cached[0] < self._site.poll_minutes * 60:
             return list(cached[1])
-        raw = await self._client.search(build_backlog_jql(project_key, status="any"))
+        raw = await self._client.search(
+            build_backlog_jql(project_key, status="any"), fields=LIST_FIELDS + ",comment"
+        )
         cards = [mapping.card(r, project_key, self._site.base_url) for r in raw]
         self._cards_cache[project_key] = (now, cards)
+        for issue in raw:
+            key = str(issue.get("key") or "")
+            embedded = (issue.get("fields") or {}).get("comment")
+            if not key or not isinstance(embedded, dict):
+                continue
+            comments = list(embedded.get("comments") or [])
+            if int(embedded.get("total") or 0) <= len(comments):
+                self._comments_cache[key] = (now, comments)
         return list(cards)
 
     async def get_card(self, card_id: str, board_id: str | None = None) -> Card:
@@ -170,7 +186,13 @@ class JiraAdapter(BaseAdapter):
 
     async def contributed_comments(self, card_id: str) -> list[Comment]:
         self._project_of_card(card_id)
-        raw = await self._client.list_comments(card_id)
+        cached = self._comments_cache.get(card_id)
+        now = monotonic()
+        if cached and now - cached[0] < self._site.poll_minutes * 60:
+            raw = cached[1]
+        else:
+            raw = await self._client.list_comments(card_id)
+            self._comments_cache[card_id] = (now, raw)
         return [mapping.comment(c, card_id) for c in raw]
 
     async def accepts_comments(self, card_id: str) -> bool:
@@ -206,6 +228,7 @@ class JiraAdapter(BaseAdapter):
             mentioned.extend(more)
         raw = await self._client.add_comment(key, text_to_adf(text))
         self._cards_cache.pop(project_key, None)
+        self._comments_cache.pop(key, None)
         posted = mapping.comment(raw, key)
         return posted.model_copy(
             update={
@@ -225,6 +248,8 @@ class JiraAdapter(BaseAdapter):
         raw = await self._client.search(build_delta_jql(project_key, minutes))
         if raw:
             self._cards_cache.pop(project_key, None)
+            for issue in raw:
+                self._comments_cache.pop(str(issue.get("key") or ""), None)
         return [mapping.card(r, project_key, self._site.base_url) for r in raw]
 
 
