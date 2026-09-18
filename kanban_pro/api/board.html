@@ -703,6 +703,7 @@
   .dlgHeadMain { flex: 1 1 auto; min-width: 0; }
   .dlgHeadSide { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
   .dlgHeadTools { display: flex; align-items: center; gap: 9px; }
+  @media (max-width: 600px) { .dlgPageLbl { display: none; } }
   .dlgIdRow { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
   .dlgKey { font-family: var(--mono); font-size: 13px; font-weight: 700;
             color: oklch(0.8 0.08 250); }
@@ -1943,6 +1944,7 @@
         <div class="dlgHeadTools">
           <!-- the raw id: needed to paste into an MCP call, never needed while reading -->
           <span class="idHash" id="dlgHash" title="click to copy the card id"></span>
+          <button type="button" class="sp-detailBtn" id="dlgPageBtn" title="open this card's situation page"><span class="dlgPageLbl">situation page </span>→</button>
           <button type="button" class="xbtn" id="dlgClose" title="Close (Esc)">✕</button>
         </div>
         <!-- an agent is WORKING this card right now: its role, animated. Only while a live claim is
@@ -5941,6 +5943,11 @@ async function openCard(id, opts = {}) {
   writeRoute();
 }
 $("dlgClose").onclick = () => $("cardDlg").close();
+$("dlgPageBtn").onclick = () => {
+  const id = openCardId;
+  $("cardDlg").close();
+  if (id) openSituationPage(id);
+};
 /* Esc belongs to an open editor before it belongs to the dialog: a modal <dialog> closes on Esc
    by default, which would take the whole panel down and the draft with it. First Esc cancels the
    edit, a second one closes the panel. */
