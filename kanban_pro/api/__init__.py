@@ -539,6 +539,8 @@ class CommentRequest(BaseModel):
 
 class ChatSendRequest(BaseModel):
     text: str
+    board: str | None = None
+    about: list[str] = []
 
 
 class AnswerQuestionRequest(BaseModel):
@@ -558,7 +560,12 @@ class ActionRequest(BaseModel):
 
 _ACTION_REQUEST_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _PUBLISH_SOURCES = {"as-is", "edited", "drop"}
-_CHAT_PREFIXES = ("[this chat is pinned to kanban card ", "[card ")
+_CHAT_PREFIXES = (
+    "[this chat is pinned to kanban card ",
+    "[card ",
+    "[you are on board ",
+    "[about card ",
+)
 
 
 def _open_question_note(card: Card) -> str:
@@ -1584,6 +1591,30 @@ def create_app(
             text = f"[this chat is pinned to kanban card {card.id}: {card.title}]\n\n{text}"
         if card is not None and (ask := _open_question_note(card)):
             text = f"{ask}\n\n{text}"
+        # THE BOARD THREAD LEARNS WHERE JAN IS: which board he is looking at, and the cards he
+        # tagged for this message — each with its lane, so verde need not look them up first.
+        lead: list[str] = []
+        if card is None and body.board:
+            lead.append(f"[you are on board {body.board}]")
+        be = await _backend()
+        for about in body.about[:8]:
+            try:
+                tagged = await be.get_card(about)
+            except KanbanError:
+                continue
+            place = tagged.placements[0] if tagged.placements else None
+            lane = ""
+            if place:
+                try:
+                    board = await be.get_board(place.board_id)
+                    lane = next((c.name for c in board.columns if c.id == place.column_id), "")
+                except KanbanError:
+                    lane = ""
+            lead.append(
+                f"[about card {tagged.id}: {tagged.title}{f' — in {lane}' if lane else ''}]"
+            )
+        if lead:
+            text = "\n".join(lead) + f"\n\n{text}"
         if sid in chat_turns and chat_turns[sid].get("error") is None:
             return JSONResponse(
                 {"message": "verde is still answering the last message"}, status_code=409

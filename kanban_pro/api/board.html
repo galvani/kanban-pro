@@ -427,6 +427,17 @@
   #chatHide { margin-left: auto; }
   #chatHost { flex: 1; min-height: 0; display: flex; padding: 6px; }
   #chatHost deep-chat { flex: 1; }
+  .cdMentions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 12px 6px; }
+  .cdMentions[hidden] { display: none; }
+  .cdMentLbl { font-size: 10.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
+  .cdMent { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 9px; border-radius: 20px; font-size: 11.5px; font-weight: 700;
+    color: oklch(0.88 0.1 150); background: oklch(0.62 0.14 150 / .15); border: 1px solid oklch(0.62 0.14 150 / .5); }
+  .cdMent button { border: 0; background: none; color: inherit; cursor: pointer; font-size: 11px; padding: 0 4px; }
+  .tMentionBtn { flex: none; margin-left: auto; padding: 1px 7px; border-radius: 5px; font-size: 11px; line-height: 16px; font-weight: 800;
+    border: 1px solid oklch(0.36 0.01 260); background: oklch(0.28 0.012 260); color: var(--dim); cursor: pointer; display: none; }
+  body.chatOpen .tMentionBtn { display: inline-block; }
+  .tMentionBtn:hover { color: oklch(0.88 0.1 150); border-color: oklch(0.62 0.14 150 / .6); }
+  .tMentionBtn ~ .tChatBtn { margin-left: 0; }
   .cdAsks { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px; }
   .cdAsks button { padding: 3px 10px; border-radius: 20px; font-size: 11.5px; cursor: pointer; color: var(--dim);
     border: 1px solid oklch(0.32 0.02 260); background: oklch(0.22 0.012 260); }
@@ -2086,6 +2097,7 @@
     <button type="button" id="chatBoardBtn" class="cdBtn" title="switch to the board-wide thread">board</button>
     <button type="button" id="chatHide" class="cdBtn" title="collapse the chat">›</button>
   </div>
+  <div class="cdMentions" id="chatMentions" hidden></div>
   <div class="cdAsks" id="chatAsks">
     <button type="button" data-ask="What do I need to do on this board right now? Name the cards.">what do I need to do?</button>
     <button type="button" data-ask="What is stuck on this board, and why? Name the cards.">what's stuck?</button>
@@ -3894,12 +3906,15 @@ function famHeader(p, kids, f) {
     ${children.length ? rollupHtml(children) : ""}
     ${far > 0 ? `<button type="button" class="tMore" title="this task has ${far} subcard${far === 1 ? "" : "s"} on another board — click to show them">+${far} elsewhere</button>` : ""}
     ${mr ? `<a class="mrTile${isCreateForm(mr) ? " isForm" : ""}" href="${esc(mr)}" target="_blank" rel="noopener">${mrLabel(mr)}</a>` : ""}
+    <button type="button" class="tMentionBtn" title="tag this card in your next message to verde">@</button>
     <button type="button" class="tChatBtn${(ext["verde.chat"] || {}).session ? " has" : ""}" title="${(ext["verde.chat"] || {}).session ? "open this card's chat with verde" : "start a chat with verde about this task"}">💬</button>
     <button type="button" class="sp-detailIcon" title="open the card-detail modal">⧉</button>
     <button type="button" class="copy" title="Copy card id">copy id</button>
     <span class="tWhen" title="created ${esc(fmtDateTime(card.created_at))} · last activity ${esc(fmtDateTime(card.updated_at || card.created_at))}">${age(card.created_at)} old · idle ${age(card.updated_at || card.created_at)}</span>`;
   wireCopyId(el, card.id);
   const chatB = el.querySelector(".tChatBtn");
+  const mentionB = el.querySelector(".tMentionBtn");
+  if (mentionB) mentionB.addEventListener("click", ev => { ev.stopPropagation(); addChatMention(card); });
   if (chatB) chatB.addEventListener("click", ev => {
     ev.stopPropagation();
     openChatDock(card.id, shortRef(card.title) || card.id.slice(0, 8));
@@ -4019,8 +4034,9 @@ function chatElement(key, recover) {
          server says the turn is over, then show what verde added after our message. */
       await api(url, {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, board: key === "board" ? boardId : undefined, about: chatMentions.map(c => c.id) }),
       });
+      setChatMentions([]);
       const deadline = Date.now() + 30 * 60 * 1000;
       let h;
       for (;;) {
@@ -4225,6 +4241,22 @@ function chatTrayFromMessages(key, msgs) {
   const ai = (msgs || []).filter(m => m.role === "ai");
   lastChatRefs = ai.length ? chatRefsFrom(ai[ai.length - 1].text) : [];
   renderChatTray(lastChatRefs);
+}
+let chatMentions = [];
+function setChatMentions(list) {
+  chatMentions = list;
+  const host = $("chatMentions");
+  if (!host) return;
+  host.hidden = !list.length;
+  host.innerHTML = list.length ? `<span class="cdMentLbl">about</span>` + list.map(c =>
+    `<span class="cdMent" title="${esc(c.title)}">${esc(shortRef(c.title) || c.id.slice(0, 8))}<button type="button" data-rm="${esc(c.id)}" aria-label="remove">✕</button></span>`).join("") : "";
+  host.querySelectorAll("[data-rm]").forEach(b => { b.onclick = () => setChatMentions(chatMentions.filter(c => c.id !== b.dataset.rm)); });
+}
+function addChatMention(card) {
+  if (!chatOpen) setChatOpen(true), mountChat($("chatHost"), chatTarget.key);
+  if (chatMentions.some(c => c.id === card.id)) return toast("already tagged for your next message");
+  setChatMentions([...chatMentions, card]);
+  toast(`tagged for your next message: ${shortRef(card.title) || card.id.slice(0, 8)}`);
 }
 function initChatDock() {
   let saved = {};
