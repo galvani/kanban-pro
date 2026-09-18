@@ -3831,6 +3831,11 @@ function taskVerdict(card) {
     return { rank: 2, label: "stalled", group: "stuck", h: 25, act: false, quiet: false,
              text: `Stalled — parked in "${col.name || "?"}" for ${when} with nobody on it.`,
              next: "re-dispatch it, or move it back to ready" };
+  const ownMr = deriveMrInfo((ext.work_report || {}).handoff || {}, card);
+  const laneKey = String(col.id || "").split(":").pop();
+  if (laneKey === "staging" && ownMr.mrLink && /merged/i.test(String(ownMr.mrState)))
+    return { rank: 5, label: "on test", group: "waiting", h: 280, act: false, quiet: true,
+             text: `MR${ownMr.mrIid ? ` !${ownMr.mrIid}` : ""} merged — on test; the reporter verifies, then it closes on the ticket.`, next: "" };
   const rank = sl.h === 15 ? 2 : sl.h === 200 ? 3 : sl.h === 150 ? 6 : sl.h === 70 ? 4 : 5;
   const label = { 2: "needs fix", 3: "in progress", 4: "unverified", 5: "waiting", 6: "verified" }[rank];
   /* DENSITY (Jan, "looks so full while there is almost no work to do"): the ONLY sentence-less,
@@ -3840,7 +3845,7 @@ function taskVerdict(card) {
      sentence. A drafted reply or open need no longer reaches this far — see the bare-actionables
      branch above, which now claims rank 0 for both instead of merely riding along as "next" text. */
   const quiet = rank === 5;
-  return { rank, label, group: rank === 2 ? "stuck" : "working", h: sl.h, act: false, quiet,
+  return { rank, label, group: rank === 2 || (rank === 4 && !ext._claim) ? "stuck" : "working", h: sl.h, act: false, quiet,
            text: idle ? `${sl.text} Parked in "${col.name || "?"}" for ${when}.` : sl.text,
            next: sl.next || NEXT_BY_RANK[rank] || "" };
 }
