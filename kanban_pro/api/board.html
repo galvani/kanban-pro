@@ -484,10 +484,12 @@
                   border-color: oklch(0.45 0.08 150); background: oklch(0.26 0.03 150); }
   .tChatBtn ~ .copy { margin-left: 0; }
   /* the task the open chat is about, lit in the chat's own green */
-  .tFam.chatLit { border-color: oklch(0.6 0.12 150 / 0.8);
-                  box-shadow: 0 0 0 2px oklch(0.6 0.14 150 / 0.4); }
-  .tRow.chatLit { background: oklch(0.28 0.04 150 / 0.45);
-                  box-shadow: inset 3px 0 0 oklch(0.62 0.14 150); }
+  .tFam.chatLit { border-color: oklch(0.68 0.16 150) !important; position: relative;
+                  box-shadow: 0 0 0 3px oklch(0.68 0.16 150 / 0.45), 0 0 26px oklch(0.68 0.16 150 / 0.35); }
+  .tRow.chatLit { background: oklch(0.3 0.06 150 / 0.55);
+                  box-shadow: inset 4px 0 0 oklch(0.7 0.16 150), 0 0 0 2px oklch(0.68 0.16 150 / 0.45); }
+  .chatLit::after { content: "in chat ▶"; position: absolute; right: -2px; top: -11px; z-index: 2; padding: 1px 9px; border-radius: 20px;
+                    font-size: 10.5px; font-weight: 800; letter-spacing: .04em; color: oklch(0.15 0.02 150); background: oklch(0.7 0.16 150); }
   /* the dialog's Chat tab: the pane must give the component its full height */
   #paneChat:not([hidden]) { display: flex; flex: 1; min-height: 0; }
   #dlgChatHost { flex: 1; display: flex; min-height: 0; padding: 8px; }
@@ -4219,7 +4221,7 @@ function chatTrayFromMessages(key, msgs) {
 function initChatDock() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(CHAT_DOCK_KEY)) || {}; } catch {}
-  chatTarget = { key: saved.key || "board", label: saved.label || "board" };
+  chatTarget = { key: "board", label: "board" };   // a card thread is opened on purpose, never inherited from last time
   chatOpen = saved.open == null ? window.innerWidth >= 1500 : !!saved.open;
   $("chatAsks").querySelectorAll("[data-ask]").forEach(b => {
     b.onclick = () => { const dc = $("chatHost").querySelector("deep-chat"); if (dc && dc.submitUserMessage) dc.submitUserMessage({ text: b.dataset.ask }); };
