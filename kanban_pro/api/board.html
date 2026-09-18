@@ -1952,6 +1952,12 @@
   .sp-tbl td, .sp-tbl th { padding: 5px 8px 5px 0; border-bottom: 1px solid var(--border);
     text-align: left; vertical-align: top; }
   .sp-chk { display: grid; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .sp-findList .sp-chk:last-child { border-bottom: 0; }
+  .sp-finding .sp-chkHead { flex-wrap: wrap; row-gap: 4px; }
+  .sp-findNo { font-family: var(--mono); font-size: 11px; color: var(--dim); min-width: 22px; }
+  .sp-findLbl { font-weight: 650; }
+  .sp-verdictPill { text-transform: none; letter-spacing: 0; }
+  .sp-findFix { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px; align-items: baseline; }
   .sp-chk:last-child { border-bottom: 0; }
   .sp-chkHead { display: flex; align-items: center; gap: 10px; }
   .sp-chkKey { font-weight: 700; color: var(--text); }
@@ -4711,6 +4717,11 @@ const checkFailed = o => ["failed", "fail", "needs-fix", "error"].includes(Strin
 const SEV = { high: { h: 15, label: "HIGH" }, critical: { h: 15, label: "CRITICAL" },
               med: { h: 70, label: "MED" }, medium: { h: 70, label: "MED" },
               low: { h: 250, label: "LOW", flat: true }, info: { h: 250, label: "INFO", flat: true } };
+const SP_VERDICT = {
+  "confirmed": { h: 15, label: "confirmed bug" }, "not-a-bug": { h: 150, label: "not a bug" },
+  "disputed": { h: 70, label: "disputed" }, "unverified": { h: 260, label: "unverified" },
+  "fixed": { h: 150, label: "fixed" }, "wont-fix": { h: 260, label: "won't fix" },
+};
 const pill = (meta, fallback) => {
   const m = meta || { h: 260, label: String(fallback || "").toUpperCase(), flat: true };
   return `<span class="rpPill${m.flat ? " flat" : ""}" style="--p-h:${m.h}">${esc(m.label)}</span>`;
@@ -8923,13 +8934,21 @@ function spWork(ctx) {
   const rank = s => ({ high: 0, critical: 0, med: 1, medium: 1, low: 2, info: 2 }[normStatus(s)] ?? 3);
   const findings = (wr.findings || []).slice().sort((a, b) => rank(a.severity || a.sev) - rank(b.severity || b.sev));
   const cap = 8, shown = findings.slice(0, cap);
-  const findRows = shown.map(f => {
+  /* one entry per finding: what was reported (label), what the examination concluded (verdict),
+     what is proposed (fix) — the evidence folded under, like a verification check */
+  const findRows = shown.map((f, i) => {
     const sev = SEV[normStatus(f.severity || f.sev)];
+    const verdict = SP_VERDICT[String(f.verdict || "").toLowerCase()];
     const detail = f.detail || f.details || f.text || f.scenario || "";
-    const head = f.title || f.summary || detail;
-    const body = (f.title || f.summary) ? detail : "";
-    return `<tr><td>${sev ? pill(sev, f.severity || f.sev) : ""}</td><td class="mono">${esc(f.id || "")}</td>
-      <td>${esc(head)}${body ? `<div class="sp-numSub sp-clamp3">${esc(body)}</div>` : ""}</td></tr>`;
+    const label = f.title || f.summary || "";
+    const body = label ? detail : "";
+    const ev = f.evidence && String(f.evidence).trim() !== String(detail).trim() ? stripMd(String(f.evidence)) : "";
+    return `<div class="sp-chk sp-finding">
+      <div class="sp-chkHead"><span class="sp-findNo">#${i + 1}</span>${sev ? pill(sev, f.severity || f.sev) : ""}${verdict ? `<span class="rpPill sp-verdictPill" style="--p-h:${verdict.h}">${esc(verdict.label)}</span>` : ""}${label ? `<b class="sp-findLbl">${esc(label)}</b>` : ""}${f.id ? `<span class="mono sp-chkKey">${esc(f.id)}</span>` : ""}</div>
+      ${!label && detail ? `<div class="sp-chkTxt">${esc(detail)}</div>` : body ? `<div class="sp-numSub sp-clamp3">${esc(body)}</div>` : ""}
+      ${f.fix ? `<div class="sp-findFix"><span class="sp-chkEvLbl">fix</span><span>${esc(stripMd(String(f.fix)))}</span></div>` : ""}
+      ${ev ? `<div class="sp-chkEv"><span class="sp-chkEvLbl">evidence</span><pre class="sp-chkPre sp-clamp3">${esc(ev)}</pre></div>` : ""}
+    </div>`;
   }).join("");
   const more = findings.length > cap ? `<div class="sp-numSub">+${findings.length - cap} more</div>` : "";
   const plan = planRows(wr.plan || []);
@@ -8944,7 +8963,7 @@ function spWork(ctx) {
   if (!findRows && !planHtml && !needsHtml) return "";
   return `<div class="sp-block">
     ${spHeader("work", "Findings & plan", "severity first")}
-    ${findRows ? `<table class="sp-tbl">${findRows}</table>${more}` : ""}
+    ${findRows ? `<div class="sp-findList">${findRows}</div>${more}` : ""}
     ${planHtml}${needsHtml}
   </div>`;
 }

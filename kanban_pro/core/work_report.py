@@ -96,7 +96,16 @@ WORK_REPORT_SCHEMA: dict[str, object] = {
             "an option has a consequence worth naming; a bare label otherwise. Mixed lists (some "
             "str, some object) are fine — nothing here normalises one shape into the other."
         ),
-        "findings": "list[{id, summary, severity?, evidence?, status?}]",
+        "findings": (
+            "list[{id, summary, verdict?, fix?, severity?, evidence?, status?}] — one item per "
+            "thing reported or established. `summary`: a short label a reader scans (a few words). "
+            "`verdict`: confirmed | not-a-bug | disputed | unverified | fixed | wont-fix — what "
+            "the examination concluded about the report; any other value is refused. `fix`: one "
+            "line, "
+            "the proposed solution. `evidence`: the file:line, command or observation that proves "
+            "the verdict. A bare `text` still records, but the board shows it as an unlabelled "
+            "paragraph."
+        ),
         "plan": "list[{id, text, status: todo|doing|done|blocked, owner?, evidence?}]",
         "needs": (
             "list[{id, text, status: open|resolved|known, needed_from?, url?, resolution?}] — "
@@ -318,6 +327,9 @@ QUESTION_STATUSES = frozenset({"open"}) | QUESTION_CLOSED
 #: `resolved` (which says a person supplied it). Mirrors NEED_CLOSED in api/board.html.
 NEED_RESOLVED = frozenset({"done", "closed", "satisfied", "resolved"}) | QUESTION_CLOSED
 NEED_CLOSED = NEED_RESOLVED | {"known"}
+FINDING_VERDICTS = frozenset(
+    {"confirmed", "not-a-bug", "disputed", "unverified", "fixed", "wont-fix"}
+)
 NEED_STATUSES = frozenset({"open"}) | NEED_CLOSED
 # A need that opens with a closed word but carries no closed status is closed only in prose;
 # the board reads the status and would page a human for it.
@@ -346,6 +358,16 @@ def _canonical_row(section: str, old: Mapping[str, object], row: dict[str, Any])
             )
         if row.get("answer") and status not in QUESTION_CLOSED:
             status = "answered"
+    elif section == "findings":
+        verdict = str(row.get("verdict") or "").strip().lower().replace("_", "-").replace(" ", "-")
+        if verdict and verdict not in FINDING_VERDICTS:
+            raise Conflict(
+                f"finding {row.get('id')!r}: unknown verdict {row['verdict']!r}; expected one "
+                f"of {sorted(FINDING_VERDICTS)}"
+            )
+        if verdict:
+            row["verdict"] = verdict
+        return row
     elif section == "needs":
         if status and status not in NEED_STATUSES:
             raise Conflict(
