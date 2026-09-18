@@ -428,6 +428,38 @@ async def _report_times_first_and_last() -> None:
     assert row["first"] < row["last"]  # an edited item keeps when it was FIRST recorded
 
 
+def test_resolve_need_in_place() -> None:
+    asyncio.run(_resolve_need())
+
+
+async def _resolve_need() -> None:
+    backend = _stack()
+    board, card = await _seed(backend)
+    await record_work_report(
+        backend,
+        card.id,
+        "needs",
+        {"id": "n1", "text": "a mirror ticket", "needed_from": "human:jan"},
+    )
+    async with _client(backend) as client:
+        r = await client.post(
+            f"/api/cards/{card.id}/work-report/needs/n1/resolve",
+            json={"resolution": "VLM-140 minted"},
+        )
+        assert r.status_code == 200
+        (n1,) = r.json()["ext"]["work_report"]["needs"]
+        assert n1["status"] == "resolved" and n1["resolution"] == "VLM-140 minted"
+        assert n1["resolved_by"]
+        missing = await client.post(
+            f"/api/cards/{card.id}/work-report/needs/nope/resolve", json={"resolution": "x"}
+        )
+        assert missing.status_code == 404
+        empty = await client.post(
+            f"/api/cards/{card.id}/work-report/needs/n1/resolve", json={"resolution": ""}
+        )
+        assert empty.status_code == 422
+
+
 def test_sessions_live_on_model_calls_while_log_is_quiet(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     asyncio.run(_sessions_model_calls(tmp_path, monkeypatch))
 

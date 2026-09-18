@@ -48,9 +48,11 @@ from kanban_pro.auth import (
 )
 from kanban_pro.config import ACTOR_ENV, PROFILE_ENV, build_backend, prefs_path
 from kanban_pro.core.work_report import (
+    WORK_REPORT_EXT_KEY,
     answer_work_report_question,
     cancel_work_report_question,
     open_questions,
+    record_work_report,
 )
 from kanban_pro.domain import Board, Card, CardPatch, Comment, RelationKind
 from kanban_pro.ports import Conflict, KanbanBackend, KanbanError, NotFound, NotSupported
@@ -596,6 +598,10 @@ class AnswerQuestionRequest(BaseModel):
 
 class RetryRequest(BaseModel):
     resolution: str | None = None
+
+
+class ResolveNeedRequest(BaseModel):
+    resolution: str = Field(min_length=1)
 
 
 class ActionRequest(BaseModel):
@@ -1688,6 +1694,27 @@ def create_app(
         chat_turns[sid] = {"started": datetime.now(UTC).isoformat()}
         asyncio.get_running_loop().create_task(_deliver(sid, text))
         return {"session": sid, "pending": True}
+
+    @app.post("/api/cards/{card_id}/work-report/needs/{need_id}/resolve")
+    async def resolve_need(card_id: str, need_id: str, body: ResolveNeedRequest) -> Card:
+        """A need on a person is closed by that person, in place, with what they did."""
+        be = await _backend()
+        card = await be.get_card(card_id)
+        wr = (card.ext or {}).get(WORK_REPORT_EXT_KEY) or {}
+        needs = wr.get("needs") if isinstance(wr, dict) else None
+        if not any(isinstance(n, dict) and str(n.get("id")) == need_id for n in (needs or [])):
+            raise NotFound(f"card {card_id!r} has no need {need_id!r}")
+        return await record_work_report(
+            be,
+            card_id,
+            "needs",
+            {
+                "id": need_id,
+                "status": "resolved",
+                "resolution": body.resolution,
+                "resolved_by": actor or "unknown",
+            },
+        )
 
     @app.post("/api/cards/{card_id}/work-report/questions/{question_id}/answer")
     async def answer_question(card_id: str, question_id: str, body: AnswerQuestionRequest) -> Card:

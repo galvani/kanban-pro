@@ -3672,7 +3672,12 @@ function spActionables(card, board) {
   const items = [];
   for (const q of (wr.questions || [])) if (isOpenQuestion(q)) items.push({ type: "question", q });
   const att = ext["kanban_pro.attention"];
-  if (att && (att.severity || "block") === "block") items.push({ type: "attention", att });
+  // a flag raised FOR an open question is the same ask twice: the answer clears the flag, so the
+  // question is the item and the flag stays context
+  const asks = items.map(a => stripMd(String(a.q.question || a.q.text || "")).slice(0, 80).toLowerCase()).filter(Boolean);
+  const reason = att ? stripMd(String(att.reason || "")).toLowerCase() : "";
+  const flagIsQuestion = asks.some(a => a.length > 20 && reason.includes(a));
+  if (att && (att.severity || "block") === "block" && !flagIsQuestion) items.push({ type: "attention", att });
   const ho = wr.handoff && typeof wr.handoff === "object" ? wr.handoff : {};
   const pc = ho.proposed_comment;
   if (pc && typeof pc === "object" && String(pc.state || "draft").toLowerCase() === "draft" && pc.text)
@@ -8621,12 +8626,14 @@ function spDecision(ctx, condensed) {
   const openQs = (wr.questions || []).filter(isOpenQuestion);
   if (!openQs.length) return "";
   const att = ext["kanban_pro.attention"];
+  // the desk carries the question with its answer form; this block is then the context behind it
+  const onDesk = !condensed && (ctx.onDeskItems || []).some(a => a.type === "question");
   const shown = condensed ? openQs.slice(0, 1) : openQs;
-  const qHtml = shown.map(q => spQuestionHtml(q, condensed)).join("");
+  const qHtml = onDesk ? "" : shown.map(q => spQuestionHtml(q, condensed)).join("");
   return `<div class="sp-block sp-lead sp-decision">
     ${spHeader("decision",
-      condensed ? "Decision — a question opened" : `Decision — ${openQs.length} open question${openQs.length > 1 ? "s" : ""}`,
-      condensed ? "" : "answers post to the card and clear the flag")}
+      condensed ? "Decision — a question opened" : onDesk ? "Decision — the context" : `Decision — ${openQs.length} open question${openQs.length > 1 ? "s" : ""}`,
+      condensed ? "" : onDesk ? "what led to the question on your desk" : "answers post to the card and clear the flag")}
     ${att && att.reason ? `<div class="sp-attnReason">${md(att.reason)}</div>` : ""}
     ${condensed ? "" : spContextPanel(ctx)}
     ${spDecisionCost(ctx, openQs)}
@@ -9553,14 +9560,6 @@ function spMasthead(ctx) {
   </div>`;
 }
 
-/* Which actionable TYPES each lead already renders in full — "On your desk" must show exactly
-   the rest, never duplicate what the reader can already see. `gate` is deliberately never listed
-   here: a human-gate lane's own lead (Disposition/Sign-off) already explains it contextually
-   (legal moves, verdict), so it never earns a dedicated desk item. */
-const SP_LEAD_COVERS = {
-  decision: new Set(["question", "attention"]),
-  blocker: new Set(["attention", "need"]),
-};
 
 /* "On your desk" — renders whenever the verdict says "needs you" for a reason the situation's own
    lead does not already show. Fixes the exact defect Jan hit on 2kjra9s7: the masthead pill said
@@ -9653,10 +9652,19 @@ function spOnDesk(ctx) {
       const n = a.n;
       const who = n.for_actor || n.needed_from ? String(n.for_actor || n.needed_from).split(":").pop() : "someone";
       const where = askUrl(ctx.card, n, ctx.ext["kanban_pro.waiting"]);
-      return `<div class="sp-deskItem sp-deskAsk"><span class="mono">${esc(n.id || "")}</span><b>needs ${esc(who)}</b> — ${esc(n.need || n.text || "")}
-        ${where ? `<div class="sp-numSub"><a href="${esc(where.url)}" target="_blank" rel="noopener">${esc(where.label)}</a></div>` : ""}</div>`;
+      const conseq = `records ${n.id || "the need"} as resolved with your note · the card stops waiting on it · nothing is dispatched`;
+      return `<div class="sp-deskItem"><div class="sp-deskAsk"><span class="mono">${esc(n.id || "")}</span><b>needs ${esc(who)}</b> — ${esc(n.need || n.text || "")}</div>
+        ${where ? `<div class="sp-numSub"><a href="${esc(where.url)}" target="_blank" rel="noopener">${esc(where.label)}</a></div>` : ""}
+        ${spConseq(conseq)}<div class="sp-qAnswer">
+          <textarea id="spNeed-${esc(n.id)}" rows="2" placeholder="what you did, or where it now is… (⌘/Ctrl+Enter to send)"></textarea>
+          <button type="button" class="sp-answerBtn sp-needDone" data-nid="${esc(n.id)}" data-conseq="${esc(conseq)}">Resolve ${esc(n.id || "")}</button>
+        </div></div>`;
     }
-    if (a.type === "attention") return `<div class="sp-deskItem"><b>Flag</b> — ${md(a.att.reason || "")}</div>`;
+    if (a.type === "attention") {
+      const conseq = `clears the flag · closes any open questions · card stays in its current lane — nothing is dispatched`;
+      return `<div class="sp-deskItem"><div class="sp-deskAsk"><b>flag</b> — ${md(a.att.reason || "")}</div>
+        <div class="sp-actionGroup"><button type="button" class="sp-sideBtn sp-resolveFlagBtn" style="width:auto" data-conseq="${esc(conseq)}">Resolve flag</button>${spConseq(conseq)}</div></div>`;
+    }
     if (a.type === "question") return spQuestionHtml(a.q, false);
     if (a.type === "child") {
       return `<div class="sp-deskItem sp-deskAsk"><span class="mono">subcard</span><b>needs you</b> — ${esc(a.what)}${a.more ? ` <span class="sp-numSub">+${a.more} more</span>` : ""}
@@ -9665,7 +9673,7 @@ function spOnDesk(ctx) {
     return "";
   }).join("");
   return `<div class="sp-block sp-lead sp-ondesk">
-    ${spHeader("ondesk", "On your desk", "why the verdict says you're needed")}
+    ${spHeader("ondesk", `On your desk — ${items.length} to do`, "everything this card waits on you for, answerable here")}
     ${parts}
   </div>`;
 }
@@ -9856,16 +9864,14 @@ function renderSituationPage() {
   }
 
   // "On your desk": the concrete reason(s) the verdict says NEEDS YOU that this situation's own
-  // lead would not already show in full — see SP_LEAD_COVERS / spOnDesk.
+  // lead would not already show in full — see spOnDesk.
   // Gated on the verdict ACTUALLY being rank 0: a stray open need or leftover draft on a card
   // that is otherwise done/running/claimed must not conjure this block back up when the pill
   // itself correctly says something else — that would just be the SAME coherence bug, inverted
   // (mxk2sp5a: a "done" card still carrying an old "confirm and close Jira" need would otherwise
   // show "On your desk" under a DONE pill).
-  const leadKey = tmpl.lead === "decision" ? "decision" : tmpl.lead;
-  const covered = SP_LEAD_COVERS[leadKey] || new Set();
   const ownItems = taskVerdict(card).rank === 0
-    ? spActionables(card, lastBoard).filter(a => a.type !== "gate" && !covered.has(a.type))
+    ? spActionables(card, lastBoard).filter(a => a.type !== "gate")
     : [];
   const onDeskItems = [...ownItems, ...spFamilyAsks(family)];
   const estimateSrc = spEstimateSource(wr, family);
@@ -10027,16 +10033,34 @@ function spWireBlockActions(ctx) {
   document.querySelectorAll("#spPage .sp-forceSel").forEach(sel => {
     sel.onchange = () => { const v = sel.value; sel.value = ""; if (v) spMoveCard(cardId, v, true); };
   });
-  const resolveBtn = $("spResolveFlag");
-  if (resolveBtn) resolveBtn.onclick = async () => {
-    if (!confirm(`${resolveBtn.dataset.conseq}?`)) return;
-    try {
-      await api(`/api/cards/${cardId}/attention/clear`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-      toast("attention cleared");
-      await refresh();
-      spRefresh();
-    } catch (e) { toast(e.message); }
-  };
+  document.querySelectorAll("#spBlocks .sp-needDone").forEach(b => {
+    b.onclick = async () => {
+      const ta = $("spNeed-" + b.dataset.nid);
+      const text = ta ? ta.value.trim() : "";
+      if (!text) return toast("say what you did, or where it is");
+      if (!confirm(`Resolve ${b.dataset.nid}? — ${b.dataset.conseq}`)) return;
+      try {
+        await api(`/api/cards/${cardId}/work-report/needs/${encodeURIComponent(b.dataset.nid)}/resolve`,
+          { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ resolution: text }) });
+        toast(`${b.dataset.nid} resolved`);
+        await refresh();
+        spRefresh();
+      } catch (e) { toast(e.message); }
+    };
+    const ta = $("spNeed-" + b.dataset.nid);
+    if (ta) ta.onkeydown = ev => { if ((ev.metaKey || ev.ctrlKey) && ev.key === "Enter") { ev.preventDefault(); b.click(); } };
+  });
+  document.querySelectorAll("#spBlocks #spResolveFlag, #spBlocks .sp-resolveFlagBtn").forEach(b => {
+    b.onclick = async () => {
+      if (!confirm(`${b.dataset.conseq}?`)) return;
+      try {
+        await api(`/api/cards/${cardId}/attention/clear`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+        toast("attention cleared");
+        await refresh();
+        spRefresh();
+      } catch (e) { toast(e.message); }
+    };
+  });
   const retryBtn = $("spRetryBtn");
   if (retryBtn) retryBtn.onclick = () => { if (confirm(`${retryBtn.dataset.conseq}?`)) retryCard(cardId).then(spRefresh); };
   document.querySelectorAll("#spBlocks .sp-chkMore").forEach(b => {
