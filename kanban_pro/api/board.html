@@ -1654,7 +1654,8 @@
   .sp-tileState, .sp-tileFacts { position: relative; min-width: 0; padding: 16px 18px; }
   .sp-tileFacts { border-top: 1px solid oklch(0.5 0.14 var(--tile-h, 150) / 0.3); }
   .sp-overallTile .sp-glance { margin-top: 6px; font-size: 11px; border: none; }
-  .sp-tree { display: grid; align-content: center; padding: 6px 0; min-width: 0; max-height: 460px; overflow-y: auto;
+  .sp-tree { display: grid; align-content: start; padding: 6px 0; min-width: 0; max-height: 460px; overflow-y: auto;
+    background: linear-gradient(180deg, oklch(0.245 0.016 260) 0, oklch(0.21 0.012 260) 120px, transparent 260px);
     grid-template-columns: 38px minmax(0, 7fr) max-content max-content max-content max-content minmax(0, 4fr); }
   .sp-treeRow { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center;
     column-gap: 12px; padding: 4px 16px 4px 10px; min-height: 44px; font-size: 12.5px; cursor: pointer; border-left: 3px solid transparent;
@@ -8944,7 +8945,7 @@ function spTreeRow(node, ctx, o) {
     ${spStatusIcon(st.icon, "sp-treeIcon")}
     <span class="sp-treeName">${(o.guide || []).map(g => `<span class="sp-guide sp-g-${g}"></span>`).join("")}<span class="sp-treeTitle">${esc(card.title)}</span>${tags}</span>
     <span class="sp-treeLane" style="--lane-h:${laneHue(lane)}">${esc(lane.name || "?")}${foreign ? ` <small>· ${esc(lane.board || lane.board_id)}</small>` : ""}</span>
-    ${mrOk ? `<a class="sp-treeMr" href="${esc(mrLink)}" target="_blank" rel="noopener">MR${mrIid ? ` !${esc(String(mrIid))}` : ""}${mrState ? ` ${esc(String(mrState))}` : ""}</a>` : "<span></span>"}
+    ${mrOk ? `<a class="sp-treeMr" href="${esc(mrLink)}" target="_blank" rel="noopener" title="${esc(String(mrState || ""))}">MR${mrIid ? ` !${esc(String(mrIid))}` : ""}${mrState ? ` ${esc(String(mrState).split(/\s[—–-]\s|\.|,/)[0].slice(0, 24))}` : ""}</a>` : "<span></span>"}
     <span class="sp-treeJira">${jira.status ? `Jira ${esc(jira.status)}` : ""}</span>
     <span class="sp-treeAge" title="${esc(`in ${lane.name || "this lane"} since ${node.lane_since ? fmtDateTime(node.lane_since) : "?"} · last activity ${fmtDateTime(card.updated_at || card.created_at)}`)}">${node.lane_since ? `${esc(age(node.lane_since))} in lane` : ""}${node.lane_since ? " · " : ""}idle ${esc(age(card.updated_at || card.created_at))}</span>
     <span class="sp-treeSays">${[st.label === String(lane.name || "").toLowerCase() ? "" : `<b>${esc(st.label)}</b>`, st.says ? esc(st.says) : ""].filter(Boolean).join(" · ")}</span>
