@@ -1656,8 +1656,13 @@
   .sp-treeRow.sp-treeCur + .sp-treeRow { border-top-color: transparent; }
   .sp-treeRow.sp-treeRel { opacity: .8; }
   .sp-treeIcon { width: 20px; height: 20px; justify-self: center; color: oklch(0.8 0.14 var(--st-h, 260)); }
-  .sp-treeName { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .sp-treeGuide { flex: none; font-family: var(--mono); font-size: 12px; color: oklch(0.5 0.02 260); white-space: pre; }
+  .sp-treeName { display: flex; align-items: center; gap: 8px; min-width: 0; align-self: stretch; }
+  .sp-guide { flex: none; width: 18px; align-self: stretch; position: relative; margin-right: -8px; }
+  .sp-guide::before { content: ""; position: absolute; left: 7px; top: -1px; bottom: -1px; border-left: 1.5px solid oklch(0.46 0.02 260); }
+  .sp-guide::after { content: ""; position: absolute; left: 7px; right: 0; top: 50%; border-top: 1.5px solid oklch(0.46 0.02 260); }
+  .sp-g-blank::before, .sp-g-blank::after, .sp-g-pipe::after { display: none; }
+  .sp-g-elbow::before { bottom: 50%; }
+  .sp-g-tee + .sp-treeTitle, .sp-g-elbow + .sp-treeTitle { margin-left: 8px; }
   .sp-treeTitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 13px; }
   .sp-treeCur .sp-treeTitle { font-weight: 800; color: oklch(0.98 0.005 260); }
   .sp-treeTag { flex: none; padding: 0 8px; border-radius: 20px; font-size: 10px; font-weight: 800; line-height: 1.8; letter-spacing: .02em;
@@ -8840,7 +8845,7 @@ function spTreeRow(node, ctx, o) {
   return `<div class="sp-treeRow${cur ? " sp-treeCur" : ""}${o.rel ? " sp-treeRel" : ""}" style="--st-h:${st.hue}"
       ${cur ? "" : `data-id="${esc(card.id)}" tabindex="0" role="button"`} title="${esc(card.title)}">
     ${spStatusIcon(st.icon, "sp-treeIcon")}
-    <span class="sp-treeName">${o.guide ? `<span class="sp-treeGuide">${esc(o.guide)}</span>` : ""}<span class="sp-treeTitle">${esc(card.title)}</span>${tags}</span>
+    <span class="sp-treeName">${(o.guide || []).map(g => `<span class="sp-guide sp-g-${g}"></span>`).join("")}<span class="sp-treeTitle">${esc(card.title)}</span>${tags}</span>
     <span class="sp-treeLane" style="--lane-h:${laneHue(lane)}">${esc(lane.name || "?")}${foreign ? ` <small>· ${esc(lane.board || lane.board_id)}</small>` : ""}</span>
     ${mrOk ? `<a class="sp-treeMr" href="${esc(mrLink)}" target="_blank" rel="noopener">MR${mrIid ? ` !${esc(String(mrIid))}` : ""}${mrState ? ` ${esc(String(mrState))}` : ""}</a>` : "<span></span>"}
     <span class="sp-treeJira">${jira.status ? `Jira ${esc(jira.status)}` : ""}</span>
@@ -8869,14 +8874,14 @@ function spFamilyStripHtml(ctx) {
     const again = drawn.has(id);
     drawn.add(id);
     rows.push(spTreeRow(node, ctx, {
-      guide: depth ? prefix + (last ? "└─" : "├─") : "",
+      guide: depth ? [...prefix, last ? "elbow" : "tee"] : [],
       origin: !depth && t.nodes.length > 1 && (node.lane || {}).category !== "canceled", again,
     }));
     if (again) return;
     const ch = kids.get(id) || [];
-    ch.forEach((k, i) => walk(k, depth ? prefix + (last ? "   " : "│  ") : "", i === ch.length - 1, depth + 1));
+    ch.forEach((k, i) => walk(k, depth ? [...prefix, last ? "blank" : "pipe"] : [], i === ch.length - 1, depth + 1));
   };
-  roots.forEach(r => walk(r, "", true, 0));
+  roots.forEach(r => walk(r, [], true, 0));
   const rel = t.related.length
     ? `<div class="sp-treeSep">related, outside the hierarchy</div>` + t.related.map(r => spTreeRow(r, ctx, { rel: r.kind })).join("")
     : "";
