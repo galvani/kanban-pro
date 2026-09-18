@@ -317,7 +317,7 @@ class RecordingBackend:
                         column_category=column.category.value,
                         claimed_by_me=claimed_by_wanted,
                         transitions=await self._inner.transitions(card.id, board.id),
-                        spend=await asyncio.to_thread(spend_brief, card.id),
+                        spend=await asyncio.to_thread(spend_brief, card.id, card.ext),
                     )
                 )
         # tier first, priority second, board position last. Priority orders WITHIN a tier and

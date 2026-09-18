@@ -636,7 +636,10 @@ async def _card_spend_endpoint(tmp_path, monkeypatch) -> None:  # type: ignore[n
         got = (await client.get(f"/api/cards/{card.id}/spend")).json()
         assert got["tokens"] == 2_010_000 and got["by_role"][0]["role"] == "reviewer"
         assert got["cost_usd"] == pytest.approx(5.0 + 0.5 + 0.25)
+        assert got["progress"]["estimated"] is False and got["progress"]["pct"] > 0
         assert (await client.get("/api/cards/nope/spend")).status_code == 404
+        rows = (await client.get(f"/api/boards/{board.id}/spend")).json()
+        assert rows[card.id]["tokens"] == 2_010_000 and "pct" in rows[card.id]["progress"]
     mine = next(i for i in (await backend.list_work()).items if i.card.id == card.id)
     assert mine.spend is not None
     assert (mine.spend.runs, mine.spend.tokens) == (1, 2_010_000)

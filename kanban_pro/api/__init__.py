@@ -48,7 +48,7 @@ from kanban_pro.auth import (
 )
 from kanban_pro.config import ACTOR_ENV, PROFILE_ENV, build_backend, prefs_path
 from kanban_pro.core.recording import ATTENTION_EXT_KEY
-from kanban_pro.core.spend import CardSpend, card_spend
+from kanban_pro.core.spend import BoardSpendRow, CardSpend, board_spend, card_spend_with_progress
 from kanban_pro.core.spend import history_path as spend_history_path
 from kanban_pro.core.work_report import (
     WORK_REPORT_EXT_KEY,
@@ -1563,8 +1563,16 @@ def create_app(
         """What the card has cost so far: every run's model calls from the proxy's log, per role,
         priced at API list rates. Runs that died mid-flight count; nothing on the card does."""
         be = await _backend()
-        await be.get_card(card_id)
-        return await asyncio.to_thread(card_spend, card_id)
+        card = await be.get_card(card_id)
+        return await asyncio.to_thread(card_spend_with_progress, card_id, card.ext)
+
+    @app.get("/api/boards/{board_id}/spend")
+    async def board_spend_route(board_id: str) -> dict[str, BoardSpendRow]:
+        """Every card on the board that ever made a model call: its spend and how far along
+        its estimate that is, for the rows of the tasks view."""
+        be = await _backend()
+        cards = await be.list_cards(board_id)
+        return await asyncio.to_thread(board_spend, [(c.id, c.ext) for c in cards])
 
     @app.get("/api/cards/{card_id}/activity")
     async def card_activity(card_id: str) -> list[core.ChangeEvent]:

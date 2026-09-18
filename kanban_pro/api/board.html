@@ -1959,11 +1959,36 @@
   .sp-desc > details > summary { cursor: pointer; font-size: 11px; font-weight: 700; letter-spacing: .05em;
     text-transform: uppercase; color: var(--accent); }
   /* --- numbers --- */
-  .sp-nums { display: flex; flex-wrap: wrap; gap: 0; border: 1px solid var(--border); border-radius: 10px;
-             overflow: hidden; }
-  .sp-numCell { flex: 1 1 180px; padding: 12px 16px; border-right: 1px solid var(--border); }
-  .sp-numCell:first-child { flex: 3 1 460px; }
-  .sp-numCell:last-child { border-right: none; }
+  .sp-block { container-type: inline-size; }
+  .sp-nums { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--border);
+             border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .sp-numCell { min-width: 0; padding: 12px 16px; background: var(--panel); }
+  @container (max-width: 420px) { .sp-nums { grid-template-columns: 1fr; } }
+  @container (min-width: 1000px) { .sp-nums { grid-template-columns: 2fr 1fr 1fr 1.4fr; } }
+  .sp-bar { position: relative; height: 6px; margin: 8px 0 4px; border-radius: 3px; background: oklch(0.3 0.02 260); overflow: hidden; }
+  .sp-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--ok); }
+  .sp-bar.notify i { background: var(--accent); }
+  .sp-bar.warn i { background: var(--warn); }
+  .sp-bar.block i { background: var(--danger); }
+  .sp-barLbl { font-size: 11.5px; color: var(--dim); }
+  .sp-barLbl b { color: var(--fg); font-family: var(--mono); font-weight: 600; }
+  .sp-barLbl.warn b { color: var(--warn); }
+  .sp-barLbl.block b { color: var(--danger); }
+  .sp-roles { margin-top: 10px; display: grid; grid-template-columns: auto 1fr auto; gap: 4px 8px; align-items: center; }
+  .sp-roleName { font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
+  .sp-roleBar { display: block; height: 5px; border-radius: 3px; background: oklch(0.3 0.02 260); position: relative; overflow: hidden; min-width: 40px; }
+  .sp-roleBar::after { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--pct, 0%); background: var(--accent); border-radius: 3px; }
+  .sp-rolePct { font-family: var(--mono); font-size: 11px; color: var(--fg); }
+  .tvSpend { flex: none; display: inline-flex; align-items: center; gap: 5px; font-family: var(--mono);
+             font-size: 10.5px; color: var(--dim); }
+  .tvSpend i { display: inline-block; width: 44px; height: 5px; border-radius: 3px; background: oklch(0.3 0.02 260);
+               position: relative; overflow: hidden; }
+  .tvSpend i::after { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--pct, 0%); background: var(--ok); border-radius: 3px; }
+  .tvSpend.notify i::after { background: var(--accent); }
+  .tvSpend.warn i::after { background: var(--warn); }
+  .tvSpend.warn { color: var(--warn); }
+  .tvSpend.block i::after { background: var(--danger); }
+  .tvSpend.block { color: var(--danger); }
   .sp-numLbl { font-size: 10.5px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase;
     color: var(--dim); }
   .sp-numVal { font-family: var(--mono); font-size: 19px; margin: 5px 0 2px; }
@@ -3430,7 +3455,7 @@ async function refresh() {
   const f = filterState();
   root.classList.toggle("tasksView", viewMode === "tasks");
   syncPayBanner();
-  if (viewMode === "tasks") { renderTasks(root, snap, f); connect(); return; }
+  if (viewMode === "tasks") { renderTasks(root, snap, f); connect(); loadBoardSpend(boardId); return; }
   for (const col of [...snap.board.columns].sort((a, b) => a.order - b.order)) {
     // hide done: terminal lanes (done + canceled/won't-do) — reduces end-of-pipeline clutter
     if (f.done && (col.category === "done" || col.category === "canceled")) continue;
@@ -4222,6 +4247,7 @@ function taskRow(card, depth, p, f) {
     <span class="tLane" style="--lane-h:${col ? laneHue(col) : 260}">${esc((col || {}).name || "?")}</span>
     <span class="tTitle" title="${esc(card.title)}">${esc(dedupeTitle(card.title, p.top.title))}</span>
     ${chips.join("")}
+    ${spendChipFor(card.id)}
     ${mr ? `<a class="mrTile" href="${esc(mr)}" target="_blank" rel="noopener">${mrLabel(mr)}</a>` : ""}
     <button type="button" class="sp-detailIcon" title="open the card-detail modal">⧉</button>
     <button type="button" class="copy" title="Copy card id">copy id</button>
@@ -9056,18 +9082,62 @@ function fmtTokens(n) {
   return String(n);
 }
 function fmtUsd(v) { return v == null ? "—" : "$" + (v >= 100 ? v.toFixed(0) : v.toFixed(2)); }
+/* Spend against the estimate, the dispatcher's own rule: model minutes against the estimated
+   minutes, cost against those hours at the list rate, the higher one shown. The levels are the
+   wake's — told at 100, flagged at 150, refused at 200. */
+function spendLevel(pct) { return pct >= 200 ? "block" : pct >= 150 ? "warn" : pct >= 100 ? "notify" : "ok"; }
+function spendBar(p) {
+  if (!p) return "";
+  const lvl = spendLevel(p.pct);
+  const est = `${p.estimated ? "estimate" : "default allowance"} ${fmtMinutes(p.estimate_min)}`;
+  return `<div class="sp-bar ${lvl}"><i style="width:${Math.min(p.pct, 100)}%"></i></div>
+    <div class="sp-barLbl ${lvl}"><b>${p.pct}%</b> of the ${esc(est)} by ${esc(p.by)}${p.pct >= 200 ? " — past the cap, not dispatched" : p.pct >= 150 ? " — flagged" : ""}</div>`;
+}
+function spendChip(row) {
+  if (!row || !row.progress) return "";
+  const p = row.progress, lvl = spendLevel(p.pct);
+  const cost = row.cost_usd != null ? fmtUsd(row.cost_usd) : fmtTokens(row.tokens) + " tok";
+  return `<span class="tvSpend ${lvl}" title="${esc(`${cost} · ${fmtTokens(row.tokens)} tokens · ${row.runs} runs · ${p.pct}% of the ${p.estimated ? "estimate" : "default allowance"} (${fmtMinutes(p.estimate_min)}) by ${p.by}`)}"><i style="--pct:${Math.min(p.pct, 100)}%"></i>${p.pct}%</span>`;
+}
+
+/* The tasks view's rows carry the bar. One board-wide read, kept briefly; rows render from the
+   cache when it is fresh and are filled in place when the read lands, so the view never waits. */
+let boardSpend = { board: null, at: 0, rows: {} };
+async function loadBoardSpend(id) {
+  if (boardSpend.board === id && Date.now() - boardSpend.at < 30000) return;
+  const rows = await api(`/api/boards/${encodeURIComponent(id)}/spend`).catch(() => null);
+  if (!rows || boardId !== id) return;
+  boardSpend = { board: id, at: Date.now(), rows };
+  for (const el of document.querySelectorAll("[data-spend-for]")) el.outerHTML = spendChipFor(el.dataset.spendFor);
+}
+function spendChipFor(cardId) {
+  const row = boardSpend.board === boardId ? boardSpend.rows[cardId] : null;
+  return row ? spendChip(row) : `<span class="tvSpend" data-spend-for="${esc(cardId)}" hidden></span>`;
+}
+
 function spSpendCell(sp) {
   if (!sp || !sp.source) return `<div class="sp-numCell"><div class="sp-numLbl">Spend</div><div class="sp-numVal dim">—</div><div class="sp-numSub">model-pro history not reachable</div></div>`;
   if (!sp.runs || !sp.runs.length) return `<div class="sp-numCell"><div class="sp-numLbl">Spend</div><div class="sp-numVal dim">—</div><div class="sp-numSub">no model calls recorded</div></div>`;
   const head = sp.cost_usd != null ? fmtUsd(sp.cost_usd) : fmtTokens(sp.tokens) + " tok";
   const runs = new Set(sp.runs.map(r => r.client_id)).size;
   const sub = `${fmtTokens(sp.tokens)} tokens · ${runs} run${runs > 1 ? "s" : ""} · ${fmtTokens(sp.fresh_tokens)} fresh, ${fmtTokens(sp.cached_tokens)} cached, ${fmtTokens(sp.completion_tokens)} out`;
-  const rows = (sp.by_role || []).map(r => `<tr><td>${esc(r.role)}</td><td class="mono">${r.runs}</td><td class="mono">${fmtTokens(r.fresh_tokens)}</td><td class="mono">${fmtTokens(r.cached_tokens)}</td><td class="mono">${fmtTokens(r.completion_tokens)}</td><td class="mono">${esc(fmtDuration(r.model_ms))}</td><td class="mono">${fmtUsd(r.cost_usd)}</td></tr>`).join("");
+  // each role's share of the bill (of the tokens when nothing is priced): a bar and a number,
+  // the figures behind it on hover — a seven-column table never fits beside three other cells
+  const priced = sp.cost_usd != null && sp.cost_usd > 0;
+  const total = priced ? sp.cost_usd : (sp.tokens || 1);
+  const roles = [...(sp.by_role || [])].sort((a, b) => (priced ? (b.cost_usd || 0) - (a.cost_usd || 0) : (b.fresh_tokens + b.cached_tokens + b.completion_tokens) - (a.fresh_tokens + a.cached_tokens + a.completion_tokens)));
+  const roleRows = roles.map(r => {
+    const share = priced ? (r.cost_usd || 0) / total : (r.fresh_tokens + r.cached_tokens + r.completion_tokens) / total;
+    const pct = Math.round(share * 100);
+    const tip = `${r.role} · ${r.runs} run${r.runs === 1 ? "" : "s"} · ${fmtTokens(r.fresh_tokens)} fresh, ${fmtTokens(r.cached_tokens)} cached, ${fmtTokens(r.completion_tokens)} out · ${fmtDuration(r.model_ms)} model time · ${fmtUsd(r.cost_usd)}`;
+    return `<span class="sp-roleName" title="${esc(tip)}">${esc(r.role)}</span><i class="sp-roleBar" title="${esc(tip)}" style="--pct:${pct}%"></i><b class="sp-rolePct" title="${esc(tip)}">${pct}%</b>`;
+  }).join("");
   const foot = [sp.cost_usd != null ? "list-price equivalent" : "", sp.unpriced && sp.unpriced.length ? `unpriced: ${esc(sp.unpriced.join(", "))}` : ""].filter(Boolean).join(" · ");
   return `<div class="sp-numCell"><div class="sp-numLbl">Spend</div><div class="sp-numVal">${esc(head)}</div>
     <div class="sp-numSub">${esc(sub)}</div>
-    <details><summary>per role</summary><table class="sp-tbl"><tr><th>role</th><th>runs</th><th>fresh</th><th>cached</th><th>out</th><th>model time</th><th>cost</th></tr>${rows}</table>
-    ${foot ? `<div class="sp-detFoot">${foot}</div>` : ""}</details></div>`;
+    ${spendBar(sp.progress)}
+    ${roleRows ? `<div class="sp-roles" title="share of the ${priced ? "bill" : "tokens"} per role">${roleRows}</div>` : ""}
+    ${foot ? `<div class="sp-detFoot">${foot}</div>` : ""}</div>`;
 }
 
 function spVerification(ctx) {

@@ -175,3 +175,26 @@ def test_prices_override_and_split() -> None:
     assert spend.price_for("claude-sonnet-4-6", None) == (3.0, 15.0)
     assert spend.price_for("anything", "vllm") == (0.0, 0.0)
     assert spend.price_for("deepseek-v4-flash", "deepseek") is None
+
+
+def test_progress_measures_the_higher_of_time_and_cost(monkeypatch: pytest.MonkeyPatch) -> None:
+    ext = {"work_report": {"estimate": {"effort": {"total_min": 60}}}}
+    p = spend.progress(3 * 3600 * 1000, 40.0, ext)
+    assert (p.pct, p.by, p.estimate_min, p.estimated) == (300, "model time", 60, True)
+    p = spend.progress(10 * 60 * 1000, 60.0, ext)
+    assert (p.pct, p.by) == (400, "cost")
+    summed = {"work_report": {"estimate": {"effort": {"prepare_min": 20, "chain_min": 40}}}}
+    assert spend.estimate_minutes(summed) == (60, True)
+    monkeypatch.setenv(spend.DEFAULT_ESTIMATE_ENV, "120")
+    p = spend.progress(60 * 60 * 1000, None, {})
+    assert (p.pct, p.estimate_min, p.estimated) == (50, 120, False)
+
+
+def test_board_spend_rows_only_cards_that_ran(history: Path) -> None:
+    ext = {"work_report": {"estimate": {"effort": {"total_min": 60}}}}
+    rows = spend.board_spend([("c1", ext), ("nobody", {}), ("c10", {})])
+    assert set(rows) == {"c1", "c10"}
+    assert rows["c1"].runs == 4 and rows["c1"].progress.estimated is True
+    assert rows["c10"].progress.estimated is False
+    brief = spend.spend_brief("c1", ext)
+    assert brief is not None and brief.pct == rows["c1"].progress.pct

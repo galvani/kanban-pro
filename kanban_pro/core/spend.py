@@ -15,6 +15,8 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import time
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +35,11 @@ DEFAULT_PRICES: list[tuple[str, float, float]] = [
     ("haiku", 1.0, 5.0),
 ]
 CACHED_READ_FACTOR = 0.1
+#: What one estimated hour may cost at list rates, and the estimate a card without one is
+#: measured against — the same two defaults the dispatcher's spend gate uses.
+USD_PER_HOUR_ENV = "KANBAN_SPEND_USD_PER_HOUR"
+DEFAULT_ESTIMATE_ENV = "KANBAN_SPEND_DEFAULT_ESTIMATE_MIN"
+_BOARD_TTL_SECONDS = 30.0
 LOCAL_BACKENDS = frozenset({"llamacpp", "vllm", "tabbyapi"})
 PRICED_AS = "API list rates per million tokens; cached reads at 10%; local backends at 0"
 
@@ -89,6 +96,18 @@ class CardSpend(BaseModel):
     cost_usd: float | None
     unpriced: list[str]
     priced_as: str = PRICED_AS
+    progress: Progress | None = None
+
+
+class Progress(BaseModel):
+    """Spend against the card's estimate: model minutes against the estimated minutes and
+    cost against those hours at the list rate; `pct` is the higher of the two, `by` names it."""
+
+    pct: int
+    by: str
+    estimate_min: int
+    estimated: bool
+    usd_per_hour: float
 
 
 class SpendBrief(BaseModel):
@@ -97,6 +116,15 @@ class SpendBrief(BaseModel):
     runs: int
     tokens: int
     cost_usd: float | None
+    pct: int | None = None
+
+
+class BoardSpendRow(BaseModel):
+    runs: int
+    tokens: int
+    cost_usd: float | None
+    model_ms: int
+    progress: Progress
 
 
 def history_path() -> Path:
@@ -268,23 +296,109 @@ def card_spend(card_id: str) -> CardSpend:
     )
 
 
-def spend_brief(card_id: str) -> SpendBrief | None:
+def usd_per_hour() -> float:
+    return float(os.environ.get(USD_PER_HOUR_ENV) or 15.0)
+
+
+def default_estimate_min() -> int:
+    return int(os.environ.get(DEFAULT_ESTIMATE_ENV) or 180)
+
+
+def _positive(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        return None
+    return float(value)
+
+
+def estimate_minutes(ext: Any) -> tuple[int, bool]:
+    """The minutes a card is measured against, and whether they are its own estimate."""
+    report = (ext or {}).get("work_report") if isinstance(ext, dict) else None
+    estimate = report.get("estimate") if isinstance(report, dict) else None
+    effort = estimate.get("effort") if isinstance(estimate, dict) else None
+    if isinstance(effort, dict):
+        total = _positive(effort.get("total_min"))
+        if total is not None:
+            return int(total), True
+        keys = ("prepare_min", "chain_min", "attention_min", "reserve_min")
+        summed = sum(_positive(effort.get(k)) or 0.0 for k in keys)
+        if summed > 0:
+            return int(summed), True
+    return default_estimate_min(), False
+
+
+def progress(model_ms: int, cost: float | None, ext: Any) -> Progress:
+    minutes, estimated = estimate_minutes(ext)
+    rate = usd_per_hour()
+    by_time = (model_ms / 60000.0) / minutes if minutes else 0.0
+    by_cost = cost / (minutes / 60.0 * rate) if cost is not None and minutes and rate > 0 else 0.0
+    pct, by = (by_time, "model time") if by_time >= by_cost else (by_cost, "cost")
+    return Progress(
+        pct=int(round(pct * 100)),
+        by=by,
+        estimate_min=minutes,
+        estimated=estimated,
+        usd_per_hour=rate,
+    )
+
+
+def card_spend_with_progress(card_id: str, ext: Any) -> CardSpend:
+    spend = card_spend(card_id)
+    if spend.runs:
+        spend.progress = progress(spend.model_ms, spend.cost_usd, ext)
+    return spend
+
+
+def spend_brief(card_id: str, ext: Any = None) -> SpendBrief | None:
     """None when the history is absent or the card never made a model call."""
     spend = card_spend(card_id)
     if spend.source is None or not spend.runs:
         return None
-    return SpendBrief(runs=len(spend.runs), tokens=spend.tokens, cost_usd=spend.cost_usd)
+    pct = progress(spend.model_ms, spend.cost_usd, ext).pct if ext is not None else None
+    return SpendBrief(runs=len(spend.runs), tokens=spend.tokens, cost_usd=spend.cost_usd, pct=pct)
+
+
+_board_cache: dict[str, tuple[float, CardSpend]] = {}
+
+
+def board_spend(cards: Iterable[tuple[str, Any]]) -> dict[str, BoardSpendRow]:
+    """Every card on a board that ever made a model call, one row each. Per-card reads are
+    cheap but a board has dozens, so each card's answer is kept for a short while."""
+    now = time.monotonic()
+    out: dict[str, BoardSpendRow] = {}
+    for card_id, ext in cards:
+        hit = _board_cache.get(card_id)
+        if hit is not None and now - hit[0] < _BOARD_TTL_SECONDS:
+            spend = hit[1]
+        else:
+            spend = card_spend(card_id)
+            _board_cache[card_id] = (now, spend)
+        if spend.source is None or not spend.runs:
+            continue
+        out[card_id] = BoardSpendRow(
+            runs=len(spend.runs),
+            tokens=spend.tokens,
+            cost_usd=spend.cost_usd,
+            model_ms=spend.model_ms,
+            progress=progress(spend.model_ms, spend.cost_usd, ext),
+        )
+    return out
 
 
 __all__ = [
+    "BoardSpendRow",
     "CardSpend",
+    "Progress",
     "RoleSpend",
     "RunSpend",
     "SpendBrief",
+    "board_spend",
     "card_spend",
+    "card_spend_with_progress",
     "cost_usd",
+    "estimate_minutes",
     "history_path",
     "price_for",
+    "progress",
     "spend_brief",
     "split_client_id",
 ]
