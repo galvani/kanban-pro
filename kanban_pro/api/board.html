@@ -1951,7 +1951,8 @@
   .sp-path { font-size: 12px; color: var(--dim); margin-bottom: 8px; }
   .sp-logtail { background: #14161a; color: oklch(0.8 0.02 150); font-family: var(--mono);
     font-size: 11.5px; padding: 10px 12px; border-radius: 8px; overflow-x: auto;
-    white-space: pre-wrap; line-height: 1.5; margin-top: 8px; }
+    white-space: pre-wrap; line-height: 1.5; margin-top: 8px; max-height: 18em; overflow-y: auto; }
+  .sp-liveOn { color: oklch(0.8 0.17 150); }
   /* --- family --- */
   .sp-famRow { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content;
                grid-template-areas: "label title open" ". checks checks";
@@ -8160,6 +8161,7 @@ async function openSituationPage(cardId) {
 function closeSituationPage() {
   pageCardId = null;
   spData = null;
+  spStopLiveTail();
   document.body.classList.remove("spOpen");
   $("spPage").hidden = true;
   writeRoute();
@@ -8207,19 +8209,70 @@ async function fetchAndRenderSituationPage(cardId) {
   reportTimes = new Map(Object.entries(times || {}));   // see the note on this module var at its declaration
   const card = d.card, ext = card.ext || {}, claim = d.claim || ext._claim;
   noteVisit(card);
-  let logTail = [];
+  spStopLiveTail();
+  let logTail = [], live = null, logEof = -1;
   if (spDeriveSituation(card, ext, claim) === "running") {
-    try {
-      const log = await api(`/api/cards/${cardId}/session-log?after=-1`);
-      logTail = (log.entries || []).slice(-8).map(e => `${e.role ? e.role + ": " : ""}${String(e.text || "").split("\n")[0]}`);
-    } catch {}   // the log tail is a nicety — its absence must not sink the whole page
+    live = spLiveSession(sessions || [], claim);
+    if (live) {
+      try {
+        const log = await api(`/api/cards/${cardId}/session-log?after=-1&role=${encodeURIComponent(live.role)}`);
+        logTail = (log.entries || []).slice(-8).map(spLogLine);
+        logEof = log.eof_offset ?? -1;
+      } catch {}   // the log tail is a nicety — its absence must not sink the whole page
+    }
   }
   if (pageCardId !== cardId) return;
   const family = await spFetchFamily(cardId);
   if (pageCardId !== cardId) return;
   spData = { card, claim, trans, activity: activity || [], sessions: sessions || [],
-             relations: d.relations || [], comments: d.comments || [], logTail, family };
+             relations: d.relations || [], comments: d.comments || [], logTail, live, family };
   renderSituationPage();
+  if (live && live.live && logEof >= 0) spStartLiveTail(cardId, live.role, logEof);
+}
+
+/* The session worth watching: the one writing now, else the claim holder's, else the most
+   recently written — never the first one listed, which is whoever ran first on the card. */
+function spLiveSession(sessions, claim) {
+  const owner = claim ? String(claim.owner || "").split(":").pop() : "";
+  const byRecency = [...sessions].filter(s => s.exists !== false)
+    .sort((a, b) => String(b.last_write || "").localeCompare(String(a.last_write || "")));
+  return byRecency.find(s => s.live) || byRecency.find(s => s.role === owner) || byRecency[0] || null;
+}
+function spLogLine(e) { return `${e.role ? e.role + ": " : ""}${String(e.text || "").split("\n")[0]}`; }
+
+let spLiveTimer = null, spLiveTicks = 0;
+const SP_TAIL_MAX = 40;
+function spStopLiveTail() { clearInterval(spLiveTimer); spLiveTimer = null; }
+function spStartLiveTail(cardId, role, eof) {
+  spLiveTicks = 0;
+  spLiveTimer = setInterval(async () => {
+    if (pageCardId !== cardId) { spStopLiveTail(); return; }
+    let log;
+    try { log = await api(`/api/cards/${cardId}/session-log?after=${eof}&role=${encodeURIComponent(role)}`); }
+    catch { spStopLiveTail(); return; }
+    if (pageCardId !== cardId) { spStopLiveTail(); return; }
+    const box = $("spLiveTail");
+    if (!box) { spStopLiveTail(); return; }
+    if ((log.entries || []).length) {
+      eof = log.eof_offset ?? eof;
+      const lines = box.textContent ? box.textContent.split("\n") : [];
+      lines.push(...log.entries.map(spLogLine));
+      box.textContent = lines.slice(-SP_TAIL_MAX).join("\n");
+      box.scrollTop = box.scrollHeight;
+      const state = $("spLiveState");
+      if (state) state.textContent = "writing now";
+    }
+    if (++spLiveTicks % 5 === 0) {   // every 10 s re-stat: a session that has gone quiet stops the poll
+      const sessions = await api(`/api/cards/${cardId}/sessions`).catch(() => null);
+      const me = sessions && sessions.find(s => s.role === role);
+      if (me && !me.live) {
+        const state = $("spLiveState");
+        if (state) state.textContent = `quiet since ${age(me.last_write)}`;
+        spStopLiveTail();
+        scheduleSituationPageRefresh();
+      }
+    }
+  }, 2000);
 }
 
 /* The ask usually sits on a subcard and the estimate on its parent; a page that reads only its
@@ -8496,20 +8549,22 @@ function spDisposition(ctx) {
 }
 
 function spLive(ctx) {
-  const { card, wr, ext, claim, logTail } = ctx;
+  const { card, wr, ext, claim, logTail, live } = ctx;
   const plan = planRows(wr.plan || []);
   const doing = plan.find(p => p.status === "doing");
   const nowLine = doing ? (doing.text || doing.summary || "") : statusLine(card, ext, claim, []).text;
   const tail = logTail || [];
+  const sessionState = !live ? "" : live.live ? "writing now" : live.last_write ? `quiet since ${age(live.last_write)}` : "";
   return `<div class="sp-block sp-lead">
-    ${spHeader("live", "Live")}
+    ${spHeader("live", "Live", live ? `${esc(live.role)}${live.model ? ` · ${esc(live.model)}` : ""}` : "")}
     <div class="sp-cols">
       <div><p><b>NOW:</b> ${esc(nowLine)}</p>
-        ${tail.length ? `<div class="sp-logtail">${esc(tail.join("\n"))}</div>` : ""}</div>
+        ${tail.length ? `<div class="sp-logtail" id="spLiveTail">${esc(tail.join("\n"))}</div>` : ""}</div>
       <div class="sp-side">
         ${claim ? `<div><div class="sp-miniLbl">Claim</div><div class="sp-miniVal">${esc(String(claim.owner).split(":").pop())}${
           claim.expires_at ? ` · expires ${esc(age(claim.expires_at))}` : ""}</div></div>` : ""}
-        <button type="button" class="sp-sideBtn" id="spSessionLogBtn">session log ⧉</button>
+        ${live ? `<div><div class="sp-miniLbl">Session</div><div class="sp-miniVal">${esc(live.role)} · <span id="spLiveState" class="${live.live ? "sp-liveOn" : ""}">${esc(sessionState)}</span></div></div>` : ""}
+        <button type="button" class="sp-sideBtn" id="spSessionLogBtn" data-role="${esc(live ? live.role : "")}">session log ⧉</button>
       </div>
     </div>
   </div>`;
@@ -9551,7 +9606,7 @@ function renderSituationPage() {
   const onDeskItems = [...ownItems, ...spFamilyAsks(family)];
   const estimateSrc = spEstimateSource(wr, family);
 
-  const ctx = { card, ext, wr, claim, trans, activity, sessions, relations, comments, logTail, situation, promote, onDeskItems, estimateSrc, family };
+  const ctx = { card, ext, wr, claim, trans, activity, sessions, relations, comments, logTail, live: spData.live, situation, promote, onDeskItems, estimateSrc, family };
   const { order, custom } = spRenderOrder(situation, tmpl, interrupt, promote, onDeskItems.length > 0);
   const spans = spLoadSpans(situation);
   const spanOf = id => Math.max(1, Math.min(4, parseInt(spans[id], 10) || 4));
@@ -9751,7 +9806,7 @@ function spWireBlockActions(ctx) {
   const chatBtn = $("spChatBtn");
   if (chatBtn) chatBtn.onclick = () => openChatDock(cardId, shortRef(cardTitleById(cardId)) || cardId.slice(0, 8));
   const sessBtn = $("spSessionLogBtn");
-  if (sessBtn) sessBtn.onclick = () => openCard(cardId, { tab: "session" });
+  if (sessBtn) sessBtn.onclick = () => openCard(cardId, { tab: "session", role: sessBtn.dataset.role || undefined });
   const footerCopy = $("spFooterCopy");
   if (footerCopy) footerCopy.onclick = () => copyText(footerCopy);
 }
