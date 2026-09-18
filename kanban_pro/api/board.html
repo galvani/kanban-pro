@@ -1642,7 +1642,7 @@
   .sp-detailBtn:hover { border-color: var(--accent); color: var(--text); }
   .sp-title { font-size: 21px; font-weight: 800; line-height: 1.25; margin: 10px 0 12px;
               color: var(--text); }
-  .sp-facts { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12px; color: var(--dim); }
+  .sp-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin-top: 10px; font-size: 12px; color: var(--dim); }
   .sp-facts b { color: oklch(0.78 0.01 260); font-weight: 600; }
   /* --- glance line: implemented? estimate agreed? next for you? one line, no digging --- */
   .sp-glance { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; font-size: 12.5px;
@@ -1688,7 +1688,7 @@
   .sp-route select { font-size: 11.5px; padding: 2px 6px; }
   .sp-route .sp-routeFixed { color: var(--text); font-weight: 600; }
   .sp-route .sp-routeBad { color: var(--danger); font-weight: 600; }
-  .sp-mastMoves { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 2px; }
+  .sp-mastMoves { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-right: 10px; border-right: 1px solid var(--border); }
   .sp-mastMovesLbl { font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); margin-right: 4px; }
   .sp-mastMoves .sp-actionGroup { display: inline; }
   .sp-mastMoves .sp-sideBtn { padding: 3px 10px; font-size: 12px; }
@@ -8582,7 +8582,7 @@ function spMastMoves(ctx) {
   const col = cardColumn(ctx.card) || {};
   const options = trans ? trans.options || [] : [];
   if (!options.length && !(lastBoard && lastBoard.columns && lastBoard.columns.length))
-    return `<div class="sp-mastMoves"><span class="sp-mastMovesLbl">move</span><span class="sp-numSub">no legal move from ${esc(col.name || "here")}</span></div>`;
+    return { inline: `<span class="sp-mastMoves"><span class="sp-mastMovesLbl">move</span><span class="sp-numSub">no legal move from ${esc(col.name || "here")}</span></span>`, tray: "" };
   const legal = new Set(options.map(o => o.column_id));
   const n = spNextSteps(ctx);
   const onPath = n ? n.steps.map(([k]) => n.idOf(k)).filter(id => id && id !== col.id && legal.has(id)) : [];
@@ -8590,12 +8590,14 @@ function spMastMoves(ctx) {
   const rest = options.filter(o => !primary.includes(o.column_id)).length;
   const cols = (lastBoard ? lastBoard.columns : []).filter(c => c.id !== col.id && !legal.has(c.id)).length;
   const more = rest + (cols ? 1 : 0);
-  return `<div class="sp-mastMoves"><span class="sp-mastMovesLbl">move</span>
+  return {
+    inline: `<span class="sp-mastMoves"><span class="sp-mastMovesLbl">move</span>
       ${spLegalMoveButtons({ ...trans, options: primary.map(id => options.find(o => o.column_id === id)) }, true, false)
         || `<span class="sp-numSub">no legal move from ${esc(col.name || "here")}</span>`}
       ${more ? `<button type="button" class="sp-moreMoves" id="spMoreMoves" title="every other move · also while Ctrl is held">⋯ ${rest ? `${rest} more` : "force"}</button>` : ""}
-    </div>
-    ${more ? `<div class="sp-moveTray" id="spMoveTray" hidden>${spLegalMoveButtons({ ...trans, options: options.filter(o => !primary.includes(o.column_id)) }, true)}</div>` : ""}`;
+    </span>`,
+    tray: more ? `<div class="sp-moveTray" id="spMoveTray" hidden>${spLegalMoveButtons({ ...trans, options: options.filter(o => !primary.includes(o.column_id)) }, true)}</div>` : "",
+  };
 }
 
 function spLegalMoveButtons(trans, compact = false, withForce = true) {
@@ -9404,7 +9406,7 @@ function spMasthead(ctx) {
   const titleText = kindTag ? card.title.replace(/^\s*\[[A-Z][A-Z -]{1,14}\]\s*/, "") : card.title;
   const ticketKey = jira && jira.key ? jira.key : (card.title.match(/\b([A-Z]{2,}-\d+)\b/) || [])[1] || "";
   const created = card.created_at ? fmtDate(card.created_at) : "";
-  const assignees = (card.assignees || []).join(", ");
+  const moves = spMastMoves(ctx);
   return `<div class="sp-mast">
     <div class="sp-mastTop">
       ${kindTag ? `<span class="sp-kind">${esc(kindTag)}</span>` : ""}
@@ -9419,8 +9421,8 @@ function spMasthead(ctx) {
       <button type="button" class="sp-detailBtn" id="spDetailBtn">card detail ⧉</button>
     </div>
     <div class="sp-title">${esc(titleText)}</div>
-    ${spMastMoves(ctx)}
     <div class="sp-facts">
+      ${moves.inline}
       <span class="sp-asg" id="spAssignees">${spAssigneeHtml(card)}</span>
       <span class="sp-route" id="spRoute">${spRouteHtml(card)}</span>
       ${ext["verde.local_epic_of"] ? "" : `<label class="sp-epicToggle" title="a local epic: verde reads its description as a plan, creates the cards under it, no estimate, no ticket, nothing pushed"><input type="checkbox" id="spEpicToggle"${ext["verde.local_epic"] ? " checked" : ""}> local epic</label>`}
@@ -9428,6 +9430,7 @@ function spMasthead(ctx) {
       <span><b>idle</b> ${esc(age(card.updated_at || card.created_at))}</span>
       ${claim ? `<span><b>claim</b> ${esc(String(claim.owner).split(":").pop())}${claim.expires_at ? ` · until ${esc(new Date(claim.expires_at).toLocaleTimeString())}` : ""}</span>` : ""}
     </div>
+    ${moves.tray}
   </div>`;
 }
 
