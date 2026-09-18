@@ -279,6 +279,12 @@
   .tRow:first-child { border-top: 0; }
   .tRow:hover { background: oklch(0.28 0.015 265 / 0.5); }
   .tRow.stale { opacity: 0.45; }
+  /* "show in list" from the situation page lands here — a brief pulse, never a permanent mark */
+  .tRow.tReveal, .tRow.tHead.tReveal { animation: tRevealPulse 1.6s ease-out; border-radius: 8px; }
+  @keyframes tRevealPulse {
+    0%   { box-shadow: inset 0 0 0 2px oklch(0.72 0.14 250 / 0.9); background: oklch(0.3 0.05 250 / 0.35); }
+    100% { box-shadow: inset 0 0 0 2px oklch(0.72 0.14 250 / 0); background: transparent; }
+  }
   /* depth is structural: each level steps right and grows an elbow */
   .tRow.sub { padding-top: 4px; padding-bottom: 4px;
               padding-left: calc(14px + 24px * var(--depth, 1)); }
@@ -1255,11 +1261,15 @@
   .reportItem { border-top: 1px solid #252a33; padding: 7px 0; }
   .reportItem:first-of-type { border-top: 0; }
   .reportItem.open { border-left: 3px solid #8a6d1f; padding-left: 8px; }
-  .objGrid { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
-  .objRow { display: contents; }
-  .objKey { color: var(--dim); font-family: ui-monospace, monospace; font-size: 11px;
-            text-align: right; white-space: nowrap; padding-top: 1px; }
-  .objVal { word-break: break-word; }
+  /* short pairs tile as their own units across as many ~200px columns as fit; a pair whose
+     value is long or multi-line spans the full row instead of being squeezed into one tile */
+  .objGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+             column-gap: 18px; row-gap: 5px; font-size: 13px; align-items: baseline; }
+  .objRow { display: flex; gap: 8px; min-width: 0; align-items: baseline; }
+  .objRow.objWide { grid-column: 1 / -1; }
+  .objKey { flex: none; color: var(--dim); font-family: ui-monospace, monospace; font-size: 11px;
+            white-space: nowrap; padding-top: 1px; }
+  .objVal { min-width: 0; flex: 1; word-break: break-word; }
   .objVal code { font-size: 11px; background: oklch(0.19 0.01 260); padding: 1px 5px; border-radius: 3px; }
   .objVal code.copyable { cursor: pointer; border: 1px dashed oklch(0.36 0.01 260); }
   .objVal code.copyable:hover { border-color: var(--accent); color: var(--accent); }
@@ -1536,6 +1546,52 @@
               color: var(--text); }
   .sp-facts { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12px; color: var(--dim); }
   .sp-facts b { color: oklch(0.78 0.01 260); font-weight: 600; }
+  /* --- glance line: implemented? estimate agreed? next for you? one line, no digging --- */
+  .sp-glance { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; font-size: 12.5px;
+    margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); color: var(--text); }
+  .sp-glance a { color: var(--accent); font-weight: 600; }
+  .sp-glance b { color: oklch(0.85 0.12 45); font-weight: 700; }
+  .sp-glanceSep { color: var(--dim); }
+  .sp-glanceOff { color: var(--dim); }
+  /* --- family strip: an overall-status tile (worst state wins, full strip height) on the left,
+     then parents ↑ this card ↓ children, then related, folded across boards --- */
+  .sp-famStrip { display: flex; align-items: stretch; gap: 12px; margin-bottom: 16px; }
+  .sp-overallTile { flex: none; display: flex; align-items: center; gap: 11px; min-width: 190px;
+    max-width: 270px; padding: 10px 16px; border-radius: 12px;
+    border: 1px solid oklch(0.5 0.14 var(--tile-h, 150) / 0.6);
+    background: linear-gradient(175deg, oklch(0.27 0.05 var(--tile-h, 150) / 0.4), oklch(0.22 0.014 260) 65%); }
+  .sp-overallSvg { flex: none; width: 27px; height: 27px; color: oklch(0.82 0.14 var(--tile-h, 150)); }
+  .sp-overallText { min-width: 0; }
+  .sp-overallLabel { font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em;
+    color: oklch(0.9 0.1 var(--tile-h, 150)); }
+  .sp-overallReason { font-size: 12px; color: var(--text); margin-top: 2px; line-height: 1.4; }
+  .sp-overallTile .sp-glance { margin-top: 6px; border: none; padding: 0; font-size: 11px; }
+  .sp-famChips { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .sp-stripChip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px;
+    border-radius: 9px; border: 1px solid var(--border-hi); background: var(--panel);
+    font-size: 12px; cursor: pointer; max-width: 320px; }
+  .sp-stripChip:hover, .sp-stripChip:focus-visible { border-color: var(--accent); outline: none; }
+  .sp-stripChip.sp-stripCur { cursor: default; border-color: oklch(0.55 0.14 260 / 0.7);
+    background: oklch(0.28 0.03 260 / 0.5); }
+  .sp-stripChip.sp-stripCur:hover { border-color: oklch(0.55 0.14 260 / 0.7); }
+  .sp-stripRole { flex: none; font-size: 10px; font-weight: 800; letter-spacing: .06em;
+    text-transform: uppercase; color: var(--dim); }
+  .sp-stripLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-weight: 600; color: var(--text); }
+  .sp-stripLane { flex: none; padding: 1px 7px; border-radius: 20px; font-size: 10px; font-weight: 700;
+    background: oklch(0.32 0.06 var(--lane-h, 260) / 0.5); color: oklch(0.85 0.1 var(--lane-h, 260)); }
+  .sp-stripLaneRaw { font-family: var(--mono); background: oklch(0.3 0.01 260); color: oklch(0.68 0.02 260); }
+  .sp-stripBoard { flex: none; font-size: 10.5px; color: var(--dim); }
+  .sp-stripMr { flex: none; font-size: 10.5px; font-weight: 700; color: #4ae8a0; text-decoration: none; }
+  .sp-stripMr:hover { text-decoration: underline; }
+  .sp-stripJira { flex: none; font-size: 10.5px; color: var(--dim); }
+  .sp-stripToggle { padding: 6px 10px; border-radius: 9px; border: 1px dashed var(--border-hi);
+    background: transparent; color: var(--dim); font-size: 12px; cursor: pointer; }
+  .sp-stripToggle:hover { color: var(--text); border-color: var(--accent); }
+  @media (max-width: 760px) {
+    .sp-famStrip { flex-direction: column; }
+    .sp-overallTile { max-width: none; }
+  }
   /* --- blocks: fixed hue+glyph identity everywhere (--sp-h drives every hue below) --- */
   .sp-blocks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
   .sp-blockWrap { position: relative; min-width: 0; grid-column: span var(--sp-span, 4); container-type: inline-size; }
@@ -2028,6 +2084,7 @@ let boardId = null, lastBoard = null, activeTab = 'report', lastHas = null, curs
 //: fetched data (rebuilt whole on every open/refresh, mirroring `reportTimes`' single-active-card
 //: convention), and the debounce timer for live SSE refreshes. null/null = the task list is showing.
 let pageCardId = null, spData = null, spPageRefreshTimer = null;
+let spRevealId = null;   // "show in list" from the situation page: reveal this one card in the tasks view, once
 
 const A = (paths) => `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg> `;
 const ASSIGNEE_GLYPHS = {
@@ -2074,6 +2131,7 @@ const laneHue = col => LANE_HUE[col?.category] ?? 260;
    carries every board's columns already); a lane added after page load is missing until the
    next reload, and falls back to exactly the old behaviour. */
 let laneIndex = new Map();
+let boardNames = new Map();   // board id → name, for a family/relation chip on a board that isn't this one
 /* Cards fade as they go stale (>24h), floor at 7d — old work recedes without disappearing. */
 function ageOpacity(ts) {
   if (!ts) return 1;
@@ -2427,6 +2485,7 @@ async function loadMeta() {
 async function loadBoards() {
   const boards = await api("/api/boards");
   laneIndex = new Map(boards.flatMap(b => (b.columns || []).map(c => [c.id, { ...c, board_id: b.id }])));
+  boardNames = new Map(boards.map(b => [b.id, b.name]));
   const sel = $("boardSel");
   sel.innerHTML = "";
   for (const b of boards) sel.add(new Option(b.name, b.id));
@@ -3016,6 +3075,16 @@ function cardColumn(card) {
   return p ? ((lastBoard || {}).columns || []).find(c => c.id === p.column_id) : null;
 }
 
+/* Like cardColumn, but for a card that may live on a DIFFERENT board (a family/related card
+   fetched whole for the situation page) — laneIndex already carries every board's columns, so
+   a cross-board chip can still show a real lane name instead of nothing. */
+function familyCardColumn(card) {
+  const here = (card.placements || []).find(p => p.board_id === boardId);
+  if (here) return ((lastBoard || {}).columns || []).find(c => c.id === here.column_id) || null;
+  const p = (card.placements || [])[0];
+  return p ? laneIndex.get(p.column_id) || null : null;
+}
+
 function renderTasks(root, snap, f) {
   const byId = new Map(snap.cards.map(c => [c.id, c]));
   const kids = new Map();                              // parent id → on-board children
@@ -3062,7 +3131,8 @@ function renderTasks(root, snap, f) {
       top, rows, loud,
       ts: Math.max(...rows.map(([c]) => +new Date(c.updated_at || c.created_at || 0))),
     };
-  }).filter(p => !(f.stale === "hide" && p.rows.every(([c]) => isStale(c))))
+  }).filter(p => (spRevealId && p.rows.some(([c]) => c.id === spRevealId))
+    || !(f.stale === "hide" && p.rows.every(([c]) => isStale(c))))
     // inside a section the loudest verdict leads and recency breaks the tie
     .sort((a, b) => (a.loud.rank - b.loud.rank) || (b.ts - a.ts));
 
@@ -3083,7 +3153,8 @@ function renderTasks(root, snap, f) {
   for (const [key, label, hue] of TASK_SECTIONS) {
     const group = packs.filter(p => (p.loud.group || "working") === key);
     if (!group.length) continue;
-    const isFolded = folds.has(key);
+    const revealHere = spRevealId && group.some(p => p.rows.some(([c]) => c.id === spRevealId));
+    const isFolded = folds.has(key) && !revealHere;
     const head = document.createElement("div");
     head.className = "tSection" + (isFolded ? " folded" : "");
     head.id = "tsec-" + key;
@@ -3094,9 +3165,19 @@ function renderTasks(root, snap, f) {
     head.addEventListener("click", () => { toggleSectionFold(key); refresh(); });
     root.appendChild(head);
     if (isFolded) continue;
-    for (const p of group) root.appendChild(taskFamily(p, kids, folded, f));
+    for (const p of group) root.appendChild(taskFamily(p, kids, folded, f, spRevealId));
   }
   syncChatHighlight();   // rows were just rebuilt; re-point the chat's light at its task
+  if (spRevealId) {
+    const id = spRevealId; spRevealId = null;
+    requestAnimationFrame(() => {
+      const row = root.querySelector(`[data-id="${CSS.escape(id)}"]`);
+      if (!row) return;
+      row.scrollIntoView({ behavior: "smooth", block: "center" });
+      row.classList.add("tReveal");
+      setTimeout(() => row.classList.remove("tReveal"), 1800);
+    });
+  }
 }
 
 /* The header's count: a plain number everywhere, except that done splits "✓ 9 · ✕ 1" —
@@ -3107,11 +3188,12 @@ function sectionCount(key, group) {
   return [done ? `✓ ${done}` : "", wont ? `✕ ${wont}` : ""].filter(Boolean).join(" · ");
 }
 
-function taskFamily(p, kids, folded, f) {
+function taskFamily(p, kids, folded, f, revealId) {
   const fam = document.createElement("div");
   // quiet: the generic "nothing needed from you" bucket gets a tighter row and no sentence —
   // see taskVerdict's `quiet` flag for the exact (mechanical, not text-matched) condition
-  fam.className = "tFam" + (folded.has(p.top.id) ? " folded" : "") + (p.loud.quiet ? " quiet" : "");
+  const revealHere = revealId && p.rows.some(([c]) => c.id === revealId);
+  fam.className = "tFam" + (folded.has(p.top.id) && !revealHere ? " folded" : "") + (p.loud.quiet ? " quiet" : "");
   // the card wears its verdict: left edge + glow take the loudest member's hue, so the page
   // reads as a heat map of "where am I needed" before a single word is read
   fam.style.setProperty("--v-h", p.loud.h);
@@ -3905,7 +3987,7 @@ function renderReportList(title, rows, cardId, kind) {
           const val = typeof v === "string" ? md(v) : Array.isArray(v)
             ? v.map(renderInlineItem).join("<br>")
             : esc(clip(JSON.stringify(v, null, 1), 200));
-          return `<span class="objKey">${label}</span><span class="objVal">${val}</span>`;
+          return objGridRow(label, val);
         }).join("")}</div>`
       : "";
     return `<div class="reportItem${open ? " open" : ""}">
@@ -4306,10 +4388,9 @@ function renderFindings(title, rows, kind) {
       ${f.fix ? `<div class="rpFix"><b>fix · </b>${md(String(f.fix))}</div>` : ""}
       ${f.rule ? `<div class="rpRule"><b>rule · </b>${esc(f.rule)}</div>` : ""}
       ${extra.length ? `<div class="objGrid" style="margin-top:4px">${extra.map(([k, v]) =>
-          `<span class="objKey">${esc(k.replace(/_/g, " "))}</span><span class="objVal">${
-            typeof v === "string" ? md(v)
+          objGridRow(esc(k.replace(/_/g, " ")), typeof v === "string" ? md(v)
             : Array.isArray(v) ? v.map(renderInlineItem).join("<br>")
-            : esc(JSON.stringify(v))}</span>`).join("")}</div>` : ""}
+            : esc(JSON.stringify(v)))).join("")}</div>` : ""}
     </div>`;
   }).join(""));
 }
@@ -4504,11 +4585,21 @@ async function copyText(el) {
   catch { toast("clipboard blocked"); }
 }
 
+/* One key/value pair as an objGrid tile — a wide value (genuinely multi-line, or long) spans
+   the whole row instead of being squeezed into a ~200px tile alongside its neighbours. md()
+   wraps even a one-word value in a single <p>, so "wide" is decided by more than one block
+   element (an actual paragraph break / list / row), not by the mere presence of one. */
+function objGridRow(keyHtml, valHtml) {
+  const html = String(valHtml);
+  const plain = html.replace(/<[^>]+>/g, "").trim();
+  const blocks = (html.match(/<(p|li|tr|h[1-4])[ >]/gi) || []).length;
+  const wide = plain.length > 60 || blocks > 1 || /<br|<table|<pre/i.test(html);
+  return `<div class="objRow${wide ? " objWide" : ""}"><span class="objKey">${keyHtml}</span><span class="objVal">${valHtml}</span></div>`;
+}
+
 function renderReportObject(title, obj, kind) {
-  const rows = Object.entries(obj).map(([k, v]) => {
-    const label = esc(k.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase()));
-    return `<div class="objRow"><span class="objKey">${label}</span><span class="objVal">${handoffValue(k, v)}</span></div>`;
-  }).join("");
+  const rows = Object.entries(obj).map(([k, v]) =>
+    objGridRow(esc(k.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())), handoffValue(k, v))).join("");
   return reportSection(kind, title, `<div class="objGrid">${rows}</div>`);
 }
 
@@ -4543,7 +4634,7 @@ function overviewValueBody(value) {
         const val = typeof v === "string" ? md(v)
           : Array.isArray(v) ? v.map(renderInlineItem).join("<br>")
           : esc((effortPhrase(v) || JSON.stringify(v)).slice(0, 300));
-        return `<span class="objKey">${esc(k.replace(/_/g, " "))}</span><span class="objVal">${val}</span>`;
+        return objGridRow(esc(k.replace(/_/g, " ")), val);
       }).join("")}</div>`
     : "";
   return (lead ? `<div class="rpBody">${md(String(lead))}</div>` : "") + grid;
@@ -4571,7 +4662,7 @@ function reproductionBody(value) {
         const val = typeof v === "string" ? md(v)
           : Array.isArray(v) ? v.map(renderInlineItem).join("<br>")
           : esc((effortPhrase(v) || JSON.stringify(v)).slice(0, 300));
-        return `<span class="objKey">${esc(String(k).replace(/_/g, " "))}</span><span class="objVal">${val}</span>`;
+        return objGridRow(esc(String(k).replace(/_/g, " ")), val);
       }).join("")}</div>`
     : "";
   // neither steps nor a known field — this is a freeform object; fall back to its text/summary
@@ -4610,7 +4701,7 @@ function fixedTestedBody(ho, verdict, checks) {
     const val = typeof v === "string" ? md(v)
       : Array.isArray(v) ? v.map(renderInlineItem).join("<br>")
       : esc(JSON.stringify(v));
-    parts.push(`<div class="objGrid" style="margin-top:6px"><span class="objKey">artifacts</span><span class="objVal">${val}</span></div>`);
+    parts.push(`<div class="objGrid" style="margin-top:6px">${objGridRow("artifacts", val)}</div>`);
   }
   if (!isReportSectionEmpty(verdict)) {
     const { status, summary, meta, st } = verdictParts(verdict);
@@ -4861,7 +4952,7 @@ function numbersStrip(estimate, activity, sessions, claim) {
         .map(([k, v]) => [k, typeof v === "object" ? effortPhrase(v) : String(v)]);
       if (rows.length)
         estimateRows = `<div class="objGrid" style="margin-top:6px">${rows.map(([k, v]) =>
-          `<span class="objKey">${esc(k.replace(/_/g, " "))}</span><span class="objVal">${esc(v)}</span>`
+          objGridRow(esc(k.replace(/_/g, " ")), esc(v))
         ).join("")}</div>`;
     }
   }
@@ -7323,43 +7414,50 @@ const SP_BID = {
   links: [200, "↗"],
 };
 
-/* --- the layout — block order and widths — is ONE arrangement for every card (localStorage). A
-   card in another situation shows the same arrangement: blocks it lacks are skipped, blocks it
-   adds are appended. Every read/write is wrapped: the page must render with nothing stored. --- */
-const SP_ORDER_KEY = "kanban_pro.sp_order", SP_SPAN_KEY = "kanban_pro.sp_span";
-// an arrangement saved under a situation, before there was one for all cards, is adopted once
-function spAdoptLegacy(key, sit) {
+/* --- user-specific preferences, server-backed. spPrefGet/spPrefSet are the ONLY place layout
+   code touches storage — everything below (order, per-situation widths, and anything else this
+   page persists) goes through these two. Today they're a localStorage shim; a server-side store
+   replaces the bodies in place, so no call site here ever changes. Keys carry no "kanban_pro."
+   prefix — the store namespaces them per user on its own. --- */
+function spPrefGet(key, fallback) {
+  try { const raw = localStorage.getItem(key); return raw == null ? fallback : JSON.parse(raw); }
+  catch { return fallback; }
+}
+function spPrefSet(key, value) {
   try {
-    const legacy = Object.keys(localStorage).filter(k => k.startsWith(key + "."));
-    if (!legacy.length) return;
-    const pick = legacy.includes(`${key}.${sit}`) ? `${key}.${sit}` : legacy[0];
-    if (localStorage.getItem(key) == null) localStorage.setItem(key, localStorage.getItem(pick));
-    legacy.forEach(k => localStorage.removeItem(k));
+    if (value == null) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
   } catch {}
 }
-function spLoadOrder(sit) {
-  spAdoptLegacy(SP_ORDER_KEY, sit);
-  try { const v = JSON.parse(localStorage.getItem(SP_ORDER_KEY)); return Array.isArray(v) && v.length ? v : null; }
-  catch { return null; }
+
+/* --- the layout: block ORDER is one arrangement for every card; block WIDTHS are remembered
+   PER SITUATION (a card in "review" no longer inherits the widths a "blocked" card set, which
+   used to leave a hole where a block that situation lacks would have sat). A situation with no
+   widths of its own falls back to the shared "sp_span" arrangement once, then goes independent
+   the first time it's resized. --- */
+function spLoadOrder() {
+  const v = spPrefGet("sp_order", null);
+  return Array.isArray(v) && v.length ? v : null;
 }
-function spSaveOrder(order) {
-  try { localStorage.setItem(SP_ORDER_KEY, JSON.stringify(order)); } catch {}
-}
+function spSaveOrder(order) { spPrefSet("sp_order", order); }
+
+function spSpanKey(sit) { return sit ? `sp_span.${sit}` : "sp_span"; }
 function spLoadSpans(sit) {
-  spAdoptLegacy(SP_SPAN_KEY, sit);
-  try { const v = JSON.parse(localStorage.getItem(SP_SPAN_KEY)); return v && typeof v === "object" ? v : {}; }
-  catch { return {}; }
+  const own = spPrefGet(spSpanKey(sit), null);
+  if (own && typeof own === "object") return own;
+  if (!sit) return {};
+  const shared = spPrefGet("sp_span", null);
+  return shared && typeof shared === "object" ? shared : {};
 }
-function spSaveSpan(id, span) {
-  const spans = spLoadSpans();
+function spSaveSpan(id, span, sit) {
+  const spans = spLoadSpans(sit);
   if (span >= 4) delete spans[id]; else spans[id] = span;
-  try {
-    if (Object.keys(spans).length) localStorage.setItem(SP_SPAN_KEY, JSON.stringify(spans));
-    else localStorage.removeItem(SP_SPAN_KEY);
-  } catch {}
+  spPrefSet(spSpanKey(sit), Object.keys(spans).length ? spans : null);
 }
 function spClearLayout() {
-  try { localStorage.removeItem(SP_ORDER_KEY); localStorage.removeItem(SP_SPAN_KEY); } catch {}
+  spPrefSet("sp_order", null);
+  spPrefSet("sp_span", null);
+  for (const sit of Object.keys(SP_TEMPLATES)) spPrefSet(spSpanKey(sit), null);
 }
 
 /* --- open/close: the page is a SIBLING of #board (see the markup), shown/hidden purely via the
@@ -7387,6 +7485,15 @@ function closeSituationPage() {
   document.body.classList.remove("spOpen");
   $("spPage").hidden = true;
   writeRoute();
+}
+
+/* "show in list" — closes the page, unfolds this card's family and section in the tasks view
+   even if a filter would otherwise hide it, and scrolls its row into view with a brief flash.
+   The bypass is one-shot: it never changes the filter itself, only this one render. */
+function revealCardInTasks(cardId) {
+  spRevealId = cardId;
+  closeSituationPage();
+  if (viewMode === "tasks") refresh(); else setViewMode("tasks");
 }
 
 function scheduleSituationPageRefresh() {
@@ -7437,14 +7544,21 @@ async function fetchAndRenderSituationPage(cardId) {
 }
 
 /* The ask usually sits on a subcard and the estimate on its parent; a page that reads only its
-   own record shows neither. Subcards and parents are fetched whole, a handful at most. */
+   own record shows neither. Subcards and parents are fetched whole, a handful at most — and so
+   are plain "relates" edges, capped separately, for the family strip's orientation row. */
 async function spFetchFamily(cardId, relations) {
   const kin = relations.map(r => ({ r, label: relLabel(r, cardId) }))
     .filter(k => k.label === "subcard" || k.label === "parent").slice(0, 8);
-  const got = await Promise.all(kin.map(k => api(`/api/cards/${k.r.other_id}`).then(x => x.card).catch(() => null)));
+  const rel = relations.map(r => ({ r, label: relLabel(r, cardId) }))
+    .filter(k => k.label === "relates").slice(0, 8);
+  const [got, gotRel] = await Promise.all([
+    Promise.all(kin.map(k => api(`/api/cards/${k.r.other_id}`).then(x => x.card).catch(() => null))),
+    Promise.all(rel.map(k => api(`/api/cards/${k.r.other_id}`).then(x => x.card).catch(() => null))),
+  ]);
   const children = [], parents = [];
   kin.forEach((k, i) => { if (got[i]) (k.label === "subcard" ? children : parents).push(got[i]); });
-  return { children, parents };
+  const related = gotRel.filter(Boolean);
+  return { children, parents, related };
 }
 function spEstimateSource(wr, family) {
   if (!isReportSectionEmpty(wr.estimate)) return { estimate: wr.estimate, from: null };
@@ -8044,6 +8158,207 @@ function spFooter(ctx) {
   </div>`;
 }
 
+/* --- glance line: "implemented? estimate agreed? next for you?" in one line, reading this
+   card's own record first and falling back to its family — Jan's exact complaint was having to
+   dig for these three facts on a ticket card whose MR and estimate both live on a subcard. --- */
+function spImplementedInfo(ctx) {
+  const { card, wr, family } = ctx;
+  const ho = wr.handoff && typeof wr.handoff === "object" ? wr.handoff : {};
+  let info = deriveMrInfo(ho, card), source = null;
+  if (!info.mrLink || isCreateForm(info.mrLink)) {
+    for (const c of [...((family && family.children) || []), ...((family && family.parents) || [])]) {
+      const cho = ((c.ext || {}).work_report || {}).handoff;
+      const cinfo = deriveMrInfo(cho && typeof cho === "object" ? cho : {}, c);
+      if (cinfo.mrLink && !isCreateForm(cinfo.mrLink)) { info = cinfo; source = c; break; }
+    }
+  }
+  if (!info.mrLink || isCreateForm(info.mrLink)) return { text: "no MR yet", ok: false };
+  const onWhat = source ? ((family.children || []).includes(source) ? "subcard" : "parent") : "";
+  const onLabel = source ? (((source.ext || {}).jira || {}).key || clip(source.title, 30)) : "";
+  const text = `MR${info.mrIid ? ` !${info.mrIid}` : ""}${info.mrState ? ` ${info.mrState}` : ""}${source ? ` (on ${onWhat} ${onLabel})` : ""}`;
+  return { text, ok: true, url: info.mrLink };
+}
+function spEstimateGlance(ctx) {
+  const { card, family } = ctx;
+  for (const c of [card, ...((family && family.children) || []), ...((family && family.parents) || [])]) {
+    const chk = (c.checks || []).find(k => k.key === "estimate-agreed");
+    if (chk) return { text: checkPassed(chk.status) ? "estimate agreed" : `estimate ${String(chk.status || "pending")}`, ok: checkPassed(chk.status) };
+  }
+  return null;
+}
+// leading @mention on a drafted reply — who it's actually for. Requires the "@" (a bare
+// capitalized word at the start of a sentence is not reliably a name)
+function spDraftAddressee(text) {
+  const m = String(text || "").match(/^\s*@([A-ZÀ-Ž][\wÀ-ž'-]*(?:\s+[A-ZÀ-Ž][\wÀ-ž'-]*){0,2})/);
+  return m ? m[1].trim() : "";
+}
+function spSortDesk(items) {
+  return (items || []).slice().sort((a, b) => (SP_DESK_RANK[a.type] ?? 9) - (SP_DESK_RANK[b.type] ?? 9));
+}
+function spDeskGist(item) {
+  if (item.type === "draft") {
+    const who = spDraftAddressee(item.pc.text) || "someone";
+    return `publish the reply to ${who}${item.pc.target ? ` on Jira ${item.pc.target}` : ""}`;
+  }
+  if (item.type === "need") return `supply ${item.n.id ? item.n.id + ": " : ""}${stripMd(item.n.need || item.n.text || "").slice(0, 90)}`;
+  if (item.type === "attention") return stripMd(item.att.reason || "").slice(0, 90) || "resolve the flag";
+  if (item.type === "question") return stripMd(item.q.question || item.q.text || "").slice(0, 90);
+  if (item.type === "child") return `${item.what} — on ${item.child.title}`;
+  return "";
+}
+/* --- family strip: an overall-status tile (worst state across the whole ticket wins) at the
+   left, spanning the strip's full height, then parents ↑ / this card / children ↓ / "relates"
+   edges as chips — same-board ones inline, every other board folded behind a toggle. A movable
+   BLOCK this is not: it belongs right under the masthead on every situation, always. --- */
+
+// how a family member is named in a reason line: "this card", or "<role> <key> in <lane>"
+function spFamMemberLabel(c, card, family) {
+  if (c.id === card.id) return "this card";
+  const role = ((family && family.children) || []).includes(c) ? "subcard"
+             : ((family && family.parents) || []).includes(c) ? "parent" : "";
+  const key = ((c.ext || {}).jira || {}).key || clip(c.title, 30);
+  const col = familyCardColumn(c);
+  return `${role ? role + " " : ""}${key}${col ? ` in ${col.name}` : ""}`;
+}
+
+const SP_STATUS_ICONS = {
+  hand: `<path d="M8 11V5.5a1.5 1.5 0 0 1 3 0V10M11 10V4a1.5 1.5 0 0 1 3 0v6M14 10V5.5a1.5 1.5 0 0 1 3 0V12M8 11l-1.6 1.5a2 2 0 0 0-.4 2.3L8 18.5A4 4 0 0 0 11.6 21H15a5 5 0 0 0 5-5v-4"/>`,
+  stop: `<polygon points="8 2 16 2 22 8 22 16 16 22 8 22 2 16 2 8"/><line x1="8" y1="8" x2="16" y2="16"/><line x1="16" y1="8" x2="8" y2="16"/>`,
+  clock: `<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>`,
+  hourglass: `<path d="M6 2h12M6 22h12M6.5 2c0 6.5 11 6.5 11 0M6.5 22c0-6.5 11-6.5 11 0"/>`,
+  thumb: `<path d="M7 11v9H4.5a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1H7zm0 0 4.2-7.4a1.4 1.4 0 0 1 2.6 1.1L12.7 9h5a2 2 0 0 1 1.9 2.6l-1.9 6.8A2 2 0 0 1 15.8 20H10a3 3 0 0 1-3-3"/>`,
+};
+const spStatusIcon = kind =>
+  `<svg class="sp-overallSvg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SP_STATUS_ICONS[kind] || SP_STATUS_ICONS.clock}</svg>`;
+
+/* Worst state across THIS card plus its whole family wins — a card that reads "on track" in
+   isolation but has a blocked sibling is not on track. Checked in order: something needs you
+   (any family member) > something is blocked > something is actively worked > something sits in
+   review/a human-gate lane > otherwise on track / done. */
+function spOverallStatus(ctx) {
+  const { card, family, onDeskItems } = ctx;
+  const cards = [card, ...((family && family.children) || []), ...((family && family.parents) || [])];
+  const desk = spSortDesk(onDeskItems);
+  if (desk.length) return { level: "needs", hue: 45, icon: "hand", label: "needs you", reason: spDeskGist(desk[0]) };
+  for (const c of cards) {
+    const att = (c.ext || {})["kanban_pro.attention"];
+    if (att && (att.severity || "block") === "block") {
+      const text = stripMd(att.reason || "").slice(0, 140);
+      const where = c.id === card.id ? "" : ` — ${spFamMemberLabel(c, card, family)}`;
+      return { level: "blocked", hue: 25, icon: "stop", label: "blocked", reason: (text || "flag raised") + where };
+    }
+  }
+  for (const c of cards) {
+    const claim = (c.ext || {})._claim;
+    if (claim) {
+      const who = String(claim.owner || "").split(":").pop() || "an agent";
+      return { level: "working", hue: 220, icon: "clock", label: "working", reason: `${who} on ${spFamMemberLabel(c, card, family)}` };
+    }
+  }
+  for (const c of cards) {
+    const col = familyCardColumn(c);
+    if (!col) continue;
+    const gate = (!col.board_id || col.board_id === boardId)
+      ? humanGateFor(col, ((lastBoard || {}).ext || {}).human_gates) : null;
+    if (gate || /review|waiting-for-mr|estimate/i.test(col.name || "")) {
+      return { level: "review", hue: 280, icon: "hourglass", label: "in review", reason: spFamMemberLabel(c, card, family) };
+    }
+  }
+  const impl = spImplementedInfo(ctx);
+  const jira = (card.ext || {}).jira || {};
+  const bits = [impl.ok ? impl.text : "", jira.status ? `Jira ${jira.status}` : ""].filter(Boolean);
+  return { level: "done", hue: 150, icon: "thumb", label: "on track", reason: bits.join(" · ") || "nothing open" };
+}
+function spOverallTileHtml(ctx) {
+  const s = spOverallStatus(ctx);
+  const impl = spImplementedInfo(ctx);
+  const est = spEstimateGlance(ctx);
+  // implemented?/estimate agreed? ride along here instead of a separate masthead line — one
+  // place for "what do I need to do", not the same fact stated twice
+  const facts = [
+    impl.ok ? `<a href="${esc(impl.url)}" target="_blank" rel="noopener">${esc(impl.text)}</a>` : `<span class="sp-glanceOff">${esc(impl.text)}</span>`,
+    est ? `<span class="${est.ok ? "" : "sp-glanceOff"}">${esc(est.text)}</span>` : `<span class="sp-glanceOff">no estimate check</span>`,
+  ].join(`<span class="sp-glanceSep">·</span>`);
+  return `<div class="sp-overallTile" style="--tile-h:${s.hue}">
+    ${spStatusIcon(s.icon)}
+    <div class="sp-overallText">
+      <div class="sp-overallLabel">${esc(s.label)}</div>
+      ${s.reason ? `<div class="sp-overallReason">${esc(s.reason)}</div>` : ""}
+      <div class="sp-glance">${facts}</div>
+    </div>
+  </div>`;
+}
+
+function spStripChip(card, roleLabel, isCurrent) {
+  const cext = card.ext || {};
+  const jira = cext.jira || {};
+  const col = familyCardColumn(card);
+  const onThis = (card.placements || []).some(p => p.board_id === boardId);
+  const otherBoardName = !onThis ? (boardNames.get(((card.placements || [])[0] || {}).board_id) || "") : "";
+  const cwr = cext.work_report && typeof cext.work_report === "object" ? cext.work_report : {};
+  const cho = cwr.handoff && typeof cwr.handoff === "object" ? cwr.handoff : {};
+  const { mrIid, mrState, mrLink } = deriveMrInfo(cho, card);
+  const mrOk = mrLink && !isCreateForm(mrLink);
+  const label = jira.key || clip(card.title, 34);
+  // a lane the client can't resolve (foreign board, column not in laneIndex) still gets a pill —
+  // the raw placement, so the strip never silently drops "what lane is this in"
+  let laneHtml = "";
+  if (col) laneHtml = `<span class="sp-stripLane" style="--lane-h:${laneHue(col)}">${esc(col.name || "?")}</span>`;
+  else {
+    const p = (card.placements || [])[0];
+    if (p) laneHtml = `<span class="sp-stripLane sp-stripLaneRaw">${esc(String(p.column_id || "").replace(/^board:/, "") || "?")}</span>`;
+  }
+  return `<div class="sp-stripChip${isCurrent ? " sp-stripCur" : ""}" ${isCurrent ? "" : `data-id="${esc(card.id)}" tabindex="0" role="button"`} title="${esc(card.title)}">
+    <span class="sp-stripRole">${esc(roleLabel)}</span>
+    <span class="sp-stripLabel">${esc(label)}</span>
+    ${laneHtml}
+    ${otherBoardName ? `<span class="sp-stripBoard">${esc(otherBoardName)}</span>` : ""}
+    ${mrOk ? `<a class="sp-stripMr" href="${esc(mrLink)}" target="_blank" rel="noopener">MR${mrIid ? ` !${esc(String(mrIid))}` : ""}${mrState ? ` ${esc(String(mrState))}` : ""}</a>` : ""}
+    ${jira.status ? `<span class="sp-stripJira">${esc(jira.status)}</span>` : ""}
+  </div>`;
+}
+function spFamilyStripHtml(ctx) {
+  const { card, family } = ctx;
+  if (!family) return "";
+  const children = family.children || [], parents = family.parents || [], related = family.related || [];
+  const onThisBoard = c => (c.placements || []).some(p => p.board_id === boardId);
+  const relSame = related.filter(onThisBoard), relOther = related.filter(c => !onThisBoard(c));
+  const chips = [
+    ...parents.map(c => spStripChip(c, "parent")),
+    spStripChip(card, "this card", true),
+    ...children.map(c => spStripChip(c, "subcard")),
+    ...relSame.map(c => spStripChip(c, "related")),
+  ].join("");
+  const toggle = relOther.length
+    ? `<button type="button" class="sp-stripToggle" id="spStripMore" data-count="${relOther.length}">+${relOther.length} related</button>
+       <span id="spStripHidden" hidden>${relOther.map(c => spStripChip(c, "related")).join("")}</span>`
+    : "";
+  return `<div class="sp-famStrip" id="spFamStrip">
+    ${spOverallTileHtml(ctx)}
+    <div class="sp-famChips">${chips}${toggle}</div>
+  </div>`;
+}
+function spWireFamilyStrip() {
+  const strip = $("spFamStrip");
+  if (!strip) return;
+  const open = id => openSituationPage(id);
+  strip.querySelectorAll("[data-id]").forEach(el => {
+    el.addEventListener("click", ev => { if (!ev.target.closest("a")) open(el.dataset.id); });
+    el.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); open(el.dataset.id); } });
+  });
+  const more = $("spStripMore");
+  if (more) more.onclick = () => {
+    const hidden = $("spStripHidden");
+    hidden.hidden = !hidden.hidden;
+    more.textContent = hidden.hidden ? `+${more.dataset.count} related` : "hide related";
+    if (!hidden.hidden) hidden.querySelectorAll("[data-id]").forEach(el => {
+      el.addEventListener("click", ev => { if (!ev.target.closest("a")) open(el.dataset.id); });
+      el.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); open(el.dataset.id); } });
+    });
+  };
+}
+
 function spMasthead(ctx) {
   const { card, ext, claim } = ctx;
   const col = cardColumn(card) || {};
@@ -8102,11 +8417,29 @@ function spDraftTarget(pc) {
   return null;
 }
 
-function spDraftItem(pc, activity) {
-  const meta = [pc.target ? `target: ${pc.target}` : "", pc.created_at ? `drafted ${new Date(pc.created_at).toLocaleString()}` : ""]
-    .filter(Boolean).join(" · ");
-  const body = `<div class="sp-lastComment"><div class="sp-clamp">${md(pc.text)}</div></div>`;
+// the ticket a drafted reply targets, resolved to an address: this card's own Jira, else the
+// family card whose ticket key matches, else the board's known tracker domain as a last resort
+function spTargetJiraUrl(target, card, family) {
+  if (!target) return "";
+  const own = (card.ext || {}).jira;
+  if (own && own.key === target && own.url) return own.url;
+  for (const c of [...((family && family.children) || []), ...((family && family.parents) || [])]) {
+    const j = (c.ext || {}).jira;
+    if (j && j.key === target && j.url) return j.url;
+  }
+  return /^[A-Z][A-Z0-9]+-\d+$/.test(target) ? `https://designdev.atlassian.net/browse/${target}` : "";
+}
+function spDraftItem(pc, ctx) {
+  const { activity, card, family } = ctx;
   const target = esc(pc.target || "the ticket");
+  const jiraUrl = spTargetJiraUrl(pc.target, card, family);
+  const addressee = spDraftAddressee(pc.text);
+  const why = pc.reacts_to ? stripMd(String(pc.reacts_to)) : "";
+  const whereWho = `<div class="sp-numSub">${jiraUrl
+    ? `<a href="${esc(jiraUrl)}" target="_blank" rel="noopener">Jira comment on ${target}</a>`
+    : `Jira comment on ${target}`}${addressee ? ` · to ${esc(addressee)}` : ""}${why ? ` · because: ${esc(why)}` : ""}</div>`;
+  const meta = [pc.created_at ? `drafted ${new Date(pc.created_at).toLocaleString()}` : ""].filter(Boolean).join(" · ");
+  const body = `<div class="sp-lastComment"><div class="sp-clamp">${md(pc.text)}</div></div>`;
   const ordered = pc.request && activity.find(e => e.entity === "action" && e.op === "clicked"
     && e.data && e.data.kind === "publish" && e.data.request === pc.request && e.data.source !== "drop");
   let actions;
@@ -8141,6 +8474,7 @@ function spDraftItem(pc, activity) {
     </div>`;
   }
   return `<div class="sp-deskItem"><div class="sp-ctxLbl">Drafted reply awaiting your send — this is why the card flags you</div>
+    ${whereWho}
     ${meta ? `<div class="sp-numSub">${esc(meta)}</div>` : ""}
     <div class="sp-whenWide">${body}</div>
     <details class="sp-whenNarrow"><summary>read the drafted reply</summary>${body}</details>
@@ -8150,15 +8484,16 @@ function spDraftItem(pc, activity) {
 // what is asked of a person leads; the flag explains it; a drafted reply is reading for later
 const SP_DESK_RANK = { need: 0, question: 0, child: 0, attention: 1, gate: 2, draft: 3 };
 function spOnDesk(ctx) {
-  const items = (ctx.onDeskItems || []).slice()
-    .sort((a, b) => (SP_DESK_RANK[a.type] ?? 9) - (SP_DESK_RANK[b.type] ?? 9));
+  const items = spSortDesk(ctx.onDeskItems);
   if (!items.length) return "";
   const parts = items.map(a => {
-    if (a.type === "draft") return spDraftItem(a.pc, ctx.activity || []);
+    if (a.type === "draft") return spDraftItem(a.pc, ctx);
     if (a.type === "need") {
       const n = a.n;
       const who = n.for_actor || n.needed_from ? String(n.for_actor || n.needed_from).split(":").pop() : "someone";
-      return `<div class="sp-deskItem sp-deskAsk"><span class="mono">${esc(n.id || "")}</span><b>needs ${esc(who)}</b> — ${esc(n.need || n.text || "")}</div>`;
+      const where = askUrl(ctx.card, n, ctx.ext["kanban_pro.waiting"]);
+      return `<div class="sp-deskItem sp-deskAsk"><span class="mono">${esc(n.id || "")}</span><b>needs ${esc(who)}</b> — ${esc(n.need || n.text || "")}
+        ${where ? `<div class="sp-numSub"><a href="${esc(where.url)}" target="_blank" rel="noopener">${esc(where.label)}</a></div>` : ""}</div>`;
     }
     if (a.type === "attention") return `<div class="sp-deskItem"><b>Flag</b> — ${md(a.att.reason || "")}</div>`;
     if (a.type === "question") return spQuestionHtml(a.q, false);
@@ -8216,7 +8551,7 @@ function spAskLink(card, ext, wr) {
 }
 
 function spLinks(ctx) {
-  const { card, ext, wr } = ctx;
+  const { card, ext, wr, family } = ctx;
   const rows = [];
   const atts = Array.isArray(card.attachments) ? card.attachments : [];
   const jira = ext.jira || {};
@@ -8233,11 +8568,25 @@ function spLinks(ctx) {
   const ask = spAskLink(card, ext, wr);
   if (ask) rows.push({ what: "Ask", url: ask.url, label: ask.label, meta: ask.meta });
   const ho = wr.handoff && typeof wr.handoff === "object" ? wr.handoff : {};
-  const { mrIid, mrState, mrLink } = deriveMrInfo(ho, card);
+  let { mrIid, mrState, mrLink } = deriveMrInfo(ho, card);
+  let mrSource = null;
+  // this card's own handoff carries no MR — the ticket's real merge request is as likely to
+  // sit on a subcard (the piece that actually got built) or a parent, so look there before
+  // saying "no merge request yet" about a ticket that has been merged for days
+  if (!mrLink || isCreateForm(mrLink)) {
+    for (const c of [...((family && family.children) || []), ...((family && family.parents) || [])]) {
+      const cho = ((c.ext || {}).work_report || {}).handoff;
+      const info = deriveMrInfo(cho && typeof cho === "object" ? cho : {}, c);
+      if (info.mrLink && !isCreateForm(info.mrLink)) { mrIid = info.mrIid; mrState = info.mrState; mrLink = info.mrLink; mrSource = c; break; }
+    }
+  }
   if (mrLink) {
     const form = isCreateForm(mrLink);
+    const onLabel = mrSource
+      ? ` · on ${(family.children || []).includes(mrSource) ? "subcard" : "parent"} ${(((mrSource.ext || {}).jira || {}).key) || clip(mrSource.title, 30)}`
+      : "";
     rows.push({ what: "MR", url: mrLink, label: form ? "not opened yet — creation form" : (mrIid ? `!${mrIid}` : "merge request"),
-                meta: form ? "" : String(mrState || "") });
+                meta: (form ? "" : String(mrState || "")) + onLabel });
   } else if (ho.branch) {
     rows.push({ what: "MR", url: "", label: "no merge request yet", meta: `branch ${ho.branch}` });
   }
@@ -8277,11 +8626,34 @@ function spRenderOrder(situation, tmpl, interrupt, promote, needsOnDesk) {
   for (const k of promote) if (!order.includes(k)) order.push(k);
   for (const k of SP_SPINE) if (!order.includes(k)) order.push(k);
 
-  const stored = spLoadOrder(situation);
+  const stored = spLoadOrder();
   if (!stored) return { order, custom: false };
   const resolved = stored.filter(id => order.includes(id));       // unknown ids dropped
   for (const id of order) if (!resolved.includes(id)) resolved.push(id);  // missing ids appended
   return { order: resolved, custom: true };
+}
+
+/* A folded block is dropped from the packing below (it always renders at span 1 worth of height,
+   never worth stretching for), everything else is simulated in render order: when a block would
+   overflow the current row, the row closes and its LAST block grows to swallow the leftover
+   columns — so a row never ends with empty grid tracks nobody claimed. */
+function spFillRowGaps(ids, spanOf) {
+  const folded = storedSet(SP_FOLD_KEY);
+  const eff = {};
+  let remaining = 4, lastId = null;
+  for (const id of ids) {
+    const span = Math.max(1, Math.min(4, spanOf(id)));
+    if (folded.has(id)) { eff[id] = span; continue; }   // folded blocks keep their own width, never stretched
+    if (span > remaining) {
+      if (lastId != null && remaining > 0 && !folded.has(lastId)) eff[lastId] += remaining;
+      remaining = 4;
+    }
+    eff[id] = span;
+    remaining -= span;
+    lastId = id;
+  }
+  if (lastId != null && remaining > 0 && !folded.has(lastId)) eff[lastId] += remaining;
+  return eff;
 }
 
 //: folded blocks are remembered by block id, so a section you never read stays shut on every card
@@ -8327,36 +8699,45 @@ function renderSituationPage() {
   const onDeskItems = [...ownItems, ...spFamilyAsks(family)];
   const estimateSrc = spEstimateSource(wr, family);
 
-  const ctx = { card, ext, wr, claim, trans, activity, sessions, relations, comments, logTail, situation, promote, onDeskItems, estimateSrc };
+  const ctx = { card, ext, wr, claim, trans, activity, sessions, relations, comments, logTail, situation, promote, onDeskItems, estimateSrc, family };
   const { order, custom } = spRenderOrder(situation, tmpl, interrupt, promote, onDeskItems.length > 0);
   const spans = spLoadSpans(situation);
   const spanOf = id => Math.max(1, Math.min(4, parseInt(spans[id], 10) || 4));
 
-  const blocks = order.map(id => {
+  // build in render order, drop blocks that render nothing, THEN pack rows — a block skipped
+  // because it has nothing to show must never leave a hole where its neighbour could have grown
+  const rendered = order.map(id => {
     let html = "";
     if (id === "decision" || id === "decision-condensed") html = spDecision(ctx, id === "decision-condensed");
     else if (SP_BLOCKS[id]) html = SP_BLOCKS[id](ctx);
-    return html ? spBlockWrap(id, html, spanOf(id)) : "";
-  }).filter(Boolean).join("");
+    return html ? { id, html } : null;
+  }).filter(Boolean);
+  const effSpans = spFillRowGaps(rendered.map(r => r.id), spanOf);
+  const blocks = rendered.map(r => spBlockWrap(r.id, r.html, effSpans[r.id])).join("");
 
   const adjusted = custom || Object.keys(spans).length > 0;
   host.innerHTML = `<div class="sp-wrap">
     <div class="sp-top">
       <button type="button" class="sp-back" id="spBack">← board</button>
-      <span class="sp-layoutFor" title="block order and widths are one arrangement, the same on every card">layout <b>all cards</b></span>
+      <button type="button" class="sp-back" id="spShowInList">show in list</button>
+      <span class="sp-layoutFor" title="block order is one arrangement, the same on every card; widths are remembered per situation">layout <b>all cards</b> · widths <b>${esc(situation)}</b></span>
       ${adjusted ? `<button type="button" class="sp-reset" id="spResetLayout">reset layout</button>` : ""}
     </div>
     ${spMasthead(ctx)}
+    ${spFamilyStripHtml(ctx)}
     <div class="sp-blocks" id="spBlocks">${blocks}</div>
   </div>`;
 
   $("spBack").onclick = closeSituationPage;
+  const showInListBtn = $("spShowInList");
+  if (showInListBtn) showInListBtn.onclick = () => revealCardInTasks(card.id);
   const resetBtn = $("spResetLayout");
   if (resetBtn) resetBtn.onclick = () => {
     if (!confirm("Reset the layout? — every card goes back to the default block order and widths")) return;
     spClearLayout();
     renderSituationPage();
   };
+  spWireFamilyStrip();
   const idCopy = $("spIdCopy");
   if (idCopy) idCopy.onclick = () => navigator.clipboard.writeText(card.id).then(() => toast("card id copied"), () => toast("clipboard blocked"));
   spWireBlockActions(ctx);
@@ -8595,7 +8976,7 @@ function spWireResize(situation) {
   };
   const commit = (el, span, start) => {
     if (span === start) return;
-    spSaveSpan(el.dataset.blockId, span);
+    spSaveSpan(el.dataset.blockId, span, situation);
     renderSituationPage();
     const again = document.querySelector(`#spBlocks .sp-blockWrap[data-block-id="${CSS.escape(el.dataset.blockId)}"] .sp-resize`);
     if (again) again.focus({ preventScroll: true });
