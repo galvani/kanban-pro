@@ -1145,7 +1145,25 @@ def create_app(
         be = await _backend()
         claims = _claims(be)
         live = await claims.live() if claims else {}
+        log = _changelog(be)
         boards: dict[str, Board | None] = {}
+
+        async def _lane_since(card: Card) -> str | None:
+            if log is None or not card.placements:
+                return card.created_at.isoformat() if card.created_at else None
+            col = card.placements[0].column_id
+            try:
+                events = await log.for_card(card.id)
+            except Exception:  # noqa: BLE001 — the lane age is decoration
+                events = []
+            for ev in reversed(events):
+                if (
+                    ev.entity == "card"
+                    and ev.op == "moved"
+                    and (ev.data or {}).get("column_id") == col
+                ):
+                    return ev.ts.isoformat()
+            return card.created_at.isoformat() if card.created_at else None
 
         async def _node(cid: str) -> dict[str, object] | None:
             try:
@@ -1179,7 +1197,7 @@ def create_app(
                     "name": col.name if col else place.column_id.split(":")[-1],
                     "category": col.category.value if col else None,
                 }
-            return {"card": card, "lane": lane}
+            return {"card": card, "lane": lane, "lane_since": await _lane_since(card)}
 
         nodes: dict[str, dict[str, object]] = {}
         edges: set[tuple[str, str]] = set()
