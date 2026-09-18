@@ -1640,9 +1640,9 @@
   .sp-overallTile .sp-glance { grid-column: 1 / -1; margin-top: 10px; padding-top: 8px; font-size: 11px;
     border: none; border-top: 1px solid oklch(0.5 0.14 var(--tile-h, 150) / 0.3); }
   .sp-tree { display: grid; align-content: center; padding: 6px 0; min-width: 0; max-height: 460px; overflow-y: auto;
-    grid-template-columns: 38px minmax(0, 7fr) max-content max-content max-content max-content minmax(0, 4fr); grid-auto-rows: minmax(44px, auto); }
+    grid-template-columns: 38px minmax(0, 7fr) max-content max-content max-content max-content minmax(0, 4fr); }
   .sp-treeRow { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center;
-    column-gap: 12px; padding: 4px 16px 4px 10px; font-size: 12.5px; cursor: pointer; border-left: 3px solid transparent;
+    column-gap: 12px; padding: 4px 16px 4px 10px; min-height: 44px; font-size: 12.5px; cursor: pointer; border-left: 3px solid transparent;
     border-top: 1px solid oklch(0.27 0.01 260 / 0.7); }
   .sp-treeRow:first-child { border-top-color: transparent; }
   .sp-treeRow:hover, .sp-treeRow:focus-visible { background: oklch(0.27 0.02 260); outline: none; }
@@ -8697,23 +8697,38 @@ function spLastActor(ctx) {
   return `<div class="sp-overallSince">last touched by ${esc(String(ev.actor || "?"))} ${esc(age(ev.ts))} ago · ${esc(ev.entity)} ${esc(ev.op)}</div>`;
 }
 function spNextStrip(ctx) {
-  const { card, family } = ctx;
+  const { card } = ctx;
   const col = cardColumn(card) || {};
   const cat = col.category, key = String(col.id || "").split(":").pop();
   if (cat === "done" || cat === "canceled" || cat === "triage") return "";
   const cols = ((lastBoard || {}).columns || []);
-  const name = k => (cols.find(c => String(c.id).split(":").pop() === k) || {}).name || k;
+  const name = k => (cols.find(c => String(c.id).split(":").pop() === k) || {}).name;
+  const ext = card.ext || {};
   const role = (card.assignees || []).find(a => dispatchInfo.roles[a]) || "builder-coder";
-  const localChild = !!(card.ext || {})["verde.local_epic_of"];
-  const isEpic = !!(card.ext || {})["verde.local_epic"];
-  const steps = isEpic
-    ? [["ready", "verde reads the plan, creates the cards"], ["parked", "waits while the cards are worked"], ["done", "closes itself, one report to Jan"]]
-    : [["ready", `verde-wake starts ${roleWho(role)}`], ["running", `${role} builds, commits, records checks`],
-       ["review", `${roleWho("reviewer")} verifies`], ["done", localChild ? "reviewer moves it; the epic counts it" : "reviewer moves it"]];
+  const localChild = !!ext["verde.local_epic_of"], pushes = !!ext["verde.local_epic_push"];
+  if (ext["verde.local_epic"]) return spNextHtml(key, col.name, [["ready", "verde reads the plan, creates the cards"], ["parked", "waits while the cards are worked"], ["done", "closes itself, one report to Jan"]], name);
+  const path = [
+    ["ready", `verde-wake starts ${roleWho(role)}`],
+    ["queued", "a project slot is busy; drains back to ready"],
+    ["running", `${role} builds, commits, records checks`],
+    ["review", `${roleWho("reviewer")} verifies`],
+    ...(localChild && !pushes ? [] : [
+      ["approved", `${roleWho("rebaser")} rebases, pushes, opens the MR`],
+      ["waiting-for-mr", "approval on the MR, then Jan merges"],
+      ["staging", "on test; the reporter verifies"],
+    ]),
+    ["done", localChild && !pushes ? "the reviewer moves it; the epic counts it" : "closed on the ticket"],
+  ];
+  const resume = { todo: "ready", scheduled: "ready", waiting: "ready", estimate: "ready", blocked: "ready", parked: "ready" }[key];
+  const from = path.findIndex(([k]) => k === (resume || key));
+  const steps = (from === -1 ? path : path.slice(from)).filter(([k]) => k === "queued" ? key === "queued" : name(k));
+  return spNextHtml(key, col.name, steps, name);
+}
+function spNextHtml(key, laneName, steps, name) {
   const idx = steps.findIndex(([k]) => k === key);
-  const now = idx === -1 ? `<span class="sp-nextStep sp-nextCur"><b>${esc(col.name || key)}</b><small>now</small></span><span class="sp-nextArrow">→</span>` : "";
+  const now = idx === -1 ? `<span class="sp-nextStep sp-nextCur"><b>${esc(laneName || key)}</b><small>now</small></span><span class="sp-nextArrow">→</span>` : "";
   return `<div class="sp-nextStrip"><span class="sp-nextLbl">next</span>${now}${steps.map(([k, who], i) =>
-    `<span class="sp-nextStep${i === idx ? " sp-nextCur" : i < idx ? " sp-nextPast" : ""}"><b>${esc(name(k))}</b><small>${esc(who)}</small></span>`
+    `<span class="sp-nextStep${i === idx ? " sp-nextCur" : ""}"><b>${esc(name(k) || k)}</b><small>${esc(who)}</small></span>`
   ).join(`<span class="sp-nextArrow">→</span>`)}</div>`;
 }
 function spSinceLine(ctx) {
