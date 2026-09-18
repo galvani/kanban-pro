@@ -25,7 +25,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import (
     HTMLResponse,
     JSONResponse,
@@ -44,7 +44,7 @@ from kanban_pro.auth import (
     current_principal,
     default_keys_path,
 )
-from kanban_pro.config import ACTOR_ENV, PROFILE_ENV, build_backend
+from kanban_pro.config import ACTOR_ENV, PROFILE_ENV, build_backend, prefs_path
 from kanban_pro.core.work_report import (
     answer_work_report_question,
     cancel_work_report_question,
@@ -640,6 +640,14 @@ def create_app(
     #: the service operations, built once on first use — empty until then
     ops: dict[str, Callable[..., Awaitable[Any]]] = {}
     wired = False
+    # UI-only settings (favorite boards, and the like) — one small sidecar db, keyed by
+    # actor rather than routed through any adapter: these never were board data.
+    prefs_store = core.PrefsStore(prefs_path(profile or os.environ.get(PROFILE_ENV) or "default"))
+
+    def _prefs_actor() -> str:
+        principal = current_principal()
+        return principal.actor if principal else (actor or "unknown")
+
     if backend is not None:
         state["backend"] = backend
     if keyring is not None:
@@ -900,6 +908,34 @@ def create_app(
     async def boards() -> list[Board]:
         return await (await _backend()).list_boards()
 
+    @app.get("/api/prefs")
+    async def prefs_get_all() -> dict[str, object]:
+        """Every UI preference this actor has set — favorite boards, and whatever follows.
+
+        Loaded once at page start so the browser never round-trips per read; `PUT`/`DELETE`
+        below are the only writes.
+        """
+        return await prefs_store.get_all(_prefs_actor())
+
+    @app.put("/api/prefs/{key}")
+    async def prefs_set(key: str, request: Request) -> dict[str, object]:
+        value = await request.json()  # the value IS the whole body — no {"value": …} wrapper
+        try:
+            await prefs_store.set(_prefs_actor(), key, value)
+        except core.InvalidPrefKey as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        except core.PrefValueTooLarge as e:
+            raise HTTPException(status_code=413, detail=str(e)) from e
+        return {"key": key, "value": value}
+
+    @app.delete("/api/prefs/{key}")
+    async def prefs_delete(key: str) -> dict[str, str]:
+        try:
+            await prefs_store.delete(_prefs_actor(), key)
+        except core.InvalidPrefKey as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        return {"key": key}
+
     @app.get("/api/boards/{board_id}")
     async def board_snapshot(board_id: str) -> BoardSnapshot:
         be = await _backend()
@@ -986,6 +1022,28 @@ def create_app(
                 # refuses: skip it rather than 500 the whole search
                 continue
             lanes = {c.id: c.name for c in board.columns}
+            # Kinship for THIS board, same PARENT/CHILD duality _attach_kinship reads: a parent
+            # ranks over its own matching children in the panel, and a child whose parent didn't
+            # match still gets to say whose card it belongs to.
+            try:
+                board_relations = await be.list_relations_for_board(board.id)
+            except Exception:
+                board_relations = []
+            card_by_id = {c.id: c for c in cards}
+            kids: dict[str, list[str]] = {}
+            parent_of: dict[str, str] = {}
+            for rel in board_relations:
+                parent, child = (
+                    (rel.from_card, rel.to_card)
+                    if rel.kind == RelationKind.PARENT
+                    else (rel.to_card, rel.from_card)
+                    if rel.kind == RelationKind.CHILD
+                    else (None, None)
+                )
+                if parent is None or child is None:
+                    continue
+                kids.setdefault(parent, []).append(child)
+                parent_of[child] = parent
             for card in cards:
                 scanned += 1
                 col = next((p.column_id for p in card.placements if p.board_id == board.id), "")
@@ -1006,6 +1064,15 @@ def create_app(
                     continue
                 claim = live.get(card.id)
                 updated = card.updated_at.isoformat() if card.updated_at else ""
+                parent_id = parent_of.get(card.id)
+                parent_row: dict[str, object] | None = None
+                if parent_id is not None:
+                    pc = card_by_id.get(parent_id)
+                    parent_row = {
+                        "id": parent_id,
+                        "key": _ticket_key(pc) if pc else "",
+                        "title": pc.title if pc else "",
+                    }
                 hits[card.id] = (
                     score,
                     updated,
@@ -1026,6 +1093,8 @@ def create_app(
                         if field == "spec"
                         else "",
                         "score": score,
+                        "parent": parent_row,
+                        "children": len(kids.get(card.id, [])),
                     },
                 )
         # score first, then recency: two cards whose titles match equally well are separated by

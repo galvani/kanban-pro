@@ -89,6 +89,15 @@ def claims_path(profile: str) -> Path | None:
     return path
 
 
+def prefs_path(profile: str) -> Path | None:
+    """Per-profile UI-preferences db (favorite boards, and the like); None = in-memory."""
+    if profile == "memory":
+        return None
+    path = _data_dir() / f"prefs-{profile}.db"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def dedupe_path(profile: str) -> Path | None:
     """Per-profile idempotency cache db; None = in-memory (memory profile)."""
     if profile == "memory":

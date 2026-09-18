@@ -880,3 +880,76 @@ async def _card_action_unknown_kind() -> None:
         event = resp.json()
         assert event["data"] == {"card_id": card.id, "kind": "snooze", "minutes": 30}
         assert event["board_id"] == board.id
+
+
+def test_search_carries_parent_and_children() -> None:
+    asyncio.run(_search_carries_parent_and_children())
+
+
+async def _search_carries_parent_and_children() -> None:
+    backend = _stack()
+    board, parent = await _seed(backend)
+    from kanban_pro.domain import Relation
+    from kanban_pro.domain import RelationKind as RK
+
+    parent = await backend.update_card(parent.id, CardPatch(title="widget epic"))
+    child = await backend.create_card(
+        Card(
+            title="widget subtask",
+            placements=[Placement(board_id=board.id, column_id=board.columns[0].id)],
+        )
+    )
+    await backend.add_relation(Relation(kind=RK.PARENT, from_card=parent.id, to_card=child.id))
+
+    async with _client(backend) as client:
+        rows = (await client.get("/api/search?q=widget")).json()["rows"]
+        by_id = {r["id"]: r for r in rows}
+        assert by_id[parent.id]["children"] == 1
+        assert by_id[parent.id]["parent"] is None
+        assert by_id[child.id]["parent"] == {"id": parent.id, "key": "", "title": "widget epic"}
+        assert by_id[child.id]["children"] == 0
+
+
+def test_prefs_round_trip() -> None:
+    asyncio.run(_prefs_round_trip())
+
+
+async def _prefs_round_trip() -> None:
+    async with _client(_stack()) as client:
+        assert (await client.get("/api/prefs")).json() == {}
+
+        put = await client.put("/api/prefs/fav_boards", json=["b1", "b2"])
+        assert put.status_code == 200
+        assert put.json() == {"key": "fav_boards", "value": ["b1", "b2"]}
+        assert (await client.get("/api/prefs")).json() == {"fav_boards": ["b1", "b2"]}
+
+        deleted = await client.delete("/api/prefs/fav_boards")
+        assert deleted.status_code == 200
+        assert (await client.get("/api/prefs")).json() == {}
+
+
+def test_prefs_bad_key_refused() -> None:
+    asyncio.run(_prefs_bad_key_refused())
+
+
+async def _prefs_bad_key_refused() -> None:
+    async with _client(_stack()) as client:
+        bad_char = await client.put("/api/prefs/bad!key", json="x")
+        assert bad_char.status_code == 400
+
+        bad_len = await client.put(f"/api/prefs/{'k' * 201}", json="x")
+        assert bad_len.status_code == 400
+
+
+def test_prefs_isolated_by_actor() -> None:
+    asyncio.run(_prefs_isolated_by_actor())
+
+
+async def _prefs_isolated_by_actor() -> None:
+    from kanban_pro.core import PrefsStore
+
+    store = PrefsStore(None)
+    await store.set("human:a", "fav_boards", ["x"])
+    await store.set("human:b", "fav_boards", ["y"])
+    assert await store.get_all("human:a") == {"fav_boards": ["x"]}
+    assert await store.get_all("human:b") == {"fav_boards": ["y"]}

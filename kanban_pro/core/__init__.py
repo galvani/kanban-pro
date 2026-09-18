@@ -31,6 +31,7 @@ from kanban_pro.core.flow import (
 from kanban_pro.core.human_gates import HUMAN_GATES_EXT_KEY, HUMAN_GATES_RELAY_EXT_KEY
 from kanban_pro.core.operation_policy import DENIED_OPERATIONS_EXT_KEY, OperationPolicyBackend
 from kanban_pro.core.polling import poll_once
+from kanban_pro.core.prefs import InvalidPrefKey, PrefsStore, PrefValueTooLarge
 from kanban_pro.core.recording import (
     ATTENTION_DEFAULT_SEVERITY,
     ATTENTION_EXT_KEY,
@@ -77,6 +78,9 @@ __all__ = [
     "ClaimStore",
     "DedupeStore",
     "ExtStore",
+    "InvalidPrefKey",
+    "PrefsStore",
+    "PrefValueTooLarge",
     "OUTCOMES",
     "OUTCOME_LANES_EXT_KEY",
     "finish_card",
