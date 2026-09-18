@@ -1929,10 +1929,18 @@
   .sp-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; margin: 6px 0; }
   .sp-tbl td, .sp-tbl th { padding: 5px 8px 5px 0; border-bottom: 1px solid var(--border);
     text-align: left; vertical-align: top; }
-  .sp-chk { display: flex; gap: 10px; align-items: baseline; padding: 6px 0;
-            border-bottom: 1px solid var(--border); font-size: 13px; }
-  .sp-chkTxt { flex: 1; }
-  .sp-chkEv { color: var(--dim); font-size: 11.5px; }
+  .sp-chk { display: grid; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .sp-chk:last-child { border-bottom: 0; }
+  .sp-chkHead { display: flex; align-items: center; gap: 10px; }
+  .sp-chkKey { font-weight: 700; color: var(--text); }
+  .sp-chkOpt { font-size: 10.5px; color: var(--dim); border: 1px solid var(--border); border-radius: 20px; padding: 0 7px; }
+  .sp-chkTxt { color: oklch(0.86 0.005 260); line-height: 1.45; }
+  .sp-chkEv { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 10px; align-items: start; margin-top: 2px; }
+  .sp-chkEvLbl { font-size: 10px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); padding-top: 3px; }
+  .sp-chkPre { margin: 0; font: 11.5px/1.45 var(--mono); color: var(--dim); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .sp-chkLong:not(.sp-chkOpen) .sp-chkPre { max-height: 4.4em; overflow: hidden;
+    -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }
+  .sp-chkMore { grid-column: 2; justify-self: start; }
   .sp-plan { padding-left: 22px; margin: 6px 0; }
   .sp-plan li { margin-bottom: 6px; font-size: 13px; }
   .sp-plan .sp-done { color: var(--dim); }
@@ -8701,10 +8709,12 @@ function spVerification(ctx) {
     body = checks.map(c => {
       const status = String(c.status || "pending").toLowerCase();
       const meta = OUTCOME[status] || { h: 70, label: status.toUpperCase() };
-      return `<div class="sp-chk">${pill(meta, status)}
-        ${c.key ? `<span class="mono">${esc(c.key)}</span>` : ""}
-        <span class="sp-chkTxt">${c.text ? esc(c.text) : ""}</span>
-        <span class="sp-chkEv">${c.evidence ? esc(clip(stripMd(c.evidence), 300)) : "no evidence recorded"}</span>
+      const ev = c.evidence ? stripMd(c.evidence) : "";
+      const long = ev.length > 260 || ev.split("\n").length > 3;
+      return `<div class="sp-chk">
+        <div class="sp-chkHead">${pill(meta, status)}${c.key ? `<span class="mono sp-chkKey">${esc(c.key)}</span>` : ""}${c.required === false ? `<span class="sp-chkOpt">optional</span>` : ""}</div>
+        ${c.text ? `<div class="sp-chkTxt">${esc(c.text)}</div>` : ""}
+        <div class="sp-chkEv${long ? " sp-chkLong" : ""}"><span class="sp-chkEvLbl">evidence</span>${ev ? `<pre class="sp-chkPre">${esc(ev)}</pre>${long ? `<button type="button" class="sp-cMore sp-chkMore">show all</button>` : ""}` : `<span class="sp-numSub">none recorded</span>`}</div>
       </div>`;
     }).join("");
   }
@@ -9708,6 +9718,9 @@ function spWireBlockActions(ctx) {
   };
   const retryBtn = $("spRetryBtn");
   if (retryBtn) retryBtn.onclick = () => { if (confirm(`${retryBtn.dataset.conseq}?`)) retryCard(cardId).then(spRefresh); };
+  document.querySelectorAll("#spBlocks .sp-chkMore").forEach(b => {
+    b.onclick = () => { const e = b.closest(".sp-chkEv"); e.classList.toggle("sp-chkOpen"); b.textContent = e.classList.contains("sp-chkOpen") ? "show less" : "show all"; };
+  });
   document.querySelectorAll("#spBlocks .sp-cEntry.sp-cLong").forEach(e => {
     const body = e.querySelector(".sp-cBody");
     if (body && body.scrollHeight <= body.clientHeight + 2) { e.classList.remove("sp-cLong"); const m = e.querySelector(".sp-cMore"); if (m) m.remove(); }
