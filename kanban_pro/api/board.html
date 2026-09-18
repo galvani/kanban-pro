@@ -8308,6 +8308,22 @@ function spLiveSession(sessions, claim) {
   return byRecency.find(s => s.live) || byRecency.find(s => s.role === owner) || byRecency[0] || null;
 }
 function spLogLine(e) { return `${e.role ? e.role + ": " : ""}${String(e.text || "").split("\n")[0]}`; }
+/* What a session is doing right now, from the two signals the server has: its log's last write
+   and its last model call. A run inside a subagent writes no log for as long as the subagent
+   works, so the model call is what keeps it honest. */
+function spSessionState(s) {
+  if (!s) return "";
+  const mc = s.model_calls;
+  const callAgo = mc && mc.last_call ? age(mc.last_call) : "";
+  const inAgent = mc && mc.agent ? ` in ${mc.agent}` : "";
+  const calls = mc && mc.calls ? ` · ${mc.calls} model calls this run` : "";
+  if (s.live) {
+    const writing = s.last_write && (Date.now() - new Date(s.last_write)) < 90000;
+    return writing ? `writing now${inAgent}${calls}` : `thinking${inAgent} — model call ${callAgo} ago${calls}`;
+  }
+  const quiet = [s.last_write ? `log ${age(s.last_write)}` : "", callAgo ? `model call ${callAgo}` : ""].filter(Boolean).join(", ");
+  return quiet ? `quiet — last ${quiet} ago${calls}` : "";
+}
 
 let spLiveTimer = null, spLiveTicks = 0;
 const SP_TAIL_MAX = 40;
@@ -8328,15 +8344,13 @@ function spStartLiveTail(cardId, role, eof) {
       lines.push(...log.entries.map(spLogLine));
       box.textContent = lines.slice(-SP_TAIL_MAX).join("\n");
       box.scrollTop = box.scrollHeight;
-      const state = $("spLiveState");
-      if (state) state.textContent = "writing now";
     }
     if (++spLiveTicks % 5 === 0) {   // every 10 s re-stat: a session that has gone quiet stops the poll
       const sessions = await api(`/api/cards/${cardId}/sessions`).catch(() => null);
       const me = sessions && sessions.find(s => s.role === role);
+      const state = $("spLiveState");
+      if (me && state) { state.textContent = spSessionState(me); state.classList.toggle("sp-liveOn", !!me.live); }
       if (me && !me.live) {
-        const state = $("spLiveState");
-        if (state) state.textContent = `quiet since ${age(me.last_write)}`;
         spStopLiveTail();
         scheduleSituationPageRefresh();
       }
@@ -8649,7 +8663,7 @@ function spLive(ctx) {
   const doing = plan.find(p => p.status === "doing");
   const nowLine = doing ? (doing.text || doing.summary || "") : statusLine(card, ext, claim, []).text;
   const tail = logTail || [];
-  const sessionState = !live ? "" : live.live ? "writing now" : live.last_write ? `quiet since ${age(live.last_write)}` : "";
+  const sessionState = spSessionState(live);
   return `<div class="sp-block sp-lead">
     ${spHeader("live", "Live", live ? `${esc(live.role)}${live.model ? ` · ${esc(live.model)}` : ""}` : "")}
     <div class="sp-cols">

@@ -428,6 +428,81 @@ async def _report_times_first_and_last() -> None:
     assert row["first"] < row["last"]  # an edited item keeps when it was FIRST recorded
 
 
+def test_sessions_live_on_model_calls_while_log_is_quiet(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    asyncio.run(_sessions_model_calls(tmp_path, monkeypatch))
+
+
+async def _sessions_model_calls(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    # A run inside a subagent writes nothing to its log; its model calls are what prove it lives.
+    import sqlite3
+    from datetime import UTC, datetime, timedelta
+
+    backend = _stack()
+    board, card = await _seed(backend)
+    quiet = tmp_path / f"{card.id}-reviewer.log"
+    quiet.write_text("reviewer delegated to its lead\n")
+    os.utime(quiet, (time.time() - 900, time.time() - 900))
+    hist = tmp_path / "history.db"
+    db = sqlite3.connect(hist)
+    db.execute(
+        "CREATE TABLE requests (id INTEGER PRIMARY KEY, ts TEXT, client_id TEXT, "
+        "completion_tokens INTEGER, messages_raw TEXT)"
+    )
+    now = datetime.now(UTC)
+    rows = [
+        (
+            (now - timedelta(hours=2)).isoformat(),
+            f"verde/reviewer#{card.id}#1",
+            50,
+            '{"messages": [{"role": "system", "content": "## The board\'s rules"}]}',
+        ),
+        (
+            (now - timedelta(minutes=5)).isoformat(),
+            f"verde/reviewer#{card.id}#2",
+            400,
+            '{"messages": [{"role": "system", "content": "## The board\'s rules"}]}',
+        ),
+        (
+            (now - timedelta(seconds=20)).isoformat(),
+            f"verde/reviewer#{card.id}#2",
+            900,
+            '{"messages": [{"role": "system", '
+            '"content": "## You are the mr-review lead\\n\\nThe reviewer"}]}',
+        ),
+        ((now - timedelta(seconds=5)).isoformat(), f"verde/builder-coder#{card.id}#1", 10, "{}"),
+    ]
+    db.executemany(
+        "INSERT INTO requests(ts, client_id, completion_tokens, messages_raw) VALUES (?,?,?,?)",
+        rows,
+    )
+    db.commit()
+    db.close()
+    monkeypatch.setenv("KANBAN_MODEL_HISTORY", str(hist))
+    started = (now - timedelta(minutes=10)).isoformat()
+    await backend.update_card(
+        card.id,
+        CardPatch(
+            ext={
+                "kanban_pro.sessions": {
+                    "reviewer": {"log": str(quiet), "state": "running", "started_at": started}
+                }
+            }
+        ),
+    )
+    async with _client(backend) as client:
+        got = (await client.get(f"/api/cards/{card.id}/sessions")).json()
+    (s,) = got
+    assert s["live"] is True  # the log is 15 min old, the last model call 20 s old
+    assert s["model_calls"]["calls"] == 2  # only this run's calls, not the run two hours ago
+    assert s["model_calls"]["out_tokens"] == 1300
+    assert s["model_calls"]["agent"] == "mr-review lead"
+
+    monkeypatch.setenv("KANBAN_MODEL_HISTORY", str(tmp_path / "missing.db"))
+    async with _client(backend) as client:
+        (s2,) = (await client.get(f"/api/cards/{card.id}/sessions")).json()
+    assert s2["live"] is False and s2["model_calls"] is None
+
+
 def test_sessions_endpoint_reports_liveness(tmp_path) -> None:  # type: ignore[no-untyped-def]
     asyncio.run(_sessions_endpoint(tmp_path))
 

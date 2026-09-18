@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import tempfile
 import urllib.error
 import urllib.request
@@ -91,6 +92,49 @@ _LOG_SUFFIXES = (".log", ".jsonl")
 #: server can actually stand behind — and it fails the safe way (a thinking agent reads quiet,
 #: never a dead one reading live).
 _SESSION_LIVE_S = 90.0
+
+#: model-pro's request history. A run that has delegated to a subagent writes nothing to its
+#: session log for as long as the subagent works, so the log's mtime alone reads a busy run as
+#: dead; its model calls, tagged `verde/<role>#<card>#<run>`, are the liveness the log cannot give.
+_MODEL_HISTORY_ENV = "KANBAN_MODEL_HISTORY"
+_MODEL_HISTORY_DEFAULT = Path.home() / ".local" / "share" / "model-pro" / "history.db"
+_AGENT_HEADING = re.compile(r'"content": "## (?:You are the |You are |The )?([^\\\n"]{3,60})')
+
+
+def _model_calls(role: str, card_id: str, since: str | None) -> dict[str, Any] | None:
+    """The last model call a session made, how many since it started, and which agent made it."""
+    path = Path(os.environ.get(_MODEL_HISTORY_ENV) or _MODEL_HISTORY_DEFAULT)
+    if not path.exists():
+        return None
+    like = f"verde/{role}#{card_id}%"
+    try:
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=0.5)
+        try:
+            row = db.execute(
+                "SELECT ts, substr(messages_raw, 1, 400) FROM requests "
+                "WHERE client_id LIKE ? ORDER BY id DESC LIMIT 1",
+                (like,),
+            ).fetchone()
+            if row is None:
+                return None
+            count, out = db.execute(
+                "SELECT count(*), coalesce(sum(completion_tokens), 0) FROM requests "
+                "WHERE client_id LIKE ? AND ts >= ?",
+                (like, since or ""),
+            ).fetchone()
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return None
+    m = _AGENT_HEADING.search(row[1] or "")
+    heading = m.group(1).strip() if m else ""
+    return {
+        "last_call": row[0],
+        "calls": int(count),
+        "out_tokens": int(out),
+        "agent": heading if heading and heading.lower().endswith(" lead") else None,
+    }
+
 
 #: How long the browser keeps the key it was handed via `?key=`. A month, so the board is not
 #: a re-authentication chore; re-visiting the `?key=` URL replaces it, and it is the only
@@ -1357,20 +1401,40 @@ def create_app(
         now = datetime.now(UTC)
         out: list[dict[str, object]] = []
         for src in _session_sources(ext):
+            calls = await asyncio.to_thread(
+                _model_calls, str(src["role"]), card_id, src.get("started_at")
+            )
+            calling = False
+            if calls and calls.get("last_call"):
+                try:
+                    at = datetime.fromisoformat(str(calls["last_call"]))
+                    calling = (now - at).total_seconds() < _SESSION_LIVE_S
+                except ValueError:
+                    calling = False
             try:
                 stat = _session_path(src["log"]).stat()
             except (NotFound, OSError):
                 # a refused or vanished path is a session you cannot watch: say so, don't hide it
-                out.append({**src, "exists": False, "live": False, "last_write": None, "size": 0})
+                out.append(
+                    {
+                        **src,
+                        "exists": False,
+                        "live": calling,
+                        "last_write": None,
+                        "size": 0,
+                        "model_calls": calls,
+                    }
+                )
                 continue
             last = datetime.fromtimestamp(stat.st_mtime, UTC)
             out.append(
                 {
                     **src,
                     "exists": True,
-                    "live": (now - last).total_seconds() < _SESSION_LIVE_S,
+                    "live": (now - last).total_seconds() < _SESSION_LIVE_S or calling,
                     "last_write": last.isoformat(),
                     "size": stat.st_size,
+                    "model_calls": calls,
                 }
             )
         return out
