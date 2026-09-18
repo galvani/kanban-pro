@@ -3524,6 +3524,12 @@ function boardJiraBase() {
   return null;
 }
 
+function postedAsk(card) {
+  const pc = (((card.ext || {}).work_report || {}).handoff || {}).proposed_comment;
+  if (!pc || String(pc.state || "").toLowerCase() !== "posted" || !pc.text) return null;
+  return { who: spDraftAddressee(pc.text) || "them", target: pc.target || "the ticket",
+           url: pc.url || "", at: pc.posted_at || card.updated_at || card.created_at };
+}
 function taskVerdict(card) {
   const ext = card.ext || {};
   const col = cardColumn(card) || {};
@@ -3568,6 +3574,14 @@ function taskVerdict(card) {
              where: askUrl(card, q || need || att, ext["kanban_pro.waiting"]),
              text: `Waiting on ${who || "someone"}${idleDays ? ` for ${idleDays} day${idleDays === 1 ? "" : "s"}` : ""}${detail ? `: ${detail}` : ""}`,
              next: idleDays >= 3 ? `chase ${who || "them"}` : "" };
+  }
+  const posted = postedAsk(card);
+  if (posted) {
+    const idleDays = Math.floor((Date.now() - new Date(posted.at).getTime()) / 86400000);
+    return { rank: 1, label: "waiting", group: "waiting", h: 45, act: false, quiet: false,
+             where: posted.url ? { url: posted.url, label: "open the comment" } : null,
+             text: `Asked ${posted.who} on ${posted.target}${idleDays ? ` ${idleDays} day${idleDays === 1 ? "" : "s"} ago` : ""} — awaiting the reply`,
+             next: idleDays >= 3 ? `chase ${posted.who}` : "" };
   }
   if (att || q)
     return { rank: 1, label: "blocked", group: "stuck", h: 45, act: false, quiet: false,
@@ -8549,11 +8563,29 @@ const SP_STATE = {
   dropped: { sev: 5, hue: 260, icon: "off",       label: "won't do" },
   done:    { sev: 6, hue: 150, icon: "thumb",     label: "on track" },
 };
-function spNodeState(node) {
+function spTreeMr(node, tree) {
+  const kids = ((tree || {}).edges || []).filter(e => e.parent === node.card.id).map(e => e.child);
+  const byId = new Map(((tree || {}).nodes || []).map(n => [n.card.id, n.card]));
+  for (const c of [node.card, ...kids.map(id => byId.get(id)).filter(Boolean)]) {
+    const ho = ((c.ext || {}).work_report || {}).handoff;
+    const info = deriveMrInfo(ho && typeof ho === "object" ? ho : {}, c);
+    if (info.mrLink && !isCreateForm(info.mrLink)) return info;
+  }
+  return null;
+}
+function spNodeState(node, tree) {
   const cat = (node.lane || {}).category;
   if (cat === "canceled") return { ...SP_STATE.dropped, says: "" };
   if (cat === "done") return { ...SP_STATE.done, label: "done", says: "" };
   const v = taskVerdict(node.card);
+  if (v.label === "needs fix") {
+    const mr = spTreeMr(node, tree);
+    if (mr && /merged/i.test(String(mr.mrState))) {
+      const failed = (node.card.checks || []).filter(c => c.required !== false && String(c.status) === "failed").map(c => c.key);
+      return { ...SP_STATE.done, label: "merged",
+               says: `MR !${mr.mrIid} merged · ${failed.join(", ")} still recorded failed on the card` };
+    }
+  }
   const key = v.group === "needs" ? "needs" : v.group === "stuck" ? "blocked"
     : v.group === "waiting" ? "waiting" : v.label === "running" || v.label === "in progress" ? "working"
     : v.label === "verified" ? "done" : v.label === "unverified" ? "waiting" : "queued";
@@ -8564,7 +8596,7 @@ function spOverallStatus(ctx) {
   const desk = spSortDesk(onDeskItems);
   if (desk.length) return { ...SP_STATE.needs, reason: spDeskGist(desk[0]) };
   const nodes = ((family && family.tree) || {}).nodes || [];
-  const worst = nodes.map(n => ({ n, st: spNodeState(n) })).sort((a, b) => a.st.sev - b.st.sev)[0];
+  const worst = nodes.map(n => ({ n, st: spNodeState(n, family.tree) })).sort((a, b) => a.st.sev - b.st.sev)[0];
   if (worst && worst.st.sev < SP_STATE.dropped.sev) {
     const where = worst.n.card.id === card.id ? "" : ` — ${spFamMemberLabel(worst.n.card, card, family)}`;
     return { ...worst.st, reason: (worst.st.says || worst.st.label) + where };
@@ -8594,7 +8626,7 @@ function spOverallTileHtml(ctx) {
 
 function spTreeRow(node, ctx, o) {
   const card = node.card, cext = card.ext || {}, lane = node.lane || {};
-  const st = spNodeState(node);
+  const st = spNodeState(node, (ctx.family || {}).tree);
   const cho = (cext.work_report || {}).handoff;
   const { mrIid, mrState, mrLink } = deriveMrInfo(cho && typeof cho === "object" ? cho : {}, card);
   const mrOk = mrLink && !isCreateForm(mrLink);
