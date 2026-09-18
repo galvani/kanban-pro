@@ -70,7 +70,7 @@ async def _run_one(
 @pytest.mark.parametrize(
     "spec, expected",
     [
-        (None, ("uuid", "", 0)),
+        (None, ("short", "", 6)),
         ("uuid", ("uuid", "", 0)),
         ("short", ("short", "", 10)),
         ("short:8", ("short", "", 8)),
@@ -98,9 +98,17 @@ def test_a_bad_scheme_is_refused_when_the_board_is_set_up(model: type) -> None:
 
 
 # --- what a card's id looks like ---
-def test_default_board_still_mints_uuids(tmp_path: Path) -> None:
+def test_default_board_mints_short_six_char_ids(tmp_path: Path) -> None:
     async def case(backend: KanbanBackend) -> None:
         col = await _board(backend, None)
+        assert re.fullmatch(r"[0-9a-hjkmnp-tv-z]{6}", (await _add(backend, col, "c")).id)
+
+    run(case, tmp_path)
+
+
+def test_uuid_scheme_is_still_available_explicitly(tmp_path: Path) -> None:
+    async def case(backend: KanbanBackend) -> None:
+        col = await _board(backend, "uuid")
         assert re.fullmatch(r"[0-9a-f]{32}", (await _add(backend, col, "c")).id)
 
     run(case, tmp_path)
@@ -154,7 +162,7 @@ def test_switching_a_live_boards_scheme_leaves_old_ids_alone(tmp_path: Path) -> 
         old = await _add(backend, col, "before")
         await backend.update_board("b", BoardPatch(id_scheme="seq:KAN"))
         new = await _add(backend, col, "after")
-        assert len(old.id) == 32 and new.id == "KAN-1"
+        assert len(old.id) == 6 and new.id == "KAN-1"
         assert (await backend.get_card(old.id)).title == "before"  # untouched, still findable
 
     run(case, tmp_path)

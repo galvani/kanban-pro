@@ -241,7 +241,7 @@ the [configuration guide](docs/configuration.md) covers each in full.
 | Who is writing | `--actor <kind:name>` / `KANBAN_PRO_ACTOR` | none — **required for writes** (per-board opt-out: `ext["anonymous_writes"] = "allow"`) |
 | Where the board lives | `KANBAN_PRO_DB` | `~/.local/share/kanban-pro/kanban.db` |
 | Where the board UI answers | `KANBAN_PRO_UI_URL` | unset — cards carry no link |
-| What a card id looks like | `board.id_scheme` (per board) | `uuid` — 32 hex chars |
+| What a card id looks like | `board.id_scheme` (per board) | `short:6` — 6 readable chars |
 | Which moves are legal | `set_flow` / `set_transitions` (per board) | none — free movement |
 | Who may connect at all | `--keys [file]` / `KANBAN_PRO_KEYS` (HTTP only) | off — no authentication |
 | Which boards a connection may reach | `--board` / `--board-ro` | all of them |
@@ -285,8 +285,9 @@ for what that does and does not buy you.
 
 ### Card ids
 
-A 32-hex uuid is a lot to paste into a tool call, so a board says what its cards are
-called — `id_scheme`, set when the board is created and changeable with `update_board`:
+A board says what its cards are called — `id_scheme`, set when the board is created and
+changeable with `update_board`. The default is `short:6` (6 readable chars); `uuid` opts
+back into the old 32-hex shape:
 
 ```jsonc
 init_board(board_id="ops", preset="simple-kanban", id_scheme="seq:OPS")   // OPS-1, OPS-2
@@ -294,7 +295,9 @@ init_board(board_id="ops", preset="simple-kanban", id_scheme="seq:OPS")   // OPS
 
 `short:8` gives `k7f3q9xw`, `prefix:KAN:6` gives `KAN-k7f3q9`, `seq:KAN` counts `KAN-1`,
 `KAN-2`, `KAN-3`. Each board counts on its own, and switching a board's scheme leaves the
-ids it already handed out alone — an id is an opaque string.
+ids it already handed out alone — an id is an opaque string. Re-shaping the ids on a board
+that already has cards is `kanban-pro-migrate reid`: it mints a fresh id per card in the
+target scheme and keeps the old one resolving forever as an alias.
 
 ### Workflow rules
 

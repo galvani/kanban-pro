@@ -61,7 +61,12 @@ CREATE TABLE IF NOT EXISTS relations (
 CREATE INDEX IF NOT EXISTS ix_relations_from ON relations(from_card);
 CREATE INDEX IF NOT EXISTS ix_relations_to ON relations(to_card);
 CREATE TABLE IF NOT EXISTS sequences (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS aliases (alias TEXT PRIMARY KEY, card_id TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_aliases_card ON aliases(card_id);
 """
+
+#: the card ext key an old id lives under after a `reid` migration (`kanban-pro-migrate reid`).
+ALIASES_EXT_KEY = "kanban_pro.aliases"
 
 
 def _now() -> datetime:
@@ -129,6 +134,17 @@ class NativeStore:
                 if col.id == column_id:
                     return board, col
         raise NotFound(f"column {column_id!r} not found")
+
+    async def _resolve(self, db: aiosqlite.Connection, card_id: str) -> str:
+        """Map an old (`reid`-retired) card id to the one it now lives under.
+
+        A plain miss returns `card_id` unchanged — that covers a current id (never in this
+        table) as much as a genuinely unknown one, and the callers below already raise
+        NotFound in that case.
+        """
+        async with db.execute("SELECT card_id FROM aliases WHERE alias=?", (card_id,)) as cur:
+            row = await cur.fetchone()
+        return row[0] if row is not None else card_id
 
     async def _load_card(self, db: aiosqlite.Connection, card_id: str) -> Card:
         async with db.execute("SELECT doc FROM cards WHERE id=?", (card_id,)) as cur:
@@ -262,9 +278,79 @@ class NativeStore:
                 ids = [r[0] for r in await cur.fetchall()]
             return [await self._load_card(db, cid) for cid in ids]
 
+    async def list_card_ids(self, board_id: str) -> list[str]:
+        """Every card id placed on `board_id` — archived included (`reid_board`'s scope,
+        and how callers can check for live claims before running it)."""
+        async with aiosqlite.connect(self._path) as db:
+            await self._get_board(db, board_id)  # 404 if the board is gone
+            async with db.execute(
+                "SELECT DISTINCT card_id FROM placements WHERE board_id=?", (board_id,)
+            ) as cur:
+                return [r[0] for r in await cur.fetchall()]
+
+    async def reid_board(
+        self, board_id: str, id_scheme: str, *, dry_run: bool = False
+    ) -> list[tuple[str, str]]:
+        """Mint a fresh id, in `id_scheme`, for every card placed on `board_id` —
+        archived included — and set the board's `id_scheme` to match.
+
+        The card's OLD id is kept resolving forever: it is added to
+        `ext["kanban_pro.aliases"]` and to the `aliases` table, which every card-id
+        lookup in this store consults first (see `_resolve`). Comments and relations are
+        rewritten onto the new id; the change-log keeps its history under the old one —
+        `ChangeLog.for_card` matches on aliases for that reason.
+
+        `dry_run` runs the exact mutation below and rolls it back instead of committing,
+        so the returned mapping is the real one a live run would produce (mod concurrent
+        writes) — never a separately-computed preview that could disagree with it.
+
+        Returns `[(old_id, new_id), ...]`. Raises `Conflict` if any minted id collides
+        (vanishingly unlikely at `_MINT_ATTEMPTS` tries) or the id scheme is invalid.
+        """
+        scheme = parse_scheme(id_scheme)
+        async with aiosqlite.connect(self._path) as db:
+            board = await self._get_board(db, board_id)
+            async with db.execute(
+                "SELECT DISTINCT card_id FROM placements WHERE board_id=?", (board_id,)
+            ) as cur:
+                old_ids = [r[0] for r in await cur.fetchall()]
+            mapping: list[tuple[str, str]] = []
+            for old_id in old_ids:
+                new_id = await self._mint_for_scheme(db, board_id, scheme)
+                card = await self._load_card(db, old_id)
+                aliases = [a for a in (card.ext.get(ALIASES_EXT_KEY) or []) if isinstance(a, str)]
+                if old_id not in aliases:
+                    aliases = [*aliases, old_id]
+                updated = card.model_copy(
+                    update={"id": new_id, "ext": {**card.ext, ALIASES_EXT_KEY: aliases}}
+                )
+                await self._save_card(db, updated)  # writes cards+placements under new_id
+                await db.execute("DELETE FROM cards WHERE id=?", (old_id,))
+                await db.execute("DELETE FROM placements WHERE card_id=?", (old_id,))
+                await db.execute("UPDATE comments SET card_id=? WHERE card_id=?", (new_id, old_id))
+                await db.execute(
+                    "UPDATE relations SET from_card=? WHERE from_card=?", (new_id, old_id)
+                )
+                await db.execute("UPDATE relations SET to_card=? WHERE to_card=?", (new_id, old_id))
+                await db.execute(  # a chained reid: earlier aliases must follow to new_id
+                    "UPDATE aliases SET card_id=? WHERE card_id=?", (new_id, old_id)
+                )
+                await db.execute(
+                    "INSERT INTO aliases(alias, card_id) VALUES(?, ?) "
+                    "ON CONFLICT(alias) DO UPDATE SET card_id=excluded.card_id",
+                    (old_id, new_id),
+                )
+                mapping.append((old_id, new_id))
+            await self._save_board(db, board.model_copy(update={"id_scheme": id_scheme}))
+            if dry_run:
+                await db.rollback()
+            else:
+                await db.commit()
+        return mapping
+
     async def get_card(self, card_id: str, board_id: str | None = None) -> Card:
         async with aiosqlite.connect(self._path) as db:
-            return await self._load_card(db, card_id)
+            return await self._load_card(db, await self._resolve(db, card_id))
 
     async def _card_exists(self, db: aiosqlite.Connection, card_id: str) -> bool:
         async with db.execute("SELECT 1 FROM cards WHERE id=?", (card_id,)) as cur:
@@ -274,12 +360,19 @@ class NativeStore:
         """Mint an id in the shape the card's (first) board asks for — `board.id_scheme`."""
         board = await self._get_board(db, card.placements[0].board_id)
         scheme = parse_scheme(board.id_scheme)
+        return await self._mint_for_scheme(db, board.id, scheme)
+
+    async def _mint_for_scheme(
+        self, db: aiosqlite.Connection, board_id: str, scheme: IdScheme
+    ) -> str:
+        """Mint one fresh id under `scheme` for `board_id` — the shared tail of `_mint_id`
+        (a new card) and `reid_board` (re-minting an existing one)."""
         if scheme.store_assigned:
-            return await self._next_seq_id(db, board.id, scheme)
+            return await self._next_seq_id(db, board_id, scheme)
         for _ in range(_MINT_ATTEMPTS):
             if not await self._card_exists(db, candidate := scheme.generate()):
                 return candidate
-        raise Conflict(f"could not mint a free id for board {board.id!r} under {scheme.kind!r}")
+        raise Conflict(f"could not mint a free id for board {board_id!r} under {scheme.kind!r}")
 
     async def _next_seq_id(self, db: aiosqlite.Connection, board_id: str, scheme: IdScheme) -> str:
         """The next `PREFIX-<n>` from this BOARD's counter. Skips numbers already taken — a
@@ -317,7 +410,8 @@ class NativeStore:
 
     async def update_card(self, card_id: str, patch: CardPatch) -> Card:
         async with aiosqlite.connect(self._path) as db:
-            card = apply_patch(await self._load_card(db, card_id), patch)
+            resolved = await self._resolve(db, card_id)
+            card = apply_patch(await self._load_card(db, resolved), patch)
             updated = card.model_copy(update={"updated_at": _now()})
             await self._save_card(db, updated)
             await db.commit()
@@ -331,7 +425,7 @@ class NativeStore:
 
     async def _set_archived(self, card_id: str, *, archived: bool) -> Card:
         async with aiosqlite.connect(self._path) as db:
-            card = await self._load_card(db, card_id)
+            card = await self._load_card(db, await self._resolve(db, card_id))
             updated = card.model_copy(update={"archived": archived, "updated_at": _now()})
             await self._save_card(db, updated)
             await db.commit()
@@ -339,13 +433,16 @@ class NativeStore:
 
     async def delete_card(self, card_id: str) -> None:
         # unconditional purge — the core enforces the archive-first guard (decision 7).
+        # deletes its own aliases too: nothing should keep resolving to a purged card.
         async with aiosqlite.connect(self._path) as db:
+            card_id = await self._resolve(db, card_id)
             await db.execute("DELETE FROM cards WHERE id=?", (card_id,))
             await db.execute("DELETE FROM placements WHERE card_id=?", (card_id,))
             await db.execute("DELETE FROM comments WHERE card_id=?", (card_id,))
             await db.execute(
                 "DELETE FROM relations WHERE from_card=? OR to_card=?", (card_id, card_id)
             )
+            await db.execute("DELETE FROM aliases WHERE card_id=?", (card_id,))
             await db.commit()
 
     async def move_card(
@@ -353,6 +450,7 @@ class NativeStore:
     ) -> Card:
         # strict within-board (Q16): never creates a placement.
         async with aiosqlite.connect(self._path) as db:
+            card_id = await self._resolve(db, card_id)
             card = await self._load_card(db, card_id)
             if not any(p.board_id == to_board_id for p in card.placements):
                 raise NotFound(
@@ -377,6 +475,7 @@ class NativeStore:
 
     async def add_placement(self, card_id: str, placement: Placement) -> Card:
         async with aiosqlite.connect(self._path) as db:
+            card_id = await self._resolve(db, card_id)
             card = await self._load_card(db, card_id)
             board = await self._get_board(db, placement.board_id)  # target board must exist
             if any(p.board_id == placement.board_id for p in card.placements):
@@ -398,6 +497,7 @@ class NativeStore:
 
     async def remove_placement(self, card_id: str, board_id: str) -> Card:
         async with aiosqlite.connect(self._path) as db:
+            card_id = await self._resolve(db, card_id)
             card = await self._load_card(db, card_id)
             kept = [p for p in card.placements if p.board_id != board_id]
             if len(kept) == len(card.placements):
@@ -412,6 +512,7 @@ class NativeStore:
     # --- comments ---
     async def list_comments(self, card_id: str) -> list[Comment]:
         async with aiosqlite.connect(self._path) as db:
+            card_id = await self._resolve(db, card_id)
             async with db.execute(
                 "SELECT id, card_id, doc FROM comments WHERE card_id=?", (card_id,)
             ) as cur:
@@ -430,8 +531,11 @@ class NativeStore:
         return out
 
     async def add_comment(self, comment: Comment) -> Comment:
-        stored = comment.model_copy(update={"created_at": comment.created_at or _now()})
         async with aiosqlite.connect(self._path) as db:
+            resolved = await self._resolve(db, comment.card_id)
+            stored = comment.model_copy(
+                update={"card_id": resolved, "created_at": comment.created_at or _now()}
+            )
             await db.execute(
                 "INSERT INTO comments(id, card_id, doc) VALUES(?, ?, ?) "
                 "ON CONFLICT(id) DO UPDATE SET card_id=excluded.card_id, doc=excluded.doc",
@@ -448,6 +552,7 @@ class NativeStore:
     # --- relations ---
     async def list_relations(self, card_id: str) -> list[Relation]:
         async with aiosqlite.connect(self._path) as db:
+            card_id = await self._resolve(db, card_id)
             async with db.execute(
                 "SELECT doc FROM relations WHERE from_card=? OR to_card=?",
                 (card_id, card_id),
@@ -472,14 +577,22 @@ class NativeStore:
 
     async def add_relation(self, relation: Relation) -> Relation:
         async with aiosqlite.connect(self._path) as db:
+            # store the CURRENT ids only — list_relations then needs no resolution on read,
+            # and a relation's endpoints never go stale when a card is later `reid`ed.
+            stored = relation.model_copy(
+                update={
+                    "from_card": await self._resolve(db, relation.from_card),
+                    "to_card": await self._resolve(db, relation.to_card),
+                }
+            )
             await db.execute(
                 "INSERT INTO relations(id, from_card, to_card, doc) VALUES(?, ?, ?, ?) "
                 "ON CONFLICT(id) DO UPDATE SET from_card=excluded.from_card, "
                 "to_card=excluded.to_card, doc=excluded.doc",
-                (relation.id, relation.from_card, relation.to_card, relation.model_dump_json()),
+                (stored.id, stored.from_card, stored.to_card, stored.model_dump_json()),
             )
             await db.commit()
-        return relation
+        return stored
 
     async def delete_relation(self, relation_id: str) -> None:
         async with aiosqlite.connect(self._path) as db:

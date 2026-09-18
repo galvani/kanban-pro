@@ -35,6 +35,7 @@ from fastapi.responses import (
 from pydantic import BaseModel, Field
 
 from kanban_pro import __version__, core
+from kanban_pro.adapters import native
 from kanban_pro.auth import (
     COOKIE_NAME,
     KEYS_ENV,
@@ -1377,11 +1378,12 @@ def create_app(
     @app.get("/api/cards/{card_id}/activity")
     async def card_activity(card_id: str) -> list[core.ChangeEvent]:
         be = await _backend()
-        await be.get_card(card_id)  # 404 for unknown cards
+        card = await be.get_card(card_id)  # 404 for unknown cards; resolves an alias too
         log = _changelog(be)
         if log is None:
             raise NotSupported("change-log is not wired for this backend")
-        return await log.for_card(card_id)
+        aliases = card.ext.get(native.ALIASES_EXT_KEY) if isinstance(card.ext, dict) else None
+        return await log.for_card(card.id, aliases=aliases if isinstance(aliases, list) else None)
 
     @app.post("/api/cards/{card_id}/move")
     async def move(card_id: str, body: MoveRequest) -> Card:

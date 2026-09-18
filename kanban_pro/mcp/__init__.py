@@ -1073,9 +1073,10 @@ async def init_board(
     (todo/doing/done), 'docs' (todo/ready/running/done, no review gate), 'agent-lifecycle'
     (the Hermes swarm lanes).
 
-    `id_scheme` fixes the shape of THIS board's card ids (default: a 32-hex uuid):
-    'short:8' -> k7f3q9xw, 'prefix:KAN:6' -> KAN-k7f3q9, 'seq:KAN' -> KAN-1, KAN-2, KAN-3.
-    Change it later with update_board; existing card ids never change.
+    `id_scheme` fixes the shape of THIS board's card ids (default: 'short:6', e.g. k7f3q9;
+    'uuid' opts back into the old 32-hex shape): 'short:8' -> k7f3q9xw, 'prefix:KAN:6' ->
+    KAN-k7f3q9, 'seq:KAN' -> KAN-1, KAN-2, KAN-3. Change it later with update_board; existing
+    card ids never change (re-shape them with `kanban-pro-migrate reid` instead).
 
     `anonymous_writes` decides whether this board accepts writes from a connection that has no
     identity (one started with no `--actor kind:name` / $KANBAN_PRO_ACTOR — its events would be

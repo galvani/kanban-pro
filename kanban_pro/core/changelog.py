@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -132,21 +133,29 @@ class ChangeLog:
                 return WaitResult(cursor=cursor, events=[])
             await self.wait_for_change(min(2.0, remaining))
 
-    async def for_card(self, card_id: str, limit: int = 200) -> list[ChangeEvent]:
+    async def for_card(
+        self, card_id: str, limit: int = 200, aliases: Sequence[str] | None = None
+    ) -> list[ChangeEvent]:
         """A card's activity timeline: events about the card itself PLUS events whose
-        payload references it (comment.added carries card_id in data). Oldest first."""
+        payload references it (comment.added carries card_id in data). Oldest first.
+
+        `aliases` covers a `reid`-retired id: its history was recorded under the OLD id
+        forever (events keep their historical entity_id), so a card's activity would go
+        missing at the seam unless every one of its retired ids is matched too.
+        """
+        ids = {card_id, *(aliases or ())}
         if self._path is None:
-            hits = [
-                e for e in self._mem if e.entity_id == card_id or e.data.get("card_id") == card_id
-            ]
+            hits = [e for e in self._mem if e.entity_id in ids or e.data.get("card_id") in ids]
             return hits[-limit:]
+        placeholders = ",".join("?" * len(ids))
         async with aiosqlite.connect(self._path) as db:
             await db.executescript(_SCHEMA)
             async with db.execute(
                 "SELECT seq, ts, actor, entity, entity_id, op, board_id, data FROM changes"
-                " WHERE entity_id = ? OR json_extract(data, '$.card_id') = ?"
+                f" WHERE entity_id IN ({placeholders})"
+                f" OR json_extract(data, '$.card_id') IN ({placeholders})"
                 " ORDER BY seq DESC LIMIT ?",
-                (card_id, card_id, limit),
+                (*ids, *ids, limit),
             ) as rows:
                 fetched = await rows.fetchall()
         events = [
