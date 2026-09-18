@@ -1620,6 +1620,18 @@
     color: oklch(0.9 0.1 var(--tile-h, 150)); }
   .sp-overallReason { font-size: 12.5px; color: var(--text); line-height: 1.4; overflow: hidden;
     display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+  .sp-nextStrip { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; margin: -8px 0 16px; padding: 8px 12px;
+    border: 1px solid var(--border-hi); border-top: 0; border-radius: 0 0 12px 12px; background: oklch(0.2 0.012 260); }
+  .sp-nextLbl { align-self: center; font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); margin-right: 4px; }
+  .sp-nextStep { display: flex; flex-direction: column; gap: 1px; padding: 4px 10px; border-radius: 8px; border: 1px solid transparent; min-width: 0; }
+  .sp-nextStep b { font-size: 12px; font-weight: 700; color: var(--dim); }
+  .sp-nextStep small { font-size: 10.5px; color: var(--faint, oklch(0.55 0.01 260)); }
+  .sp-nextStep.sp-nextCur { border-color: var(--accent); background: oklch(0.3 0.05 250 / 0.4); }
+  .sp-nextStep.sp-nextCur b { color: var(--text); }
+  .sp-nextStep.sp-nextPast b { text-decoration: line-through; opacity: .6; }
+  .sp-nextArrow { align-self: center; color: var(--dim); }
+  .sp-asg { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .sp-asg select { font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--panel); color: var(--text); border: 1px solid var(--border-hi); }
   .sp-overallSince { font-size: 11.5px; color: var(--dim); margin-top: 4px; }
   .sp-overallSince b { color: oklch(0.88 0.12 45); font-weight: 700; }
   .sp-overallTile .sp-glance { grid-column: 1 / -1; margin-top: 10px; padding-top: 8px; font-size: 11px;
@@ -2157,6 +2169,7 @@
 
 <script>
 /* Push-fed board: one snapshot per board switch, then SSE deltas. No polling timers. */
+let dispatchInfo = { lanes: [], roles: {} };
 let boardId = null, lastBoard = null, activeTab = 'report', lastHas = null, cursor = 0, es = null, refreshTimer = null, reconnectTimer = null, detailRefreshTimer = null, openCardId = null, knownAssignees = [], reportRequiredByAssignee = {}, reportSectionOrder = [], humanMinutesByTicket = {}, maxRetries = 5, dragging = false, pendingRefresh = false, allBoards = [], boardMenuAt = -1;
 //: the Situation Room — the card whose full page currently replaces the tasks-view list, its
 //: fetched data (rebuilt whole on every open/refresh, mirroring `reportTimes`' single-active-card
@@ -2572,6 +2585,7 @@ async function loadMeta() {
   $("profile").textContent = m.profile;
   $("actor").textContent = m.actor;
   knownAssignees = m.known_assignees || [];
+  dispatchInfo = m.dispatch || { lanes: [], roles: {} };
   reportRequiredByAssignee = m.report_required_by_assignee || {};
   reportSectionOrder = m.report_section_order || [];
   humanMinutesByTicket = m.human_minutes_by_ticket || {};
@@ -2851,6 +2865,7 @@ function computePayGaps(snap) {
       || (!estimateLane && (col.category === "started" || col.category === "unstarted"));
     if (!exposed) continue;
     const fam = family(c.id);
+    if (fam.some(isLocalEpicWork)) continue;
     if (!has(fam, "estimate-approved")) out.set(c.id, PAY_GAP.unapproved);
     else if (!has(fam, "estimate-agreed")) out.set(c.id, PAY_GAP.unagreed);
   }
@@ -3534,6 +3549,26 @@ function boardJiraBase() {
   return null;
 }
 
+function isLocalEpicWork(card) {
+  const ext = card.ext || {};
+  return !!(ext["verde.local_epic"] || ext["verde.local_epic_of"]);
+}
+function roleWho(role) {
+  const r = dispatchInfo.roles[role];
+  return r && r.model ? `${role} (${r.model}${r.where ? `, ${r.where}` : ""})` : role;
+}
+function routingState(card) {
+  const ext = card.ext || {};
+  const col = cardColumn(card) || {};
+  const key = String(col.id || "").split(":").pop();
+  const who = (card.assignees || []).filter(Boolean);
+  if (ext._claim) return null;
+  if (!dispatchInfo.lanes.includes(key)) return null;
+  if (ext["verde.local_epic"]) return { kind: "epic" };
+  if (!who.length) return { kind: "unassigned", lane: col.name || key };
+  const role = who.find(a => dispatchInfo.roles[a]) || who[0];
+  return { kind: "armed", role, lane: col.name || key };
+}
 function postedAsk(card) {
   const pc = (((card.ext || {}).work_report || {}).handoff || {}).proposed_comment;
   if (!pc || String(pc.state || "").toLowerCase() !== "posted" || !pc.text) return null;
@@ -3627,6 +3662,17 @@ function taskVerdict(card) {
     return { rank: 0, label: "on you", group: "needs", h: 300, act: true, quiet: false, text: `Waiting on you — ${gate}.`, next: "" };
   if (ext._claim)
     return { rank: 3, label: "running", group: "working", h: 150, act: false, quiet: false, text: sl.text, next: "" };
+  const route = routingState(card);
+  if (route && route.kind === "unassigned")
+    return { rank: 2, label: "unassigned", group: "stuck", h: 25, act: false, quiet: false,
+             text: `Unassigned in ${route.lane} — nothing picks it up. Assign a role to start.`,
+             next: "assign builder-coder (or the role the item needs)" };
+  if (route && route.kind === "epic")
+    return { rank: 5, label: "epic", group: "working", h: 260, act: false, quiet: false,
+             text: `Local epic in ${col.name || "ready"} — verde reads the plan and creates the cards under it, then parks it.`, next: "" };
+  if (route && route.kind === "armed")
+    return { rank: 4, label: "armed", group: "working", h: 220, act: false, quiet: false,
+             text: `Assigned to ${roleWho(route.role)} — verde-wake starts a run within a minute, once a slot is free.`, next: "" };
   if (col.category === "done" || col.category === "canceled")
     return { rank: 7, label: col.category === "done" ? "done" : "won't do", group: "done",
              h: col.category === "done" ? 150 : 25, act: false, quiet: true, text: "", next: "" };
@@ -4433,8 +4479,12 @@ function statusLine(card, ext, claim, missing) {
              text: `Needs another pass — ${failed.length} check${failed.length > 1 ? "s" : ""} failed (${failed.map(name).join(", ")}).` };
   }
   if (unrun.length) {
+    const ran = !!(ext["kanban_pro.sessions"] || wr.verdict || wr.findings);
+    if (!ran)
+      return { h: 260, act: false,
+               text: `Not started — ${unrun.length} check${unrun.length > 1 ? "s" : ""} declared (${unrun.map(name).join(", ")}), none run yet.` };
     return { h: 70, act: false,
-             text: `Unverified — ${unrun.length} required check${unrun.length > 1 ? "s" : ""} did not pass (${unrun.map(name).join(", ")}), so any verdict above is unproven.` };
+             text: `Unverified — ${unrun.length} required check${unrun.length > 1 ? "s" : ""} not yet passed (${unrun.map(name).join(", ")}), so any verdict above is unproven.` };
   }
   if (verdict && /pass|approve|ok|complete|done/i.test(verdict)) {
     return { h: 150, act: false, next: doNext, nextActor,
@@ -8363,7 +8413,7 @@ function spVerification(ctx) {
   }
   const open = checks.filter(c => c.required !== false && !checkPassed(c.status)).length;
   return `<div class="sp-block">
-    ${spHeader("verification", open ? `Verification — ${open} not passed` : "Verification — all passed", promoted ? "promoted — the ask is about this" : "")}
+    ${spHeader("verification", !open ? "Verification — all passed" : checks.some(c => checkFailed(c.status)) ? `Verification — ${open} not passed` : (card.ext || {})["kanban_pro.sessions"] ? `Verification — ${open} still open` : `Verification — ${open} declared, none run yet`, promoted ? "promoted — the ask is about this" : "")}
     ${body}
   </div>`;
 }
@@ -8557,6 +8607,7 @@ const SP_STATUS_ICONS = {
   clock: `<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>`,
   hourglass: `<path d="M6 2h12M6 22h12M6.5 2c0 6.5 11 6.5 11 0M6.5 22c0-6.5 11-6.5 11 0"/>`,
   dot: `<circle cx="12" cy="12" r="4"/>`,
+  ring: `<circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/>`,
   off: `<circle cx="12" cy="12" r="9"/><line x1="5.7" y1="18.3" x2="18.3" y2="5.7"/>`,
   thumb: `<path d="M7 11v9H4.5a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1H7zm0 0 4.2-7.4a1.4 1.4 0 0 1 2.6 1.1L12.7 9h5a2 2 0 0 1 1.9 2.6l-1.9 6.8A2 2 0 0 1 15.8 20H10a3 3 0 0 1-3-3"/>`,
 };
@@ -8567,6 +8618,7 @@ const spStatusIcon = (kind, cls = "sp-overallSvg") =>
 const SP_STATE = {
   needs:   { sev: 0, hue: 45,  icon: "hand",      label: "needs you" },
   blocked: { sev: 1, hue: 25,  icon: "stop",      label: "blocked" },
+  unassigned: { sev: 1, hue: 25, icon: "ring",    label: "unassigned" },
   working: { sev: 2, hue: 220, icon: "clock",     label: "working" },
   waiting: { sev: 3, hue: 280, icon: "hourglass", label: "waiting" },
   queued:  { sev: 4, hue: 260, icon: "dot",       label: "queued" },
@@ -8596,7 +8648,9 @@ function spNodeState(node, tree) {
                says: `MR !${mr.mrIid} merged · ${failed.join(", ")} still recorded failed on the card` };
     }
   }
-  const key = v.group === "needs" ? "needs" : v.group === "stuck" ? "blocked"
+  const key = v.label === "unassigned" ? "unassigned"
+    : v.label === "armed" || v.label === "epic" ? "working"
+    : v.group === "needs" ? "needs" : v.group === "stuck" ? "blocked"
     : v.group === "waiting" ? "waiting" : v.label === "running" || v.label === "in progress" ? "working"
     : v.label === "verified" ? "done" : v.label === "unverified" ? "waiting" : "queued";
   return { ...SP_STATE[key], label: v.label || SP_STATE[key].label, says: v.text || "" };
@@ -8615,6 +8669,31 @@ function spOverallStatus(ctx) {
   const jira = (card.ext || {}).jira || {};
   const bits = [impl.ok ? impl.text : "", jira.status ? `Jira ${jira.status}` : ""].filter(Boolean);
   return { ...SP_STATE.done, reason: bits.join(" · ") || "nothing open" };
+}
+function spLastActor(ctx) {
+  const ev = [...(ctx.activity || [])].reverse().find(e => e.entity !== "bookkeeping" && e.op !== "heartbeat");
+  if (!ev) return "";
+  return `<div class="sp-overallSince">last touched by ${esc(String(ev.actor || "?"))} ${esc(age(ev.ts))} ago · ${esc(ev.entity)} ${esc(ev.op)}</div>`;
+}
+function spNextStrip(ctx) {
+  const { card, family } = ctx;
+  const col = cardColumn(card) || {};
+  const cat = col.category, key = String(col.id || "").split(":").pop();
+  if (cat === "done" || cat === "canceled" || cat === "triage") return "";
+  const cols = ((lastBoard || {}).columns || []);
+  const name = k => (cols.find(c => String(c.id).split(":").pop() === k) || {}).name || k;
+  const role = (card.assignees || []).find(a => dispatchInfo.roles[a]) || "builder-coder";
+  const localChild = !!(card.ext || {})["verde.local_epic_of"];
+  const isEpic = !!(card.ext || {})["verde.local_epic"];
+  const steps = isEpic
+    ? [["ready", "verde reads the plan, creates the cards"], ["parked", "waits while the cards are worked"], ["done", "closes itself, one report to Jan"]]
+    : [["ready", `verde-wake starts ${roleWho(role)}`], ["running", `${role} builds, commits, records checks`],
+       ["review", `${roleWho("reviewer")} verifies`], ["done", localChild ? "reviewer moves it; the epic counts it" : "reviewer moves it"]];
+  const idx = steps.findIndex(([k]) => k === key);
+  const now = idx === -1 ? `<span class="sp-nextStep sp-nextCur"><b>${esc(col.name || key)}</b><small>now</small></span><span class="sp-nextArrow">→</span>` : "";
+  return `<div class="sp-nextStrip"><span class="sp-nextLbl">next</span>${now}${steps.map(([k, who], i) =>
+    `<span class="sp-nextStep${i === idx ? " sp-nextCur" : i < idx ? " sp-nextPast" : ""}"><b>${esc(name(k))}</b><small>${esc(who)}</small></span>`
+  ).join(`<span class="sp-nextArrow">→</span>`)}</div>`;
 }
 function spSinceLine(ctx) {
   const { card, family } = ctx;
@@ -8639,6 +8718,7 @@ function spOverallTileHtml(ctx) {
       <div class="sp-overallLabel">${esc(s.label)}</div>
       ${s.reason ? `<div class="sp-overallReason" title="${esc(s.reason)}">${esc(s.reason)}</div>` : ""}
       ${spSinceLine(ctx)}
+      ${spLastActor(ctx)}
       <div class="sp-glance">${facts}</div>
     </div>
   </div>`;
@@ -8705,7 +8785,7 @@ function spFamilyStripHtml(ctx) {
   return `<div class="sp-famStrip" id="spFamStrip">
     ${spOverallTileHtml(ctx)}
     <div class="sp-tree">${rows.join("")}${rel}</div>
-  </div>`;
+  </div>${spNextStrip(ctx)}`;
 }
 function spWireFamilyStrip() {
   const strip = $("spFamStrip");
@@ -8716,6 +8796,33 @@ function spWireFamilyStrip() {
   });
 }
 
+function spAssigneeHtml(card) {
+  const current = card.assignees || [];
+  const chips = current.map(a => `<span class="asgChip" style="--chip-h:${agentHue(a)}"><span class="cdot"></span>${esc(a)}<button type="button" class="asgX" data-rm="${esc(a)}" title="unassign ${esc(a)}">✕</button></span>`).join("");
+  const opts = knownAssignees.filter(a => !current.includes(a)).map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join("");
+  return `<b>assignees</b> ${chips || `<span class="asgNone">none</span>`}
+    <select id="spAssignAdd" title="assign a role"><option value="">+ assign…</option>${opts}<option value="__other">other…</option></select>`;
+}
+function spWireAssignees(card) {
+  const host = $("spAssignees");
+  if (!host) return;
+  const save = async list => {
+    try {
+      await api(`/api/cards/${card.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ assignees: list }) });
+      toast(list.length ? `assigned: ${list.join(", ")}` : "unassigned");
+      spRefresh();
+    } catch (e) { toast(e.message); }
+  };
+  host.querySelectorAll(".asgX").forEach(x => { x.onclick = () => save((card.assignees || []).filter(a => a !== x.dataset.rm)); });
+  const adder = $("spAssignAdd");
+  if (adder) adder.onchange = () => {
+    let v = adder.value; adder.value = "";
+    if (!v) return;
+    if (v === "__other") { v = (prompt("assign to which actor?") || "").trim(); if (!v) return; }
+    if ((card.assignees || []).includes(v)) return;
+    save([...(card.assignees || []), v]);
+  };
+}
 function spMasthead(ctx) {
   const { card, ext, claim } = ctx;
   const col = cardColumn(card) || {};
@@ -8741,7 +8848,7 @@ function spMasthead(ctx) {
     </div>
     <div class="sp-title">${esc(titleText)}</div>
     <div class="sp-facts">
-      ${assignees ? `<span><b>assignees</b> ${esc(assignees)}</span>` : `<span>unassigned</span>`}
+      <span class="sp-asg" id="spAssignees">${spAssigneeHtml(card)}</span>
       <span><b>created</b> ${esc(created)}</span>
       <span><b>idle</b> ${esc(age(card.updated_at || card.created_at))}</span>
       ${claim ? `<span><b>claim</b> ${esc(String(claim.owner).split(":").pop())}${claim.expires_at ? ` · until ${esc(new Date(claim.expires_at).toLocaleTimeString())}` : ""}</span>` : ""}
@@ -9097,6 +9204,7 @@ function renderSituationPage() {
     renderSituationPage();
   };
   spWireFamilyStrip();
+  spWireAssignees(spData.card);
   const idCopy = $("spIdCopy");
   if (idCopy) idCopy.onclick = () => navigator.clipboard.writeText(card.id).then(() => toast("card id copied"), () => toast("clipboard blocked"));
   spWireBlockActions(ctx);

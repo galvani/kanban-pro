@@ -838,6 +838,42 @@ def create_app(
             agents = (json.loads(manifest_path.read_text()) or {}).get("agents") or {}
         except (OSError, ValueError):
             agents = {}
+        # WHO WORKS A ROUTED LANE, ON WHAT. The dispatcher's routed lanes and each role's model
+        # come from verde's emitted tree; a model's locality from model-pro's generated sheet. All
+        # three are optional — without them the page says nothing about routing rather than guess.
+        dispatch: dict[str, object] = {"lanes": [], "roles": {}}
+        try:
+            dispatch["lanes"] = [
+                str(x)
+                for x in (json.loads(manifest_path.read_text()) or {}).get("dispatch_lanes") or []
+            ]
+        except (OSError, ValueError):
+            pass
+        locality: dict[str, str] = {}
+        try:
+            sheet = (Path.home() / ".claude" / "model-pro.generated.md").read_text()
+            for m in re.finditer(r"^\| `([\w.:-]+)` \| ([^|]+?) \|", sheet, re.M):
+                locality[m.group(1)] = (
+                    "on-box" if m.group(2).strip().startswith("on-box") else "off-box"
+                )
+        except OSError:
+            pass
+        try:
+            agent_cfg = Path(
+                os.environ.get(
+                    "KANBAN_PRO_AGENT_CONFIG",
+                    str(Path.home() / "verde" / "out" / "opencode" / "opencode.json"),
+                )
+            )
+            roles_cfg = (json.loads(agent_cfg.read_text()) or {}).get("agent") or {}
+            roles: dict[str, dict[str, str]] = {}
+            for role, spec in roles_cfg.items():
+                model = str((spec or {}).get("model") or "")
+                virtual = model.split("/", 1)[-1]
+                roles[str(role)] = {"model": virtual, "where": locality.get(virtual, "")}
+            dispatch["roles"] = roles
+        except (OSError, ValueError, AttributeError):
+            pass
         if isinstance(agents, dict):
             for role, spec in sorted(agents.items()):
                 known_assignees.append(str(role))
@@ -878,6 +914,7 @@ def create_app(
             "report_required_by_assignee": report_required_by_assignee,
             "report_section_order": report_section_order,
             "human_minutes_by_ticket": human_minutes,
+            "dispatch": dispatch,
             "max_retries": max_retries,
             "capabilities": {
                 cap.name.lower(): f.name.lower() for cap, f in core.fulfilments(be).items()
