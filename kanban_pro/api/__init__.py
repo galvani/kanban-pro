@@ -848,44 +848,21 @@ def create_app(
                 report_required_by_assignee[str(role)] = [
                     str(section) for section in required if section
                 ]
-        # HUMAN TIME PER TICKET, read from worklog-pro's own sqlite.
-        #
-        # The board can only ever see AGENT time — run durations stamped on a card — and billing
-        # that as the whole job is how a day's work reported as 33 minutes. Human time is tracked
-        # separately BECAUSE the two must never be summed: an agent may work three cards at once
-        # and that overlap is real, a person may not.
-        #
-        # CONFIRMED entries only. A derived day is a proposal until Jan approves it, and a chip on
-        # a card is exactly the kind of number that gets invoiced without anyone re-checking it.
-        #
-        # Read-only, and one query per page rather than per card. Same shape as the dispatcher
-        # manifest read above: a sibling service's file, never a write, and absent is fine —
-        # worklog-pro is optional and the board must render without it.
+        # HUMAN TIME PER TICKET, from verde's worklog service — CONFIRMED days only, and never
+        # summed with agent time: an agent may work three cards at once, a person may not. The
+        # service is optional; the board renders without it.
         human_minutes: dict[str, int] = {}
-        wl = Path(
-            os.environ.get("WORKLOG_PRO_DB")
-            or (
-                Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
-                / "worklog-pro"
-                / "worklog.db"
-            )
-        )
-        if wl.exists():
-            try:
-                import sqlite3
-
-                con = sqlite3.connect(f"file:{wl}?mode=ro", uri=True, timeout=1.0)
-                try:
-                    for (raw,) in con.execute("SELECT entries FROM confirmations"):
-                        for e in json.loads(raw) or []:
-                            key = e.get("ticket")
-                            mins = e.get("minutes")
-                            if key and isinstance(mins, int):
-                                human_minutes[key] = human_minutes.get(key, 0) + mins
-                finally:
-                    con.close()
-            except Exception:  # noqa: BLE001 — an unreadable worklog must not break the board
-                human_minutes = {}
+        worklog_url = os.environ.get("KANBAN_WORKLOG_URL", "http://127.0.0.1:8786")
+        try:
+            with urllib.request.urlopen(f"{worklog_url}/confirmed", timeout=1.0) as resp:
+                raw = json.loads(resp.read().decode())
+            human_minutes = {
+                str(k): int(v)
+                for k, v in raw.items()
+                if isinstance(v, int) and not isinstance(v, bool)
+            }
+        except Exception:  # noqa: BLE001 — an unreachable worklog must not break the board
+            human_minutes = {}
 
         # With keys, "who am I" is the KEY's answer, not the process's — a page told the
         # server's --actor while writing as someone else is a page that lies about attribution.
