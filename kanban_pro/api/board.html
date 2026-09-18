@@ -202,6 +202,7 @@
   /* the kinship chips: quiet, structural, never competing with attention or the running agent */
   .card .chip.kinPar { --chip-h: 285; }
   .card .chip.kinSub { --chip-h: 230; opacity: .85; }
+  .card .chip.route { --chip-h: 190; }
   .card .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 9px; }
   .card .badges:empty { display: none; }
   .card .t { font-size: 13px; font-weight: 600; line-height: 1.38; color: oklch(0.95 0.005 260);
@@ -1683,6 +1684,10 @@
   .sp-ago { color: var(--faint, oklch(0.55 0.01 260)); }
   .sp-epicToggle { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: var(--dim); }
   .sp-epicToggle input { accent-color: var(--accent); }
+  .sp-route { display: inline-flex; align-items: center; gap: 6px; }
+  .sp-route select { font-size: 11.5px; padding: 2px 6px; }
+  .sp-route .sp-routeFixed { color: var(--text); font-weight: 600; }
+  .sp-route .sp-routeBad { color: var(--danger); font-weight: 600; }
   .sp-mastMoves { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 2px; }
   .sp-mastMovesLbl { font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); margin-right: 4px; }
   .sp-mastMoves .sp-actionGroup { display: inline; }
@@ -3050,6 +3055,10 @@ function cardEl(card) {
   const prio = card.priority || ((ext.hermes || {}).priority ?? (ext.work || {}).priority);
   if (prio != null && prio !== 0) chips.push(`<span class="chip" style="--chip-h:${prio >= 7 ? 25 : 250}"><span class="cdot"></span>p${esc(prio)}</span>`);
   if (ext["kanban_pro.scheme"]) chips.push(`<span class="chip"><span class="cdot"></span>${esc(ext["kanban_pro.scheme"])}</span>`);
+  const route = cardRoute(card);
+  if (route) chips.push(routeDeclared(route)
+    ? `<span class="chip route" title="follows the board's ${esc(route)} route"><span class="cdot"></span>${esc(route)}</span>`
+    : `<span class="chip unknown" title="names route ${esc(route)}, which this board does not declare — it cannot move until that is fixed"><span class="cdot"></span>${esc(route)}</span>`);
   const retry = (ext.work || {}).retry_at;
   if (retry) chips.push(`<span class="chip" style="--chip-h:200"><span class="cdot"></span>📅 ${esc(fmtDateTime(retry * 1000))}</span>`);
 
@@ -3698,6 +3707,28 @@ function isLocalEpicWork(card) {
 function roleWho(role) {
   const r = dispatchInfo.roles[role];
   return r && r.model ? `${role} (${r.model}${r.where ? `, ${r.where}` : ""})` : role;
+}
+/* The named board route a card follows (ext.kanban_pro.route), or null on the default. The
+   board declares routes beside its flow (board.routes); a card naming one the board lacks is
+   frozen by the server, so the UI says so rather than drawing the default path. */
+function cardRoute(card) {
+  const r = (card.ext || {})["kanban_pro.route"];
+  return r && r !== "default" ? String(r) : null;
+}
+function boardRoutes() { return ((lastBoard || {}).routes) || {}; }
+function routeDeclared(name) { return Object.prototype.hasOwnProperty.call(boardRoutes(), name); }
+/* The edges a card is held to on this board: its route's, else the board flow's. */
+function routeTransitions(board, route) {
+  const flow = route ? ((board || {}).routes || {})[route] : (board || {}).flow;
+  return (flow && flow.transitions) || null;
+}
+/* Every lane reachable from `fromId` along `transitions` (fromId included). A lane the
+   route shuts out — a dead key, never a target — is not in this set. */
+function reachableLanes(transitions, fromId) {
+  const seen = new Set([fromId]);
+  const queue = [fromId];
+  while (queue.length) for (const n of transitions[queue.shift()] || []) if (!seen.has(n)) { seen.add(n); queue.push(n); }
+  return seen;
 }
 function routingState(card) {
   const ext = card.ext || {};
@@ -5804,8 +5835,8 @@ const TERMINAL_CATS = new Set(["done", "canceled"]);
    itself off the modeled set (a scratch/free lane the flow doesn't govern), or no terminal lane
    reachable from here at all. An empty array means "already at a terminal lane" — a real answer,
    distinct from null ("unknown"). */
-function computeAheadPath(board, nowId) {
-  const transitions = board && board.flow && board.flow.transitions;
+function computeAheadPath(board, nowId, route) {
+  const transitions = routeTransitions(board, route);
   if (!transitions || !Object.keys(transitions).length) return null;
   const byId = new Map((board.columns || []).map(c => [c.id, c]));
   const nowCol = byId.get(nowId);
@@ -5865,7 +5896,7 @@ function renderJourney(cardId, card, trans, activity) {
     seen.add(col);
     passed.push(col);
   }
-  const ahead = computeAheadPath(board, nowId) || [];
+  const ahead = computeAheadPath(board, nowId, trans && trans.route) || [];
   if (!passed.length && !ahead.length) { host.hidden = true; return; }   // nothing beyond "here"
 
   const gates = (board.ext || {}).human_gates;
@@ -8174,6 +8205,7 @@ function closeSituationPage() {
     try { localStorage.setItem(CHAT_DOCK_KEY, JSON.stringify({ open: chatOpen, ...chatTarget })); } catch {}
     if (chatOpen) mountChat($("chatHost"), "board");
   }
+  syncChatHighlight();
   writeRoute();
 }
 
@@ -9119,7 +9151,16 @@ function spNextStrip(ctx) {
   ];
   const resume = { todo: "ready", scheduled: "ready", waiting: "ready", estimate: "ready", blocked: "ready", parked: "ready" }[key];
   const from = path.findIndex(([k]) => k === (resume || key));
-  const steps = (from === -1 ? path : path.slice(from)).filter(([k]) => k === "queued" ? key === "queued" : name(k));
+  let steps = (from === -1 ? path : path.slice(from)).filter(([k]) => k === "queued" ? key === "queued" : name(k));
+  const route = cardRoute(card);
+  if (route) {
+    const transitions = routeTransitions(lastBoard, route);
+    if (!transitions) return `<div class="sp-nextStrip"><span class="sp-nextLbl">next</span><span class="sp-numSub">route ${esc(route)} is not declared on this board — the card cannot move until it is</span></div>`;
+    const idOf = k => (cols.find(c => String(c.id).split(":").pop() === k) || {}).id;
+    const can = reachableLanes(transitions, idOf(resume || key) || col.id);
+    const modeled = new Set(Object.keys(transitions).concat(...Object.values(transitions)));
+    steps = steps.filter(([k]) => { const id = idOf(k); return k === key || !id || !modeled.has(id) || can.has(id); });
+  }
   return spNextHtml(key, col.name, steps, name);
 }
 function spNextHtml(key, laneName, steps, name) {
@@ -9241,7 +9282,33 @@ function spAssigneeHtml(card) {
   return `<b>assignees</b> ${chips || `<span class="asgNone">none</span>`}
     <select id="spAssignAdd" title="assign a role"><option value="">+ assign…</option>${opts}<option value="__other">other…</option></select>`;
 }
+/* The route is chosen before work starts and shown afterwards: a select in a lane nothing has
+   picked the card up from yet (triage, backlog, unstarted), plain text once it is moving. The
+   board's declared routes are the options; a name the board lacks is shown as the fault it is. */
+function spRouteHtml(card) {
+  const route = cardRoute(card);
+  const declared = Object.keys(boardRoutes()).sort();
+  const cat = (cardColumn(card) || {}).category;
+  const settable = ["triage", "backlog", "unstarted"].includes(cat);
+  if (route && !routeDeclared(route))
+    return `<b>route</b> <span class="sp-routeBad" title="this board declares ${declared.length ? declared.join(", ") : "no routes"}">${esc(route)} — not declared on this board</span>${
+      settable ? ` <select id="spRouteSel" title="the workflow this card follows on this board"><option value="">default</option>${declared.map(r => `<option value="${esc(r)}">${esc(r)}</option>`).join("")}</select>` : ""}`;
+  if (!settable || !declared.length)
+    return `<b>route</b> <span class="sp-routeFixed" title="${settable ? "this board declares no other route" : "set before work starts; the card is past that"}">${esc(route || "default")}</span>`;
+  return `<b>route</b> <select id="spRouteSel" title="the workflow this card follows on this board — which lanes it passes and which it skips">${
+    ["default", ...declared].map(r => `<option value="${r === "default" ? "" : esc(r)}"${(route || "default") === r ? " selected" : ""}>${esc(r)}</option>`).join("")}</select>`;
+}
 function spWireAssignees(card) {
+  const routeSel = $("spRouteSel");
+  if (routeSel) routeSel.onchange = async () => {
+    const v = routeSel.value;
+    try {
+      await api(`/api/cards/${card.id}`, { method: "PATCH", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ext: { "kanban_pro.route": v || null } }) });
+      toast(v ? `route: ${v}` : "route: default");
+      spRefresh();
+    } catch (e) { toast(e.message); }
+  };
   const epicBox = $("spEpicToggle");
   if (epicBox) epicBox.onchange = async () => {
     try {
@@ -9297,6 +9364,7 @@ function spMasthead(ctx) {
     <div class="sp-mastMoves"><span class="sp-mastMovesLbl">move</span>${spLegalMoveButtons(ctx.trans, true) || `<span class="sp-numSub">no legal move from ${esc(col.name || "here")}</span>`}</div>
     <div class="sp-facts">
       <span class="sp-asg" id="spAssignees">${spAssigneeHtml(card)}</span>
+      <span class="sp-route" id="spRoute">${spRouteHtml(card)}</span>
       ${ext["verde.local_epic_of"] ? "" : `<label class="sp-epicToggle" title="a local epic: verde reads its description as a plan, creates the cards under it, no estimate, no ticket, nothing pushed"><input type="checkbox" id="spEpicToggle"${ext["verde.local_epic"] ? " checked" : ""}> local epic</label>`}
       <span><b>created</b> ${esc(created)} <span class="sp-ago">${esc(age(card.created_at))} ago</span></span>
       <span><b>idle</b> ${esc(age(card.updated_at || card.created_at))}</span>
