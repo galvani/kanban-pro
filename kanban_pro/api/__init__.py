@@ -47,6 +47,7 @@ from kanban_pro.auth import (
     default_keys_path,
 )
 from kanban_pro.config import ACTOR_ENV, PROFILE_ENV, build_backend, prefs_path
+from kanban_pro.core.recording import ATTENTION_EXT_KEY
 from kanban_pro.core.work_report import (
     WORK_REPORT_EXT_KEY,
     answer_work_report_question,
@@ -142,6 +143,71 @@ def _model_calls(role: str, card_id: str, since: str | None) -> dict[str, Any] |
 #: a re-authentication chore; re-visiting the `?key=` URL replaces it, and it is the only
 #: credential store the page has.
 _COOKIE_MAX_AGE = 30 * 24 * 3600
+
+
+#: The board that holds what the outside world sent — a Jira assignment, a Slack line, a
+#: Sentry mail — one card each, waiting in these lanes until somebody decides.
+_SIGNALS_BOARD_ENV = "KANBAN_SIGNALS_BOARD"
+_SIGNALS_BOARD_DEFAULT = "signals"
+_SIGNAL_OPEN_LANES = ("new", "decide")
+_REGISTRY_ENV = "KANBAN_PROJECTS_REGISTRY"
+_REGISTRY_DEFAULT = Path.home() / ".agents" / "data" / "projects.json"
+SIGNAL_KEYS_EXT_KEY = "kanban_pro.signal_keys"
+
+
+def _registry_keys() -> dict[str, list[str]]:
+    """Board id → the ticket keys the projects registry files under it."""
+    path = Path(os.environ.get(_REGISTRY_ENV) or _REGISTRY_DEFAULT)
+    try:
+        raw = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    out: dict[str, list[str]] = {}
+    for proj in raw.get("projects", []) if isinstance(raw, dict) else []:
+        if not isinstance(proj, dict) or proj.get("board") is False:
+            continue
+        name, key = proj.get("name"), proj.get("jira_key")
+        if isinstance(name, str) and isinstance(key, str):
+            out.setdefault(name, []).append(key)
+    return out
+
+
+def _signal_tokens(board: Board, registry: Mapping[str, list[str]]) -> list[str]:
+    """What names this board in a signal: its id, its name, the registry's ticket keys, and
+    whatever `kanban_pro.signal_keys` on the board adds (a customer Jira key, a Slack channel)."""
+    ext = board.ext if isinstance(board.ext, dict) else {}
+    extra = ext.get(SIGNAL_KEYS_EXT_KEY)
+    tokens = [board.id, board.name, *registry.get(board.id, [])]
+    tokens += [t for t in (extra if isinstance(extra, list) else []) if isinstance(t, str)]
+    return [t for t in tokens if t and t.strip()]
+
+
+def _signal_matches(text: str, tokens: list[str]) -> bool:
+    for tok in tokens:
+        if tok.isupper() and tok.isalpha():  # a ticket key: AIR, DESIGNDEV — never a channel id
+            if re.search(rf"\b{re.escape(tok)}-\d+\b", text):
+                return True
+        elif re.search(rf"(?<![\w-]){re.escape(tok)}(?![\w-])", text, re.IGNORECASE):
+            return True
+    return False
+
+
+def _signal_row(card: Card, lane_names: Mapping[str, str]) -> dict[str, Any]:
+    ext = card.ext if isinstance(card.ext, dict) else {}
+    sig = ext.get("estes.signal") if isinstance(ext.get("estes.signal"), dict) else {}
+    att = ext.get(ATTENTION_EXT_KEY) if isinstance(ext.get(ATTENTION_EXT_KEY), dict) else {}
+    lane = next((p.column_id for p in card.placements if p.column_id in lane_names), "")
+    return {
+        "id": card.id,
+        "title": card.title,
+        "lane": lane_names.get(lane, ""),
+        "created_at": card.created_at.isoformat() if card.created_at else None,
+        "source_kind": sig.get("source_kind"),
+        "author": sig.get("author"),
+        "subject": sig.get("subject"),
+        "reason": att.get("reason"),
+        "thread_id": sig.get("thread_id"),
+    }
 
 
 async def _attach_kinship(be: KanbanBackend, board_id: str, cards: list[Card]) -> None:
@@ -1228,6 +1294,51 @@ def create_app(
             else None
         )
         return {"card": card, "comments": comments, "relations": relations, "claim": claim_out}
+
+    @app.get("/api/boards/{board_id}/signals")
+    async def board_signals(board_id: str) -> list[dict[str, Any]]:
+        """The unhandled signals that name this board — or, on the board nobody names, the
+        ones no board claims. A signal names a board by ticket key, board name or a token the
+        board lists under `kanban_pro.signal_keys`."""
+        be = await _backend()
+        boards = await be.list_boards()
+        signals_id = os.environ.get(_SIGNALS_BOARD_ENV) or _SIGNALS_BOARD_DEFAULT
+        if board_id == signals_id or not any(b.id == signals_id for b in boards):
+            return []
+        board = next((b for b in boards if b.id == board_id), None)
+        if board is None:
+            raise NotFound(f"board {board_id!r} not found")
+        registry = _registry_keys()
+        mine = _signal_tokens(board, registry)
+        others = [
+            (b.id, _signal_tokens(b, registry))
+            for b in boards
+            if b.id not in (board_id, signals_id)
+        ]
+        signals_board = next(b for b in boards if b.id == signals_id)
+        open_lanes = {
+            c.id: str(c.name).lower()
+            for c in signals_board.columns
+            if str(c.name).lower() in _SIGNAL_OPEN_LANES
+        }
+        out: list[dict[str, Any]] = []
+        for card in await be.list_cards(signals_id):
+            if not any(
+                p.board_id == signals_id and p.column_id in open_lanes for p in card.placements
+            ):
+                continue
+            row = _signal_row(card, open_lanes)
+            text = " ".join(str(v) for v in (row["title"], row["subject"], row["reason"]) if v)
+            claimed = [bid for bid, toks in others if _signal_matches(text, toks)]
+            if _signal_matches(text, mine):
+                row["matched"] = True
+            elif board_id == "default" and not claimed:
+                row["matched"] = False
+            else:
+                continue
+            out.append(row)
+        out.sort(key=lambda r: r["created_at"] or "", reverse=True)
+        return out
 
     @app.get("/api/cards/{card_id}/tree")
     async def card_tree(card_id: str) -> dict[str, object]:

@@ -293,6 +293,27 @@
                       padding: 1px 8px; border-radius: 999px; background: oklch(0.24 0.012 260); }
   .tSection .tCaret { transition: transform .15s; }
   .tSection.folded .tCaret { transform: rotate(-90deg); }
+  .sigWrap { max-width: 1180px; margin: 0 auto; }
+  .sigHead { margin-top: 10px; }
+  .sigOpen { margin-left: auto; font-weight: 600; letter-spacing: 0; text-transform: none; font-size: 11.5px; color: var(--dim); }
+  .sigOpen:hover { color: var(--text); }
+  .sigRow { display: grid; grid-template-columns: 18px 5ch minmax(0, 1fr) max-content max-content max-content; gap: 10px; align-items: center;
+    padding: 6px 12px; margin: 0 0 4px; border: 1px solid var(--border); border-left: 3px solid oklch(0.6 0.12 320); border-radius: 8px;
+    font-size: 12.5px; cursor: pointer; background: oklch(0.2 0.01 320 / 0.35); }
+  .sigRow:hover { background: oklch(0.24 0.02 320 / 0.5); }
+  .sigKind { font-weight: 800; color: oklch(0.75 0.12 320); text-align: center; }
+  .sigWhen { font-family: var(--mono); font-size: 11px; color: var(--dim); white-space: nowrap; }
+  .sigText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+  .sigWho { color: var(--dim); }
+  .sigLane { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
+  .sigBtn { background: none; border: 1px solid var(--border-hi); color: var(--text); border-radius: 6px; padding: 2px 9px; font-size: 11.5px; cursor: pointer; }
+  .sigBtn:hover { border-color: oklch(0.7 0.12 320); }
+  @media (max-width: 760px) {
+    .sigRow { grid-template-columns: 18px minmax(0, 1fr) max-content; }
+    .sigRow .sigWhen, .sigRow .sigLane { display: none; }
+    .sigRow .sigText { white-space: normal; grid-column: 2 / -1; }
+    .sigRow .sigBtn { grid-column: auto; }
+  }
   .tSection.folded .sName { color: oklch(0.6 0.03 var(--s-h, 260)); }
   .tSection:hover .sName { color: oklch(0.85 0.1 var(--s-h, 260)); }
   .tSection::after { content: ""; flex: 1; height: 1px;
@@ -3527,9 +3548,11 @@ function renderTasks(root, snap, f) {
     note.textContent = snap.cards.length
       ? "every card is hidden by the stale filter"
       : "no cards on this board";
+    root.appendChild(signalsSection());
     root.appendChild(note);
     return;
   }
+  root.appendChild(signalsSection());
   root.appendChild(taskSummaryLine(packs));
 
   const folds = sectionFolds();
@@ -3600,6 +3623,66 @@ function taskFamily(p, kids, folded, f, revealId) {
   }
   for (const [c, depth] of p.rows) if (depth) fam.appendChild(taskRow(c, depth, p, f));
   return fam;
+}
+
+/* What the outside world sent about THIS board and nobody has decided on yet — a Jira
+   assignment, a Slack line, a mail — one row each, at the top, so it is not missed. The board
+   nobody names shows the signals no board claims. Rows come from /api/boards/{id}/signals;
+   the section is drawn empty first and filled when they arrive, so the list never waits. */
+const SIGNAL_GLYPH = { slack: "#", email: "✉", jira: "⧉" };
+function signalsSection() {
+  const wrap = document.createElement("div");
+  wrap.className = "sigWrap";
+  wrap.id = "sigWrap";
+  wrap.hidden = true;
+  const forBoard = boardId;
+  api(`/api/boards/${encodeURIComponent(forBoard)}/signals`).then(rows => {
+    if (forBoard !== boardId || !rows || !rows.length) return;
+    const folds = sectionFolds();
+    const isFolded = folds.has("signals");
+    const head = document.createElement("div");
+    head.className = "tSection sigHead" + (isFolded ? " folded" : "");
+    head.id = "tsec-signals";
+    head.style.setProperty("--s-h", 320);
+    const unclaimed = rows.filter(r => r.matched === false).length;
+    head.innerHTML = `<span class="tCaret">▾</span><span class="sName">signals</span><span class="sCount">${rows.length}${unclaimed ? ` · ${unclaimed} for no board` : ""}</span><span class="sigOpen" title="the signals board">open the signals board ↗</span>`;
+    head.title = isFolded ? "click to open" : "click to fold";
+    head.addEventListener("click", ev => {
+      if (ev.target.classList.contains("sigOpen")) { ev.stopPropagation(); selectBoard("signals"); return; }
+      toggleSectionFold("signals"); refresh();
+    });
+    wrap.appendChild(head);
+    if (!isFolded) for (const r of rows) wrap.appendChild(signalRow(r));
+    wrap.hidden = false;
+  }).catch(() => {});
+  return wrap;
+}
+function signalRow(r) {
+  const el = document.createElement("div");
+  el.className = "sigRow";
+  el.dataset.id = r.id;
+  const kind = String(r.source_kind || "").toLowerCase();
+  const text = stripMd(String(r.reason || r.subject || r.title || "")).replace(/\s+/g, " ");
+  const who = String(r.author || "").replace(/@.*$/, "");
+  el.innerHTML = `
+    <span class="sigKind" title="${esc(kind || "signal")}">${esc(SIGNAL_GLYPH[kind] || "•")}</span>
+    <span class="sigWhen" title="${esc(fmtDateTime(r.created_at))}">${esc(age(r.created_at))}</span>
+    <span class="sigText" title="${esc(r.title)}">${esc(text)}${who ? ` <span class="sigWho">— ${esc(who)}</span>` : ""}</span>
+    <span class="sigLane">${esc(r.lane)}</span>
+    <button type="button" class="sigBtn" data-to="taken" data-conseq="moves the signal to taken — you are handling it; nothing is dispatched">take</button>
+    <button type="button" class="sigBtn" data-to="handled" data-conseq="moves the signal to handled — done with, no card made">handled</button>`;
+  el.addEventListener("click", () => { selectBoard("signals"); openSituationPage(r.id); });
+  el.querySelectorAll(".sigBtn").forEach(b => b.addEventListener("click", async ev => {
+    ev.stopPropagation();
+    if (!confirm(`${b.dataset.conseq}?`)) return;
+    try {
+      await api(`/api/cards/${r.id}/move`, { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ to_board_id: "signals", to_column_id: `signals:${b.dataset.to}` }) });
+      toast(`signal → ${b.dataset.to}`);
+      refresh();
+    } catch (e) { toast(e.message); }
+  }));
+  return el;
 }
 
 /* One quiet line above the list: the same six counts the section headers carry, so "is there

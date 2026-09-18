@@ -428,6 +428,77 @@ async def _report_times_first_and_last() -> None:
     assert row["first"] < row["last"]  # an edited item keeps when it was FIRST recorded
 
 
+def test_board_signals_route_by_key_and_fall_to_default(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    asyncio.run(_board_signals(tmp_path, monkeypatch))
+
+
+async def _board_signals(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    backend = _stack()
+    reg = tmp_path / "projects.json"
+    reg.write_text(json.dumps({"projects": [{"name": "airstop", "jira_key": "AIR", "path": "/x"}]}))
+    monkeypatch.setenv("KANBAN_PROJECTS_REGISTRY", str(reg))
+    signals = await backend.create_board(
+        Board(
+            id="signals",
+            name="signals",
+            columns=[Column(name="new"), Column(name="decide"), Column(name="handled")],
+        )
+    )
+    airstop = await backend.create_board(
+        Board(id="airstop", name="airstop", columns=[Column(name="todo")])
+    )
+    vlm = await backend.create_board(
+        Board(
+            id="vlm",
+            name="vlm",
+            columns=[Column(name="todo")],
+            ext={"kanban_pro.signal_keys": ["DESIGNDEV", "C0C1F3K6MGQ"]},
+        )
+    )
+    await backend.create_board(Board(id="default", name="default", columns=[Column(name="todo")]))
+    new, decide, handled = (c.id for c in signals.columns)
+
+    def sig(title: str, lane: str, **ext: object) -> Card:
+        return Card(
+            title=title, placements=[Placement(board_id="signals", column_id=lane)], ext=ext
+        )
+
+    await backend.create_card(
+        sig(
+            "[JIRA] Ivo assigned AIR-2940 to you",
+            decide,
+            **{"estes.signal": {"source_kind": "email"}},
+        )
+    )
+    await backend.create_card(
+        sig("#C0C1F3K6MGQ: k tomu bank id", decide, **{"estes.signal": {"source_kind": "slack"}})
+    )
+    await backend.create_card(sig("Re: DESIGNDEV-43 comments", new))
+    await backend.create_card(sig("Retrospektiva spoluprace", decide))
+    await backend.create_card(sig("[JIRA] AIR-1 done long ago", handled))
+    async with _client(backend) as client:
+        air = (await client.get("/api/boards/airstop/signals")).json()
+        vl = (await client.get("/api/boards/vlm/signals")).json()
+        dflt = (await client.get("/api/boards/default/signals")).json()
+        own = (await client.get("/api/boards/signals/signals")).json()
+    assert [r["title"] for r in air] == [
+        "[JIRA] Ivo assigned AIR-2940 to you"
+    ]  # handled lane excluded
+    assert (
+        air[0]["source_kind"] == "email"
+        and air[0]["lane"] == "decide"
+        and air[0]["matched"] is True
+    )
+    assert sorted(r["title"] for r in vl) == [
+        "#C0C1F3K6MGQ: k tomu bank id",
+        "Re: DESIGNDEV-43 comments",
+    ]
+    assert [r["title"] for r in dflt] == ["Retrospektiva spoluprace"]  # only what no board claims
+    assert dflt[0]["matched"] is False
+    assert own == []
+    assert airstop.id == "airstop" and vlm.id == "vlm"
+
+
 def test_resolve_need_in_place() -> None:
     asyncio.run(_resolve_need())
 
