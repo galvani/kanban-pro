@@ -427,6 +427,29 @@
   #chatHide { margin-left: auto; }
   #chatHost { flex: 1; min-height: 0; display: flex; padding: 6px; }
   #chatHost deep-chat { flex: 1; }
+  .cdAsks { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px; }
+  .cdAsks button { padding: 3px 10px; border-radius: 20px; font-size: 11.5px; cursor: pointer; color: var(--dim);
+    border: 1px solid oklch(0.32 0.02 260); background: oklch(0.22 0.012 260); }
+  .cdAsks button:hover { color: var(--text); border-color: var(--accent); }
+  #chatTray { flex: none; max-height: 42%; overflow-y: auto; margin: 0 6px 6px; padding: 8px 10px 6px; border-radius: 10px;
+    border: 1px solid oklch(0.32 0.02 260); background: oklch(0.21 0.012 260); }
+  #chatTray[hidden] { display: none; }
+  .trayHead { display: flex; align-items: center; gap: 8px; font-size: 10.5px; font-weight: 800; letter-spacing: .05em;
+    text-transform: uppercase; color: var(--dim); margin-bottom: 6px; }
+  .trayHead button { margin-left: auto; padding: 2px 8px; border-radius: 20px; font-size: 10.5px; cursor: pointer; color: var(--dim);
+    border: 1px solid oklch(0.32 0.02 260); background: none; text-transform: none; letter-spacing: 0; }
+  .trayHead button:hover, .trayHead button.on { color: var(--text); border-color: var(--accent); }
+  .trayRow { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 7px; cursor: pointer; }
+  .trayRow:hover { background: oklch(0.27 0.02 260); }
+  .trayRow .sp-treeIcon { width: 16px; height: 16px; }
+  .trayTitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; }
+  .trayTitle small { color: var(--accent); font-family: var(--mono); font-weight: 700; margin-right: 6px; }
+  .traySays { font-size: 11px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; grid-column: 2 / -1; }
+  .trayLane { font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 20px; white-space: nowrap;
+    background: oklch(0.32 0.06 var(--lane-h, 260) / 0.55); color: oklch(0.86 0.1 var(--lane-h, 260)); }
+  #board.tasksView .tRow.chatRef, #board.tasksView .tFam.chatRef { box-shadow: inset 3px 0 0 oklch(0.72 0.14 250); }
+  body.chatFocus #board.tasksView .tFam:not(.chatPick) { display: none; }
+  body.chatFocus #board.tasksView .tSection { opacity: .5; }
   .chatLive { flex: none; max-height: 190px; overflow-y: auto; margin-top: 6px; padding: 8px 10px; border-radius: 8px;
     border: 1px solid var(--border-hi); background: oklch(0.2 0.012 260); font-size: 11.5px; }
   .chatLiveHead { display: flex; align-items: center; gap: 6px; font-weight: 700; color: var(--dim); margin-bottom: 4px; }
@@ -2056,7 +2079,13 @@
     <button type="button" id="chatBoardBtn" class="cdBtn" title="switch to the board-wide thread">board</button>
     <button type="button" id="chatHide" class="cdBtn" title="collapse the chat">›</button>
   </div>
+  <div class="cdAsks" id="chatAsks">
+    <button type="button" data-ask="What do I need to do on this board right now? Name the cards.">what do I need to do?</button>
+    <button type="button" data-ask="What is stuck on this board, and why? Name the cards.">what's stuck?</button>
+    <button type="button" data-ask="What changed on this board in the last 24 hours? Name the cards.">what changed today?</button>
+  </div>
   <div id="chatHost"></div>
+  <div id="chatTray" hidden></div>
 </aside>
 <button type="button" id="chatRail" hidden title="chat with verde">💬</button>
 <!-- type="module" is load-bearing: the bundle ends in an `export`, so a classic script dies
@@ -3992,6 +4021,7 @@ function chatElement(key, recover) {
       while (i > 0 && msgs[i - 1].role !== "user") i--;
       const reply = msgs.slice(i).map(m => m.text).join("\n\n");
       signals.onResponse({ text: reply || "(the reply carried no text)" });
+      if (dc.closest("#chatHost")) chatTrayFromMessages(key, msgs);
     } catch (e) {
       signals.onResponse({ error: (e.message || "chat failed") + " — recovering the thread in 10s…" });
       if (recover) setTimeout(recover, 10000);
@@ -4043,9 +4073,10 @@ async function mountChat(host, key) {
   host.dataset.chatKey = key;
   // recover only if this host still shows this thread — the user may have switched targets
   const dc = chatElement(key, () => { if (host.dataset.chatKey === key) mountChat(host, key); });
-  let busy = false;
+  let busy = false, hist = null;
   try {
     const h = await api(`/api/verde/chat/${encodeURIComponent(key)}`);
+    hist = h;
     if (h.offline) dc.introMessage = { text: "⚠ verde's opencode is unreachable right now — this thread and its history return once it is back." };
     if ((h.messages || []).length) dc.history = h.messages;
     busy = !!h.busy;
@@ -4053,6 +4084,7 @@ async function mountChat(host, key) {
   if (superseded()) return;
   host.innerHTML = "";
   host.appendChild(dc);
+  if (host.id === "chatHost") chatTrayFromMessages(key, (hist && hist.messages) || []);
   // a turn started elsewhere (another tab, a reload mid-answer) ends without this page ever
   // being told — so while the thread is busy, keep asking, and remount once it is quiet
   if (!busy) return;
@@ -4114,11 +4146,79 @@ function openChatDock(key, label) {
   mountChat($("chatHost"), key);
 }
 
+/* Cards verde names in an answer: any id, id prefix or ticket key in his text that exists on
+   this board. Rendered as a tray under the thread, lit in the list, and optionally the list
+   is narrowed to them. */
+function chatRefsFrom(text) {
+  const cards = dashCards || [];
+  const byId = new Map(cards.map(c => [c.id, c]));
+  const byKey = new Map();
+  for (const c of cards) {
+    const k = ((c.ext || {}).jira || {}).key || (String(c.title).match(/\b([A-Z]{2,}-\d+)\b/) || [])[1];
+    if (k && !byKey.has(k)) byKey.set(k, c);
+  }
+  const out = [], seen = new Set();
+  const add = c => { if (c && !seen.has(c.id)) { seen.add(c.id); out.push(c); } };
+  for (const tok of String(text || "").match(/\b[a-z0-9]{8,32}\b|\b[A-Z][A-Z0-9]+-\d+\b/g) || []) {
+    if (byId.has(tok)) { add(byId.get(tok)); continue; }
+    if (/^[A-Z]/.test(tok)) { add(byKey.get(tok)); continue; }
+    if (tok.length >= 8) add(cards.find(c => c.id.startsWith(tok)));
+  }
+  return out;
+}
+let chatFocusOn = false;
+function renderChatTray(refs) {
+  const tray = $("chatTray");
+  if (!tray) return;
+  document.querySelectorAll("#board .chatRef").forEach(el => el.classList.remove("chatRef"));
+  if (!refs.length) { tray.hidden = true; if (chatFocusOn) setChatFocus(false, []); return; }
+  tray.innerHTML = `<div class="trayHead">verde named ${refs.length} card${refs.length === 1 ? "" : "s"}
+      <button type="button" id="trayFocus" class="${chatFocusOn ? "on" : ""}">${chatFocusOn ? "show all" : "only these"}</button></div>` +
+    refs.map(c => {
+      const v = taskVerdict(c), col = cardColumn(c) || {};
+      const st = spNodeState({ card: c, lane: { name: col.name, category: col.category } }, null);
+      const key = ((c.ext || {}).jira || {}).key || (String(c.title).match(/\b([A-Z]{2,}-\d+)\b/) || [])[1] || "";
+      return `<div class="trayRow" data-id="${esc(c.id)}" style="--st-h:${st.hue}">${spStatusIcon(st.icon, "sp-treeIcon")}
+        <span class="trayTitle">${key ? `<small>${esc(key)}</small>` : ""}${esc(c.title)}</span>
+        <span class="trayLane" style="--lane-h:${laneHue(col)}">${esc(col.name || "?")}</span>
+        <span class="traySays"><b>${esc(v.label)}</b>${v.text ? ` · ${esc(v.text)}` : ""}</span></div>`;
+    }).join("");
+  tray.hidden = false;
+  const lit = id => document.querySelector(`#board .tRow[data-id="${CSS.escape(id)}"]`);
+  refs.forEach(c => { const row = lit(c.id); if (row) row.classList.add("chatRef"); });
+  tray.querySelectorAll(".trayRow").forEach(r => {
+    r.onclick = () => openSituationPage(r.dataset.id);
+    r.onmouseenter = () => { const row = lit(r.dataset.id); if (row) { row.classList.add("chatLit"); row.scrollIntoView({ block: "nearest" }); } };
+    r.onmouseleave = () => { const row = lit(r.dataset.id); if (row) row.classList.remove("chatLit"); };
+  });
+  $("trayFocus").onclick = () => setChatFocus(!chatFocusOn, refs);
+  if (chatFocusOn) setChatFocus(true, refs);
+}
+function setChatFocus(on, refs) {
+  chatFocusOn = on;
+  document.body.classList.toggle("chatFocus", on);
+  document.querySelectorAll("#board .tFam.chatPick").forEach(el => el.classList.remove("chatPick"));
+  if (on) for (const c of refs) {
+    const row = document.querySelector(`#board .tRow[data-id="${CSS.escape(c.id)}"]`);
+    const fam = row && row.closest(".tFam"); if (fam) fam.classList.add("chatPick");
+  }
+  const b = $("trayFocus"); if (b) { b.textContent = on ? "show all" : "only these"; b.classList.toggle("on", on); }
+}
+let lastChatRefs = [];
+function chatTrayFromMessages(key, msgs) {
+  if (key !== "board" && key !== chatTarget.key) return;
+  const ai = (msgs || []).filter(m => m.role === "ai");
+  lastChatRefs = ai.length ? chatRefsFrom(ai[ai.length - 1].text) : [];
+  renderChatTray(lastChatRefs);
+}
 function initChatDock() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(CHAT_DOCK_KEY)) || {}; } catch {}
   chatTarget = { key: saved.key || "board", label: saved.label || "board" };
-  chatOpen = !!saved.open;
+  chatOpen = saved.open == null ? window.innerWidth >= 1500 : !!saved.open;
+  $("chatAsks").querySelectorAll("[data-ask]").forEach(b => {
+    b.onclick = () => { const dc = $("chatHost").querySelector("deep-chat"); if (dc && dc.submitUserMessage) dc.submitUserMessage({ text: b.dataset.ask }); };
+  });
   $("chatTargetLbl").textContent = chatTarget.label;
   $("chatHide").onclick = () => setChatOpen(false);
   $("chatRail").onclick = () => { setChatOpen(true); mountChat($("chatHost"), chatTarget.key); };
