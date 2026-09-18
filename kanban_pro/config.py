@@ -189,6 +189,8 @@ def _build_jira_route(
         poll_minutes=site.poll_minutes,
         adapter="jira",
         writes=frozenset(writes),
+        kind=str(spec.get("kind") or "external"),
+        site=base_url.split("//", 1)[-1].rstrip("/"),
     )
 
 

@@ -81,6 +81,10 @@ class Route:
     #: lists as `ext["_route"]`, so a picker can tell a remote read-only board from a native one
     adapter: str = "remote"
     writes: frozenset[str] = frozenset()
+    #: whose board it is — `customer` (ours to work), `client` (the end client's own tracker,
+    #: never to be touched casually) or anything the route names; the picker groups by it
+    kind: str = "external"
+    site: str = ""
 
 
 def _relations_store(backend: Any) -> Any:
@@ -200,6 +204,8 @@ class RoutingBackend:
                     "adapter": route.adapter,
                     "writes": sorted(route.writes),
                     "readonly": not route.writes,
+                    "kind": route.kind,
+                    "site": route.site,
                 }
                 out.append(board)
         return out

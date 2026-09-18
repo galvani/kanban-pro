@@ -128,7 +128,13 @@ async def _list_boards_spans() -> None:
     ids = [b.id for b in boards]
     assert ids == ["default", "REM"]  # default first
     assert "_route" not in boards[0].ext
-    assert boards[1].ext["_route"] == {"adapter": "remote", "writes": [], "readonly": True}
+    assert boards[1].ext["_route"] == {
+        "adapter": "remote",
+        "writes": [],
+        "readonly": True,
+        "kind": "external",
+        "site": "",
+    }
 
 
 def test_board_addressed_call_reaches_the_right_backend() -> None:

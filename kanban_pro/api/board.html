@@ -97,8 +97,8 @@
   .bmTag { flex: none; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
            padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--dim); }
   .bmTag.customer { color: oklch(0.8 0.12 150); border-color: oklch(0.5 0.1 150); }
-  .bmTag.jira { color: oklch(0.8 0.1 250); border-color: oklch(0.5 0.1 250); }
-  .bmTag.ro { color: var(--warn); border-color: oklch(0.55 0.12 70); }
+  .bmTag.client { color: var(--danger); border-color: oklch(0.55 0.15 25); background: oklch(0.3 0.08 25 / 0.5); }
+  .bmTag.external { color: oklch(0.8 0.1 250); border-color: oklch(0.5 0.1 250); }
   #boardPickerTag { margin-left: 6px; }
   /* --- cross-board search --------------------------------------------------------------
      The board answers "what is in this lane". Nothing answered "where did that card go", and
@@ -2867,30 +2867,37 @@ function toggleFavBoard(id) {
   renderBoardPicker();
 }
 
-/* What a board IS, for the picker and the header: a native board is internal unless its ext
-   says `kanban_pro.kind: customer`; a routed one carries `_route` from the routing layer and is
-   an external tracker, read-only when the route may write nothing there. Two boards can share
-   a name (a native "VLM" beside the Jira project VLM) — the group and the tag are what tell
-   them apart. */
-const BOARD_GROUPS = ["Customer", "Internal", "External"];
+/* WHOSE board it is, for the picker and the header — never how it is wired. A native board
+   is internal unless its ext says `kanban_pro.kind: customer`; a routed one carries `_route`
+   from the routing layer with the kind its route declares: `customer` for the customer's own
+   Jira project, `client` for the END client's tracker, the one nobody touches casually. The
+   transport (jira, the site, read-only) is on hover. Two boards can share a name (a native
+   "VLM" beside the Jira project VLM) — the group and the tag are what tell them apart. */
+const BOARD_GROUPS = ["Customer", "End client", "Internal", "External"];
 const BOARD_KIND_EXT = "kanban_pro.kind";
+const BOARD_KINDS = {
+  customer: { group: "Customer", tag: "customer", cls: "customer" },
+  client: { group: "End client", tag: "end client", cls: "client" },
+  internal: { group: "Internal", tag: "internal", cls: "" },
+  external: { group: "External", tag: "external", cls: "external" },
+};
 function boardKind(b) {
   const route = (b.ext || {})._route;
+  const kind = String(route ? (route.kind || "external") : ((b.ext || {})[BOARD_KIND_EXT] || "internal")).toLowerCase();
+  const k = { ...(BOARD_KINDS[kind] || BOARD_KINDS.external) };
   if (route) {
-    const ro = route.readonly;
-    return { group: "External", tag: `${route.adapter}${ro ? " · ro" : ""}`, cls: `jira${ro ? " ro" : ""}` };
-  }
-  const kind = String((b.ext || {})[BOARD_KIND_EXT] || "internal").toLowerCase();
-  return kind === "customer" ? { group: "Customer", tag: "customer", cls: "customer" }
-                             : { group: "Internal", tag: "internal", cls: "" };
+    if (route.readonly) k.tag += " · ro";
+    k.title = `${route.adapter}${route.site ? " · " + route.site : ""} · ${route.readonly ? "read-only" : "writes: " + (route.writes || []).join(", ")}`;
+  } else k.title = "native board";
+  return k;
 }
-function boardTag(b) { const k = boardKind(b); return `<span class="bmTag ${k.cls}">${esc(k.tag)}</span>`; }
+function boardTag(b) { const k = boardKind(b); return `<span class="bmTag ${k.cls}" title="${esc(k.title)}">${esc(k.tag)}</span>`; }
 
 function renderBoardPicker() {
   const cur = allBoards.find(b => b.id === boardId);
   $("boardPickerLbl").textContent = cur ? cur.name : "board";
   const tag = $("boardPickerTag");
-  if (cur) { const k = boardKind(cur); tag.textContent = k.tag; tag.className = `bmTag ${k.cls}`; tag.hidden = false; }
+  if (cur) { const k = boardKind(cur); tag.textContent = k.tag; tag.title = k.title; tag.className = `bmTag ${k.cls}`; tag.hidden = false; }
   else tag.hidden = true;
   const favs = favBoards();
   const fav = allBoards.filter(b => favs.has(b.id));
