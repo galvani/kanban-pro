@@ -3924,9 +3924,13 @@ function famHeader(p, kids, f) {
   const chatB = el.querySelector(".tChatBtn");
   const mentionB = el.querySelector(".tMentionBtn");
   if (mentionB) mentionB.addEventListener("click", ev => { ev.stopPropagation(); addChatMention(card); });
-  if (chatB) chatB.addEventListener("click", ev => {
+  // a card thread lives only with its situation page open: the list is the board's, and a
+  // dock pinned to a card while you read the board reads as the board's own thread
+  if (chatB) chatB.addEventListener("click", async ev => {
     ev.stopPropagation();
-    openChatDock(card.id, shortRef(card.title) || card.id.slice(0, 8));
+    await openSituationPage(card.id);
+    setChatOpen(true);
+    mountChat($("chatHost"), card.id);
   });
   const detailB = el.querySelector(".sp-detailIcon");
   if (detailB) detailB.addEventListener("click", ev => { ev.stopPropagation(); openCard(card.id); });
@@ -8164,6 +8168,12 @@ function closeSituationPage() {
   spStopLiveTail();
   document.body.classList.remove("spOpen");
   $("spPage").hidden = true;
+  if (chatTarget.key !== "board") {
+    chatTarget = { key: "board", label: "board" };
+    $("chatTargetLbl").textContent = "board";
+    try { localStorage.setItem(CHAT_DOCK_KEY, JSON.stringify({ open: chatOpen, ...chatTarget })); } catch {}
+    if (chatOpen) mountChat($("chatHost"), "board");
+  }
   writeRoute();
 }
 
