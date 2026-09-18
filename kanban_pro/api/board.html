@@ -5967,6 +5967,7 @@ async function openCard(id, opts = {}) {
   // stamps anywhere — the honest degrade, and the same shape as "this card has no events yet".
   reportTimes = new Map(Object.entries(times));
   const card = d.card;
+  noteVisit(card);
   /* Identity reads as [kind] KEY · lane, with the raw id demoted to the right-hand corner.
      `card.id` is often a 32-hex uuid: as the headline it told you nothing, and the ticket key —
      the thing every other system calls this work — was buried mid-title. */
@@ -7591,9 +7592,33 @@ function closeSearch() {
   searchRows = []; searchDisplay = []; searchAt = -1; searchFolded = true; lastSearchData = null;
 }
 
+const RECENT_MAX = 10;
+function noteVisit(card) {
+  const col = cardColumn(card) || {};
+  const place = (card.placements || [])[0] || {};
+  const bid = place.board_id || boardId;
+  const key = ((card.ext || {}).jira || {}).key || (card.title.match(/\b([A-Z]{2,}-\d+)\b/) || [])[1] || "";
+  const entry = { id: card.id, board_id: bid, board: boardNames.get(bid) || bid, key, title: card.title,
+                  lane: col.name || "", at: new Date().toISOString() };
+  const rest = prefGet("recent_cards", []).filter(v => v && v.id !== card.id);
+  prefSet("recent_cards", [entry, ...rest].slice(0, RECENT_MAX));
+}
+function showRecents() {
+  const recent = prefGet("recent_cards", []).filter(v => v && v.id);
+  if (!recent.length) { closeSearch(); return; }
+  searchRows = recent.map(v => ({ ...v, updated_at: v.at }));
+  searchAt = 0;
+  searchDisplay = [];
+  const p = $("sPanel");
+  p.innerHTML = `<div class="sBoardHead">recently opened</div>` + searchRows.map((r, i) => {
+    searchDisplay.push({ type: "row", r });
+    return searchRowHtml({ ...r, title: `${r.title}`, board: r.board }, i, false).replace('<div class="sMeta">', `<div class="sMeta"><b>${esc(r.board)}</b>`);
+  }).join("");
+  p.hidden = false;
+}
 async function runSearch() {
   const q = $("q").value.trim();
-  if (!q) { closeSearch(); return; }
+  if (!q) { showRecents(); return; }
   const seq = ++searchSeq;
   let d;
   try { d = await api(`/api/search?q=${encodeURIComponent(q)}`); }
@@ -7733,7 +7758,7 @@ $("q").addEventListener("input", () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(runSearch, 140);   // a full scan is ~30ms; this is for the network
 });
-$("q").addEventListener("focus", () => { if ($("q").value.trim()) runSearch(); });
+$("q").addEventListener("focus", () => { if ($("q").value.trim()) runSearch(); else showRecents(); });
 $("q").addEventListener("keydown", ev => {
   if (ev.key === "ArrowDown") { ev.preventDefault(); moveSearch(1); }
   else if (ev.key === "ArrowUp") { ev.preventDefault(); moveSearch(-1); }
@@ -7943,6 +7968,7 @@ async function fetchAndRenderSituationPage(cardId) {
   if (pageCardId !== cardId) return;              // navigated away while this was in flight
   reportTimes = new Map(Object.entries(times || {}));   // see the note on this module var at its declaration
   const card = d.card, ext = card.ext || {}, claim = d.claim || ext._claim;
+  noteVisit(card);
   let logTail = [];
   if (spDeriveSituation(card, ext, claim) === "running") {
     try {
