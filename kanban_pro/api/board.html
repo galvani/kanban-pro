@@ -760,6 +760,16 @@
   .idHash { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono);
             font-size: 11px; color: oklch(0.5 0.01 260); cursor: pointer; }
   .idHash:hover { color: oklch(0.78 0.01 260); }
+  /* parts of the card detail the situation page already carries: faded, still usable */
+  #cardDlg .covered { opacity: .38; filter: saturate(.3); transition: opacity .15s, filter .15s; }
+  #cardDlg .covered:hover, #cardDlg .covered:focus-within { opacity: 1; filter: none; }
+  .covTag { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 1px 8px;
+            border-radius: 999px; font: 600 10.5px/1.6 var(--ui, inherit); letter-spacing: 0; text-transform: none;
+            vertical-align: middle; cursor: pointer; white-space: nowrap;
+            color: oklch(0.8 0.1 150); background: oklch(0.76 0.14 150 / .12); border: 1px solid oklch(0.76 0.14 150 / .35); }
+  .covTag.part { color: oklch(0.82 0.11 75); background: oklch(0.8 0.13 75 / .1); border-color: oklch(0.8 0.13 75 / .35); }
+  .covTag:hover { filter: brightness(1.2); }
+  #dlgTabs button.covered { opacity: .45; }
   #cardDlg h3 { font-size: 19px; font-weight: 800; line-height: 1.28; margin: 11px 0 0;
                 color: oklch(0.97 0.005 260); text-wrap: pretty; }
   /* the facts strip (renderFactsStrip): ticket/estimate/MR/branch/spent, one row, always
@@ -5659,6 +5669,76 @@ $("dlgSpecTa").onkeydown = ev => {
   if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); saveEdit(); }
 };
 
+// what the situation page already carries; keep in step with every section that moves
+const COVERED = [
+  { sel: "#dlgFacts", block: "links", name: "Links + Numbers", full: true },
+  { sel: "#dlgJourney", block: "trail", name: "Trail", full: true },
+  { sel: "#dlgStatus", block: null, name: "masthead", missing: "the status sentence; only the verdict pill is there" },
+  { sel: "#dlgAttention", block: "blocker", name: "Blocked / Decision", missing: "a non-blocking flag (warn/info)" },
+  { sel: "#dlgAssignees", block: null, name: "masthead", missing: "the assign picker" },
+  { sel: "#dlgFlow", block: "signoff", name: "Sign-off", missing: "lane moves outside the review situation" },
+  { sec: "overview", block: "brief", name: "Brief + Links + Numbers", missing: "the composed digest" },
+  { sec: "checks", block: "verification", name: "Verification", full: true },
+  { sec: "questions", block: "record", name: "Decision + Record", full: true },
+  { sec: "findings", block: "work", name: "Findings & plan", full: true },
+  { sec: "plan", block: "work", name: "Findings & plan", full: true },
+  { sec: "needs", block: "work", name: "Findings & plan + On your desk", full: true },
+  { sec: "analysis_log", block: "record", name: "Record", full: true },
+  { sec: "verdict", block: null, name: "Outcome / Sign-off", full: true },
+  { sec: "about", block: "brief", name: "Brief", full: true },
+  { sec: "handoff", block: "links", name: "Links + Sign-off", missing: "worktree, commit, notes for the next step" },
+  { rail: "Relations", block: "family", name: "Family", full: true },
+  { rail: "Source", block: "footer", name: "Footer", full: true },
+  { rail: "State", block: null, name: "masthead", missing: "priority and scheme" },
+  { rail: "Timing", block: null, name: "masthead", missing: "exact created/updated times" },
+  { rail: "Build", block: "links", name: "Links", missing: "worktree and commit" },
+  { tab: "spec", block: "brief", name: "Brief", missing: "editing the spec" },
+  { tab: "comments", block: "comments", name: "Comments", full: true },
+  { tab: "chat", block: null, name: "💬 on the page", full: true },
+  { tab: "activity", block: "trail", name: "Trail", missing: "every event; Trail has lane visits and runs only" },
+  { tab: "session", block: "live", name: "Live", missing: "the full log; Live has the last lines while running" },
+];
+
+function markCoveredInModal(cardId) {
+  const dlg = $("cardDlg");
+  dlg.querySelectorAll(".covTag").forEach(t => t.remove());
+  dlg.querySelectorAll(".covered").forEach(el => el.classList.remove("covered"));
+  const tag = c => {
+    const t = document.createElement("span");
+    t.className = "covTag" + (c.full ? "" : " part");
+    t.textContent = c.full ? `on situation page · ${c.name} ↗` : `partly on situation page · ${c.name} ↗`;
+    t.title = c.full ? "the situation page already shows this; click to open it there"
+                     : `the situation page shows this in ${c.name}; still missing: ${c.missing}`;
+    t.onclick = async ev => {
+      ev.stopPropagation();
+      $("cardDlg").close();
+      await openSituationPage(cardId);
+      const b = c.block && document.querySelector(`#spBlocks [data-block-id="${c.block}"]`);
+      if (b) b.scrollIntoView({ block: "start", behavior: "smooth" });
+    };
+    return t;
+  };
+  for (const c of COVERED) {
+    let host = null, head = null;
+    if (c.sel) { host = $(c.sel.slice(1)); head = host; }
+    else if (c.sec) { host = dlg.querySelector(`.reportSec[data-sec="${c.sec}"]`); head = host && host.querySelector("h4"); }
+    else if (c.rail) {
+      host = [...dlg.querySelectorAll("#dlgReportSide .sideCard")].find(n => (n.querySelector("h5") || {}).textContent === c.rail);
+      head = host && host.querySelector("h5");
+    } else if (c.tab) {
+      const b = $("dlgTabs").querySelector(`[data-tab="${c.tab}"]`);
+      if (b) {
+        b.classList.toggle("covered", !!c.full);
+        b.title = (c.full ? "on the situation page: " : "partly on the situation page: ") + c.name + (c.missing ? ` (missing: ${c.missing})` : "");
+      }
+      continue;
+    }
+    if (!host || !head || !host.textContent.trim()) continue;
+    if (c.full) host.classList.add("covered");
+    if (head === host) host.prepend(tag(c)); else head.appendChild(tag(c));
+  }
+}
+
 /** `opts.tab` / `opts.role` deep-link into a pane — the dashboard's ACTIVE RUNS uses it to drop
     you straight into the running agent's session log instead of the report tab. */
 async function openCard(id, opts = {}) {
@@ -6096,6 +6176,7 @@ async function openCard(id, opts = {}) {
   // AFTER renderTabs: it may have overridden the requested tab (a tab with no content falls back
   // to the report), and the URL must say where you ACTUALLY are, not where you asked to be.
   writeRoute();
+  markCoveredInModal(id);
 }
 $("dlgClose").onclick = () => $("cardDlg").close();
 $("dlgPageBtn").onclick = () => {
