@@ -185,7 +185,9 @@ def _signal_tokens(board: Board, registry: Mapping[str, list[str]]) -> list[str]
 def _signal_matches(text: str, tokens: list[str]) -> bool:
     for tok in tokens:
         if tok.isupper() and tok.isalpha():  # a ticket key: AIR, DESIGNDEV — never a channel id
-            if re.search(rf"\b{re.escape(tok)}-\d+\b", text):
+            if re.search(
+                rf"\b{re.escape(tok)}-[A-Z0-9]+\b", text
+            ):  # Sentry short ids: DISCUSSION-1Z
                 return True
         elif re.search(rf"(?<![\w-]){re.escape(tok)}(?![\w-])", text, re.IGNORECASE):
             return True
