@@ -143,7 +143,7 @@ You administer it — workers only follow it.
 - `archive_stale(board_id, days?, categories?, dry_run?)` — Archive cards on this board that nobody has touched in `days`, and report which.
 - `capabilities(board_id?)` — Per-capability fulfilment: `native`, `polyfilled`, or `unavailable` (SPEC decision 2).
 - `card_outline(card_id)` — The card with its bulk removed and NAMED — use this when you must be certain you have
-- `card_part(card_id, part)` — One piece `card_outline` withheld: `check:<key>` or `work_report:<section>`.
+- `card_part(card_id, part)` — One piece `card_outline` withheld: `check:<key>`, `work_report:<section>`, or `spend`.
 - `claim_card(card_id, ttl_seconds?, owner?)` — Atomically lease a card so no other agent picks it up (visible in list_work).
 - `clear_attention(card_id, resolution?)` — Clear a card's attention flag (question answered / decision made). Put the
 - `clear_flow(board_id)` — Drop a board's workflow entirely — it becomes free-roam (any move allowed).

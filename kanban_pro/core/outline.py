@@ -206,7 +206,9 @@ def card_part(card: Card, part: str) -> dict[str, Any]:
             f"no work_report section {name!r}; sections are: {', '.join(avail) or '(none)'}"
         )
 
-    raise KeyError(f"unknown part {part!r} — expected 'check:<key>' or 'work_report:<section>'")
+    raise KeyError(
+        f"unknown part {part!r} — expected 'check:<key>', 'work_report:<section>' or 'spend'"
+    )
 
 
 #: Every name `project_cards` accepts as a path ROOT — the canonical Card's own fields, read

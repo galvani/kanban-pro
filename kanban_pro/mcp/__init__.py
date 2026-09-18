@@ -85,6 +85,7 @@ from kanban_pro.core.outline import card_receipt as _card_receipt
 from kanban_pro.core.polling import run_poller
 from kanban_pro.core.presets import PRESETS, build_preset_board
 from kanban_pro.core.retention import stale_cards
+from kanban_pro.core.spend import card_spend
 from kanban_pro.core.verification import CHECK_GATE_EXT_KEY
 from kanban_pro.core.work_report import (
     WORK_REPORT_SCHEMA,
@@ -665,11 +666,17 @@ async def card_outline(card_id: str) -> dict[str, Any]:
 
 @mcp.tool(annotations=_RO, structured_output=False)
 async def card_part(card_id: str, part: str) -> dict[str, Any]:
-    """One piece `card_outline` withheld: `check:<key>` or `work_report:<section>`.
+    """One piece `card_outline` withheld: `check:<key>`, `work_report:<section>`, or `spend`.
+
+    `spend` is what the card has cost so far, read live from the model proxy's log: every run
+    per role with tokens (fresh, cached, completion), model time and a list-price-equivalent
+    cost. Killed runs count; `source` is null when the log is not reachable.
 
     An unknown part is an ERROR naming what is available, never an empty answer — "there is
     nothing there" and "I could not see it" must not look alike."""
     card = await _call((await _get_backend()).get_card(card_id))
+    if part == "spend":
+        return (await asyncio.to_thread(card_spend, card.id)).model_dump(mode="json")
     return _card_part(card, part)
 
 
