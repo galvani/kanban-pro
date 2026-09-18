@@ -318,6 +318,16 @@ or carries its own one-off flow inline in `ext["kanban_pro.flow"]`. A column nam
 edge stays free, so you can keep an ad-hoc lane without governing it. **No flow at all →
 the whole board is free-roam:** enforcement is opt-in and never appears uninvited.
 
+A board may also declare **named routes**: alternative workflows over the same columns, for
+work that takes a shorter path than the default. `set_route("b1", "no-customer", {...})`
+declares one with the same shape as `set_flow`; a card follows it with
+`ext["kanban_pro.route"] = "no-customer"`, `list_transitions` reports the name in `route`, and
+the board page shows it on the card with a selector while the card still rests in a backlog
+lane. A route governs only the lanes it names, exactly like the flow, so a lane is shut out
+of a route by listing it as a key with no out-edges and never as a target. A card naming a
+route the board does not declare cannot move at all until the name is fixed or the route
+declared — it never falls back to the default. `set_route(..., {})` drops a route.
+
 Agents never guess — `list_transitions` (and every item `list_work` returns) carries the
 card's legal moves. An illegal move is refused; `force=true` performs it anyway and
 stamps `forced: true` on the event. Overrides are always allowed, never silent.

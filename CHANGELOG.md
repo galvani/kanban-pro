@@ -16,6 +16,7 @@ you need stability.
 ## [Unreleased]
 
 ### Added
+- Named routes: `board.routes` + `set_route`, a card follows one via `ext["kanban_pro.route"]`; enforced on `move_card`, reported by `list_transitions.route`, shown and set on the board page.
 
 - `board.ext["human_gates"]` is enforced, not only drawn: on a card resting in a gate column,
   `clear_attention` and `answer_work_report_question` are refused for a non-human actor, and a

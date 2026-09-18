@@ -269,7 +269,13 @@ class BoardFlow(BaseModel):
 
 
 class Board(BaseModel):
-    """A container of columns + its label registry + its workflow."""
+    """A container of columns + its label registry + its workflow.
+
+    `extra="allow"`: the board is one JSON document, and a process running an older model
+    that reads and re-saves it would otherwise drop every field it does not know.
+    """
+
+    model_config = ConfigDict(extra="allow")
 
     id: str = Field(default_factory=_new_id)
     name: str

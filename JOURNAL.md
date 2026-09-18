@@ -1,5 +1,34 @@
 # kanban-pro — Journal
 
+## 2026-09-18 — a card names its route; the board declares the routes
+
+Jan wanted his own work — no ticket, no customer, no estimate to agree — to skip the
+customer ceremony *visibly*: *"for me it is a black box, i don't know what flow the task
+goes."* A boolean on the card (verde's `local_epic` key) hid the path inside the
+dispatcher; lanes are the only thing a person can see. His decision: routes are named sets
+declared on the board, never stages picked per task.
+
+`Board.routes` sits beside `flow`, each a `BoardFlow` over the same columns, administered by
+`set_route`. A card carrying `ext["kanban_pro.route"]` is held to that route's edges instead
+of the board flow; `list_transitions` reports the name in `route`. A name the board does not
+declare refuses every move — falling back to the default would put the card on exactly the
+path its route was meant to skip — and the transitions query returns no options with the
+reason in `note`. The column-delete cascade strips route edges as it strips flow edges.
+
+A trap worth writing down: a flow governs only the columns it names, so a route that merely
+omits `estimate` leaves that lane FREE to enter. A lane is shut out of a route by listing it
+as a dead key — a source with no out-edges, never a target. Whoever materialises a route
+from a diff (verde) writes those keys; a person never should.
+
+On the board page: a route chip on the tile (the warning style when the board lacks the
+name), a `route` selector in the situation page's facts row while the card rests in a
+triage/backlog/unstarted lane, the next-step strip and the journey road computed from the
+card's route, and the estimate pay chip skipped for a route with no edge into `estimate`.
+`Board` now keeps unknown fields (`extra="allow"`), so a process on an older model that
+reads and re-saves a board no longer drops a field it does not know — the MCP service still
+runs the previous code until the next gateway recreate, and until then a route declared on a
+live board would not survive that process's next board write.
+
 ## 2026-09-16 — a name the ticket lacks is looked up among the project's people
 
 Jan: *"⚠️ @Ivo matched nobody on AIR-2957 — the comment is up but notified nobody"*. The

@@ -3013,6 +3013,7 @@ function computePayGaps(snap) {
     if (!exposed) continue;
     const fam = family(c.id);
     if (fam.some(isLocalEpicWork)) continue;
+    if (fam.some(k => routeSkipsEstimate(k, snap.board))) continue;
     if (!has(fam, "estimate-approved")) out.set(c.id, PAY_GAP.unapproved);
     else if (!has(fam, "estimate-agreed")) out.set(c.id, PAY_GAP.unagreed);
   }
@@ -3729,6 +3730,16 @@ function reachableLanes(transitions, fromId) {
   const queue = [fromId];
   while (queue.length) for (const n of transitions[queue.shift()] || []) if (!seen.has(n)) { seen.add(n); queue.push(n); }
   return seen;
+}
+/* A declared route with no edge INTO the estimate lane never asks for an estimate, so a card
+   on it owes no approval and is not "unpaid" work. */
+function routeSkipsEstimate(card, board) {
+  const route = cardRoute(card);
+  if (!route) return false;
+  const transitions = routeTransitions(board || lastBoard, route);
+  if (!transitions) return false;
+  const est = new Set(((board || lastBoard || {}).columns || []).filter(c => /^estimate$/i.test(c.name || "")).map(c => c.id));
+  return est.size > 0 && !Object.values(transitions).some(ds => ds.some(d => est.has(d)));
 }
 function routingState(card) {
   const ext = card.ext || {};
@@ -9147,7 +9158,7 @@ function spNextStrip(ctx) {
       ["waiting-for-mr", "approval on the MR, then Jan merges"],
       ["staging", "on test; the reporter verifies"],
     ]),
-    ["done", localChild && !pushes ? "the reviewer moves it; the epic counts it" : "closed on the ticket"],
+    ["done", localChild && !pushes ? "the reviewer moves it; the epic counts it" : cardRoute(card) ? "the reviewer moves it" : "closed on the ticket"],
   ];
   const resume = { todo: "ready", scheduled: "ready", waiting: "ready", estimate: "ready", blocked: "ready", parked: "ready" }[key];
   const from = path.findIndex(([k]) => k === (resume || key));
