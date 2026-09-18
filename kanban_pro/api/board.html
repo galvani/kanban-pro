@@ -1610,11 +1610,13 @@
   .sp-famStrip { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); margin-bottom: 16px;
     border: 1px solid var(--border-hi); border-radius: 12px; overflow: hidden;
     background: linear-gradient(180deg, oklch(0.225 0.014 260), oklch(0.205 0.012 260)); }
-  .sp-overallTile { display: grid; grid-template-columns: 44px 1fr; grid-template-rows: auto auto; column-gap: 12px; row-gap: 2px;
+  .sp-overallTile { position: relative; overflow: hidden; display: grid; grid-template-columns: 1fr; row-gap: 2px;
     align-content: center; padding: 16px 18px;
     border-right: 1px solid oklch(0.5 0.14 var(--tile-h, 150) / 0.45);
     background: linear-gradient(160deg, oklch(0.3 0.07 var(--tile-h, 150) / 0.55), oklch(0.22 0.014 260) 85%); }
-  .sp-overallSvg { grid-row: 1 / 3; align-self: start; width: 44px; height: 44px; color: oklch(0.84 0.15 var(--tile-h, 150)); }
+  .sp-overallMark { position: absolute; right: -18px; top: 50%; width: 210px; height: 210px; pointer-events: none;
+    color: oklch(0.84 0.15 var(--tile-h, 150)); opacity: .16; transform: translateY(-50%) rotate(-8deg); }
+  .sp-overallTile > div { position: relative; }
   .sp-overallTile > div { min-width: 0; }
   .sp-overallLabel { font-size: 14px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em;
     color: oklch(0.9 0.1 var(--tile-h, 150)); }
@@ -1637,7 +1639,7 @@
   .sp-asg select { font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--panel); color: var(--text); border: 1px solid var(--border-hi); }
   .sp-overallSince { font-size: 11.5px; color: var(--dim); margin-top: 4px; }
   .sp-overallSince b { color: oklch(0.88 0.12 45); font-weight: 700; }
-  .sp-overallTile .sp-glance { grid-column: 1 / -1; margin-top: 10px; padding-top: 8px; font-size: 11px;
+  .sp-overallTile .sp-glance { margin-top: 10px; padding-top: 8px; font-size: 11px;
     border: none; border-top: 1px solid oklch(0.5 0.14 var(--tile-h, 150) / 0.3); }
   .sp-tree { display: grid; align-content: center; padding: 6px 0; min-width: 0; max-height: 460px; overflow-y: auto;
     grid-template-columns: 38px minmax(0, 7fr) max-content max-content max-content max-content minmax(0, 4fr); }
@@ -8749,7 +8751,7 @@ function spOverallTileHtml(ctx) {
     est ? `<span class="${est.ok ? "" : "sp-glanceOff"}">${esc(est.text)}</span>` : `<span class="sp-glanceOff">no estimate check</span>`,
   ].join(`<span class="sp-glanceSep">·</span>`);
   return `<div class="sp-overallTile" style="--tile-h:${s.hue}">
-    ${spStatusIcon(s.icon)}
+    ${spStatusIcon(s.icon, "sp-overallMark")}
     <div>
       <div class="sp-overallLabel">${esc(s.label)}</div>
       ${s.reason ? `<div class="sp-overallReason" title="${esc(s.reason)}">${esc(s.reason)}</div>` : ""}
