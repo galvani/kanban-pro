@@ -528,3 +528,28 @@ async def _route_cascade() -> None:
     assert review not in board.routes["short"].transitions
     assert all(review not in t for t in board.routes["short"].transitions.values())
     assert review not in (board.flow.transitions if board.flow else {})
+
+
+def test_a_child_inherits_its_parents_route_on_the_relation() -> None:
+    asyncio.run(_route_inherited())
+
+
+async def _route_inherited() -> None:
+    from kanban_pro.domain import Relation, RelationKind
+
+    be, _ = _stack()
+    board = await _board(be, "todo", "doing", "review", "done")
+    await _set_default_flow(be, board)
+    await _set_short_route(be, board)
+    parent = await be.create_card(_routed(board, "todo", "short"))
+    child = await be.create_card(_card(board, "todo"))
+    own = await be.create_card(Card(
+        title="O", ext={ROUTE_EXT_KEY: "default"},
+        placements=[Placement(board_id=board.id, column_id=_col(board, "todo"))],
+    ))
+    await be.add_relation(Relation(kind=RelationKind.PARENT, from_card=parent.id, to_card=child.id))
+    await be.add_relation(Relation(kind=RelationKind.CHILD, from_card=own.id, to_card=parent.id))
+    assert (await be.get_card(child.id)).ext[ROUTE_EXT_KEY] == "short"
+    assert (await be.get_card(own.id)).ext[ROUTE_EXT_KEY] == "default"  # its own name stands
+    # and the inherited route is enforced like any other
+    await be.move_card(child.id, board.id, _col(board, "done"), 0)

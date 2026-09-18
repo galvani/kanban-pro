@@ -775,7 +775,28 @@ class AugmentingBackend:
 
     async def add_relation(self, relation: Relation) -> Relation:
         await self._check_inbox_relation(relation)
-        return await self._route(Capability.RELATIONS).add_relation(relation)
+        out = await self._route(Capability.RELATIONS).add_relation(relation)
+        await self._inherit_route(relation)
+        return out
+
+    async def _inherit_route(self, relation: Relation) -> None:
+        """A child of a card on a named route takes the route, unless it names its own.
+        The parent/child edge is the one moment both cards are in hand; a build card minted
+        under a fast-route card would otherwise take the customer path by omission."""
+        if relation.kind == RelationKind.PARENT:
+            parent_id, child_id = relation.from_card, relation.to_card
+        elif relation.kind == RelationKind.CHILD:
+            parent_id, child_id = relation.to_card, relation.from_card
+        else:
+            return
+        parent = await self.get_card(parent_id)
+        route = parent.ext.get(ROUTE_EXT_KEY) if isinstance(parent.ext, dict) else None
+        if not route:
+            return
+        child = await self.get_card(child_id)
+        if isinstance(child.ext, dict) and child.ext.get(ROUTE_EXT_KEY):
+            return
+        await self.update_card(child_id, CardPatch(ext={ROUTE_EXT_KEY: route}))
 
     async def delete_relation(self, relation_id: str) -> None:
         await self._route(Capability.RELATIONS).delete_relation(relation_id)
