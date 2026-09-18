@@ -1514,6 +1514,28 @@ def create_app(
                 messages.append(
                     {"role": "user" if info.get("role") == "user" else "ai", "text": text}
                 )
+        # THE CURRENT TURN'S STEPS, for a dock that would otherwise show nothing while verde works:
+        # every tool part after the last human message, name, state and the first argument.
+        activity: list[dict[str, str]] = []
+        for m in raw:
+            info = m.get("info") or m
+            if info.get("role") == "user":
+                activity = []
+                continue
+            for part in m.get("parts") or []:
+                if not isinstance(part, dict) or part.get("type") != "tool":
+                    continue
+                state = part.get("state") or {}
+                arg = state.get("input") if isinstance(state.get("input"), dict) else {}
+                first = next((str(v) for v in arg.values() if isinstance(v, (str, int))), "")
+                tool = str(part.get("tool") or "")
+                activity.append(
+                    {
+                        "tool": tool.rsplit("_", 1)[-1] if "_" in tool else tool,
+                        "status": str(state.get("status") or ""),
+                        "arg": first[:60],
+                    }
+                )
         turn = chat_turns.get(sid)
         error = turn.get("error") if turn else None
         if error:
@@ -1525,7 +1547,13 @@ def create_app(
             "completed"
         )
         busy = bool(turn and not error) or upstream_busy
-        return {"session": sid, "messages": messages, "busy": busy, "error": error}
+        return {
+            "session": sid,
+            "messages": messages,
+            "busy": busy,
+            "error": error,
+            "activity": activity[-12:],
+        }
 
     @app.post("/api/verde/chat/{key}")
     async def verde_chat_send(key: str, body: ChatSendRequest) -> Any:
