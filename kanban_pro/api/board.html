@@ -339,6 +339,11 @@
              font-size: 11.5px; line-height: 1.4; color: oklch(0.66 0.03 45); cursor: pointer;
              display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .tFam.folded .tRowAsk { display: none; }
+  .tFam:not(.folded) .tNext.fromChild { display: none; }
+  .tNextWho { color: var(--dim); font-weight: 600; margin-right: 4px; }
+  .tVerdict.fromChild { cursor: pointer; }
+  .tVerdict.sub { width: auto; padding: 1px 8px; font-size: 10px; }
+  .tRowAsk.onYou { color: oklch(0.85 0.12 70); font-weight: 600; }
   .tAskLink { margin-left: 8px; color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
   .tAskLink:hover { text-decoration: underline; }
   .tRow .tPill { flex: none; min-width: 74px; justify-content: center; }
@@ -3489,9 +3494,10 @@ function renderTasks(root, snap, f) {
      human must act); its section is that verdict's `group`. */
   const packs = roots.map(top => {
     const rows = flatten(top);
-    const loud = rows.map(([c]) => taskVerdict(c)).sort((a, b) => a.rank - b.rank)[0];
+    const verdicts = rows.map(([c]) => [taskVerdict(c), c]).sort((a, b) => a[0].rank - b[0].rank);
+    const [loud, loudCard] = verdicts[0];
     return {
-      top, rows, loud,
+      top, rows, loud, loudCard,
       ts: Math.max(...rows.map(([c]) => +new Date(c.updated_at || c.created_at || 0))),
     };
   }).filter(p => (spRevealId && p.rows.some(([c]) => c.id === spRevealId))
@@ -3562,7 +3568,7 @@ function taskFamily(p, kids, folded, f, revealId) {
   fam.style.setProperty("--v-h", p.loud.h);
   fam.appendChild(famHeader(p, kids, f));
   if (!p.loud.quiet) {
-    const next = famNext(p.loud, p.top.id);
+    const next = famNext(p);
     if (next) fam.appendChild(next);
   }
   /* the working animal spans the header + status rows at the card's right edge — big enough
@@ -3959,9 +3965,12 @@ function famHeader(p, kids, f) {
   // unless the verdict already IS the lane's name (triage, done, won't do).
   const own = children.length ? null : cardColumn(card);
   const col = own && String(own.name || "").toLowerCase() !== v.label ? own : null;
+  // the family wears its loudest member's verdict; when that member is a subcard, the pill says
+  // so and opens the subcard — the head's own click still opens the head
+  const fromChild = p.loudCard && p.loudCard.id !== card.id;
   el.innerHTML = `
     ${(children.length || far > 0) ? `<span class="tCaret" title="fold this task">▾</span>` : `<span class="tCaret pad"></span>`}
-    <span class="tVerdict" style="--v-h:${v.h}">${esc(v.label)}</span>
+    <span class="tVerdict${fromChild ? " fromChild" : ""}" style="--v-h:${v.h}"${fromChild ? ` title="on subcard: ${esc(p.loudCard.title)} — click opens it"` : ""}>${esc(v.label)}${fromChild ? " ↳" : ""}</span>
     ${payChip(card)}
     ${col ? `<span class="tLane" style="--lane-h:${laneHue(col)}">${esc(col.name || "?")}</span>` : ""}
     <span class="tTitle" title="${esc(card.title)}">${esc(card.title)}</span>
@@ -3975,6 +3984,8 @@ function famHeader(p, kids, f) {
     <button type="button" class="copy" title="Copy card id">copy id</button>
     <span class="tWhen" title="created ${esc(fmtDateTime(card.created_at))} · last activity ${esc(fmtDateTime(card.updated_at || card.created_at))}">${age(card.created_at)} old · idle ${age(card.updated_at || card.created_at)}</span>`;
   wireCopyId(el, card.id);
+  const pill = el.querySelector(".tVerdict.fromChild");
+  if (pill) pill.addEventListener("click", ev => { ev.stopPropagation(); openUnlessSelectingPage(p.loudCard.id); });
   const chatB = el.querySelector(".tChatBtn");
   const mentionB = el.querySelector(".tMentionBtn");
   if (mentionB) mentionB.addEventListener("click", ev => { ev.stopPropagation(); addChatMention(card); });
@@ -4011,15 +4022,26 @@ function famHeader(p, kids, f) {
 
 /* Status sentence + the move, one line under the header. The loudest member speaks; the
    handoff's own "next" is appended only when the sentence doesn't already contain it. */
-function famNext(v, rootId) {
+/* The family's sentence is its loudest member's. When that member is a subcard the sentence
+   names it and opens it, and it shows only while the family is folded — unfolded, the subcard's
+   own row carries the same sentence under itself. */
+function famNext(p) {
+  const v = p.loud, owner = p.loudCard || p.top;
+  const fromChild = owner.id !== p.top.id;
   const line = [v.text, v.next && !(v.text || "").includes(v.next) ? `→ ${v.next}` : ""]
     .filter(Boolean).join("  ");
   if (!line) return null;
   const el = document.createElement("div");
-  el.className = "tNext" + (v.act ? " onYou" : "");
-  el.textContent = line;
+  el.className = "tNext" + (v.act ? " onYou" : "") + (fromChild ? " fromChild" : "");
+  if (fromChild) {
+    const who = document.createElement("b");
+    who.className = "tNextWho";
+    who.textContent = `↳ ${dedupeTitle(owner.title, p.top.title)}: `;
+    el.appendChild(who);
+  }
+  el.appendChild(document.createTextNode(line));
   if (v.where) el.appendChild(askLink(v.where));
-  el.addEventListener("click", () => openUnlessSelecting(rootId));
+  el.addEventListener("click", () => openUnlessSelecting(owner.id));
   return el;
 }
 
@@ -4067,11 +4089,18 @@ function taskRow(card, depth, p, f) {
   const mrEl = el.querySelector(".mrTile");
   if (mrEl) mrEl.addEventListener("click", ev => ev.stopPropagation());
   const cv = taskVerdict(card);
-  if (!(cv.group === "waiting" && cv.text)) return el;
+  if (cv.rank === 0) {
+    const pill = document.createElement("span");
+    pill.className = "tVerdict sub";
+    pill.style.setProperty("--v-h", cv.h);
+    pill.textContent = cv.label;
+    el.querySelector(".tTitle").before(pill);
+  }
+  if (!((cv.group === "waiting" || cv.rank === 0) && cv.text)) return el;
   const frag = document.createDocumentFragment();
   frag.appendChild(el);
   const ask = document.createElement("div");
-  ask.className = "tRowAsk";
+  ask.className = "tRowAsk" + (cv.act ? " onYou" : "");
   ask.style.setProperty("--depth", depth);
   ask.textContent = cv.text;
   if (cv.where) ask.appendChild(askLink(cv.where));
