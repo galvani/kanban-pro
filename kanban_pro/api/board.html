@@ -425,8 +425,8 @@
            color: oklch(0.78 0.01 260); }
   .cdBtn:hover { border-color: var(--accent); }
   #chatHide { margin-left: auto; }
-  #chatHost { flex: 1; min-height: 0; display: flex; padding: 6px; }
-  #chatHost deep-chat { flex: 1; }
+  #chatHost { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 6px; }
+  #chatHost deep-chat { flex: 1; min-height: 0; }
   .cdMentions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 12px 6px; }
   .cdMentions[hidden] { display: none; }
   .cdMentLbl { font-size: 10.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
@@ -461,14 +461,14 @@
   #board.tasksView .tRow.chatRef, #board.tasksView .tFam.chatRef { box-shadow: inset 3px 0 0 oklch(0.72 0.14 250); }
   body.chatFocus #board.tasksView .tFam:not(.chatPick) { display: none; }
   body.chatFocus #board.tasksView .tSection { opacity: .5; }
-  .chatLive { flex: none; max-height: 190px; overflow-y: auto; margin-top: 6px; padding: 8px 10px; border-radius: 8px;
-    border: 1px solid var(--border-hi); background: oklch(0.2 0.012 260); font-size: 11.5px; }
+  .chatLive { flex: none; max-height: 160px; min-width: 0; overflow-y: auto; overflow-x: hidden; margin-top: 6px; padding: 8px 10px; border-radius: 8px;
+    border: 1px solid var(--border-hi); background: oklch(0.2 0.012 260); font-size: 11.5px; overflow-wrap: anywhere; }
   .chatLiveHead { display: flex; align-items: center; gap: 6px; font-weight: 700; color: var(--dim); margin-bottom: 4px; }
   .chatLiveStep { font-family: var(--mono); font-size: 11px; color: oklch(0.6 0.02 260); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .chatLiveStep span { color: oklch(0.72 0.02 260); }
   .chatLiveStep.running, .chatLiveStep.pending { color: oklch(0.82 0.12 75); }
   .chatLiveStep.error { color: var(--danger); }
-  .chatLiveText { margin-top: 5px; color: var(--text); white-space: pre-wrap; }
+  .chatLiveText { margin-top: 5px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .cdErr { margin: auto; color: var(--danger); font-size: 12px; }
   #chatRail { position: fixed; right: 14px; bottom: 16px; z-index: 40; width: 46px; height: 46px;
               border-radius: 50%; font-size: 19px; cursor: pointer;
@@ -503,7 +503,7 @@
                     font-size: 10.5px; font-weight: 800; letter-spacing: .04em; color: oklch(0.15 0.02 150); background: oklch(0.7 0.16 150); }
   /* the dialog's Chat tab: the pane must give the component its full height */
   #paneChat:not([hidden]) { display: flex; flex: 1; min-height: 0; }
-  #dlgChatHost { flex: 1; display: flex; min-height: 0; padding: 8px; }
+  #dlgChatHost { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 8px; }
   #dlgChatHost deep-chat { flex: 1; }
   .viewSeg { display: inline-flex; border: 1px solid oklch(0.32 0.01 260); border-radius: 8px;
              overflow: hidden; }
