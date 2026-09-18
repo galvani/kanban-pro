@@ -124,8 +124,11 @@ def test_list_boards_spans_default_and_routes() -> None:
 
 async def _list_boards_spans() -> None:
     _, _, router, _ = await _world()
-    ids = [b.id for b in await router.list_boards()]
+    boards = await router.list_boards()
+    ids = [b.id for b in boards]
     assert ids == ["default", "REM"]  # default first
+    assert "_route" not in boards[0].ext
+    assert boards[1].ext["_route"] == {"adapter": "remote", "writes": [], "readonly": True}
 
 
 def test_board_addressed_call_reaches_the_right_backend() -> None:

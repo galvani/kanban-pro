@@ -183,7 +183,12 @@ def _build_jira_route(
         return bool(_ISSUE_KEY_RE.match(card_id)) and card_id.split("-", 1)[0] in keys
 
     return Route(
-        backend=backend, boards=keys, owns_card_id=owns_card_id, poll_minutes=site.poll_minutes
+        backend=backend,
+        boards=keys,
+        owns_card_id=owns_card_id,
+        poll_minutes=site.poll_minutes,
+        adapter="jira",
+        writes=frozenset(writes),
     )
 
 

@@ -77,6 +77,10 @@ class Route:
     owns_card_id: Callable[[str], bool]
     #: how often `core.polling` asks this route what changed; 0 = never polled
     poll_minutes: int = 5
+    #: the adapter kind and what it may write there — stamped on every board the route
+    #: lists as `ext["_route"]`, so a picker can tell a remote read-only board from a native one
+    adapter: str = "remote"
+    writes: frozenset[str] = frozenset()
 
 
 def _relations_store(backend: Any) -> Any:
@@ -191,7 +195,13 @@ class RoutingBackend:
         what lets an unconfined connection see a native and a routed board side by side."""
         out = list(await self._default.list_boards())
         for route in self._routes:
-            out.extend(await route.backend.list_boards())
+            for board in await route.backend.list_boards():
+                board.ext["_route"] = {
+                    "adapter": route.adapter,
+                    "writes": sorted(route.writes),
+                    "readonly": not route.writes,
+                }
+                out.append(board)
         return out
 
     # --- native id_scheme prefixes, TTL-cached (see module docstring) ----------------

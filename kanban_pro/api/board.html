@@ -92,6 +92,14 @@
   .bmName { flex: 1; min-width: 0; font-size: 12.5px; white-space: nowrap; overflow: hidden;
             text-overflow: ellipsis; }
   .bmSep { height: 1px; margin: 4px 6px; background: var(--border); }
+  .bmGroup { padding: 8px 8px 3px; font-size: 10px; font-weight: 800; letter-spacing: .12em;
+             text-transform: uppercase; color: var(--dim); }
+  .bmTag { flex: none; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+           padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--dim); }
+  .bmTag.customer { color: oklch(0.8 0.12 150); border-color: oklch(0.5 0.1 150); }
+  .bmTag.jira { color: oklch(0.8 0.1 250); border-color: oklch(0.5 0.1 250); }
+  .bmTag.ro { color: var(--warn); border-color: oklch(0.55 0.12 70); }
+  #boardPickerTag { margin-left: 6px; }
   /* --- cross-board search --------------------------------------------------------------
      The board answers "what is in this lane". Nothing answered "where did that card go", and
      with nine boards the honest method was opening each one and reading it. The results hang
@@ -2110,7 +2118,7 @@
   <div class="boardPicker" id="boardPicker">
     <button type="button" class="boardPickerBtn" id="boardPickerBtn" aria-haspopup="listbox"
             aria-expanded="false" title="board — favorites sort first; click a star to pin one">
-      <span id="boardPickerLbl">board</span><span class="boardPickerCaret">▾</span>
+      <span id="boardPickerLbl">board</span><span id="boardPickerTag" class="bmTag" hidden></span><span class="boardPickerCaret">▾</span>
     </button>
     <div class="boardMenu" id="boardMenu" role="listbox" hidden></div>
   </div>
@@ -2793,7 +2801,14 @@ async function loadBoards() {
   boardNames = new Map(boards.map(b => [b.id, b.name]));
   const sel = $("boardSel");
   sel.innerHTML = "";
-  for (const b of boards) sel.add(new Option(b.name, b.id));
+  for (const g of BOARD_GROUPS) {
+    const mine = boards.filter(b => boardKind(b).group === g);
+    if (!mine.length) continue;
+    const og = document.createElement("optgroup");
+    og.label = g;
+    for (const b of mine) og.appendChild(new Option(`${b.name} · ${boardKind(b).tag}`, b.id));
+    sel.appendChild(og);
+  }
   if (boards.length && !boardId) boardId = boards[0].id;
   sel.value = boardId;
   sel.onchange = () => selectBoard(sel.value);
@@ -2827,19 +2842,45 @@ function toggleFavBoard(id) {
   renderBoardPicker();
 }
 
+/* What a board IS, for the picker and the header: a native board is internal unless its ext
+   says `kanban_pro.kind: customer`; a routed one carries `_route` from the routing layer and is
+   an external tracker, read-only when the route may write nothing there. Two boards can share
+   a name (a native "VLM" beside the Jira project VLM) — the group and the tag are what tell
+   them apart. */
+const BOARD_GROUPS = ["Customer", "Internal", "External"];
+const BOARD_KIND_EXT = "kanban_pro.kind";
+function boardKind(b) {
+  const route = (b.ext || {})._route;
+  if (route) {
+    const ro = route.readonly;
+    return { group: "External", tag: `${route.adapter}${ro ? " · ro" : ""}`, cls: `jira${ro ? " ro" : ""}` };
+  }
+  const kind = String((b.ext || {})[BOARD_KIND_EXT] || "internal").toLowerCase();
+  return kind === "customer" ? { group: "Customer", tag: "customer", cls: "customer" }
+                             : { group: "Internal", tag: "internal", cls: "" };
+}
+function boardTag(b) { const k = boardKind(b); return `<span class="bmTag ${k.cls}">${esc(k.tag)}</span>`; }
+
 function renderBoardPicker() {
   const cur = allBoards.find(b => b.id === boardId);
   $("boardPickerLbl").textContent = cur ? cur.name : "board";
+  const tag = $("boardPickerTag");
+  if (cur) { const k = boardKind(cur); tag.textContent = k.tag; tag.className = `bmTag ${k.cls}`; tag.hidden = false; }
+  else tag.hidden = true;
   const favs = favBoards();
   const fav = allBoards.filter(b => favs.has(b.id));
   const rest = allBoards.filter(b => !favs.has(b.id));
   const row = b => `<div class="bmRow${b.id === boardId ? " cur" : ""}" role="option" data-id="${esc(b.id)}">
     <button type="button" class="bmStar${favs.has(b.id) ? " fav" : ""}" data-star="${esc(b.id)}"
             title="${favs.has(b.id) ? "unmark favorite" : "mark as favorite"}">${favs.has(b.id) ? "★" : "☆"}</button>
-    <span class="bmName">${esc(b.name)}</span>
+    <span class="bmName">${esc(b.name)}</span>${boardTag(b)}
   </div>`;
   let html = fav.length ? fav.map(row).join("") + `<div class="bmSep"></div>` : "";
-  html += rest.map(row).join("");
+  for (const g of BOARD_GROUPS) {
+    const mine = rest.filter(b => boardKind(b).group === g);
+    if (!mine.length) continue;
+    html += `<div class="bmGroup">${g}</div>` + mine.map(row).join("");
+  }
   $("boardMenu").innerHTML = html || `<div class="sNote">no boards</div>`;
   boardMenuAt = -1;
 }
