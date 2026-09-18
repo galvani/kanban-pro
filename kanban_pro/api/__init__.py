@@ -176,6 +176,9 @@ _HIT_PLACE = 50  # the board or the lane it sits in
 _HIT_SPEC = 25
 
 
+_TREE_MAX_NODES = 40
+
+
 def _ticket_key(card: Card) -> str:
     """The key every OTHER system calls this work — the origin id, else one read off the title.
 
@@ -1153,6 +1156,91 @@ def create_app(
             else None
         )
         return {"card": card, "comments": comments, "relations": relations, "claim": claim_out}
+
+    @app.get("/api/cards/{card_id}/tree")
+    async def card_tree(card_id: str) -> dict[str, object]:
+        """The card's whole family: every card joined to it by parent/child edges, on any board.
+
+        A card can have more than one parent, so this is a graph: `nodes` carry the cards,
+        `edges` the parent→child pairs, and the page draws a tree under every node no edge
+        points at. `related` are the requested card's other relations, which carry no hierarchy.
+        """
+        be = await _backend()
+        claims = _claims(be)
+        live = await claims.live() if claims else {}
+        boards: dict[str, Board | None] = {}
+
+        async def _node(cid: str) -> dict[str, object] | None:
+            try:
+                card = await be.get_card(cid)
+            except KanbanError:
+                return None
+            claim = live.get(cid)
+            if claim is not None:
+                card.ext["_claim"] = {
+                    "owner": claim.owner,
+                    "expires_at": claim.expires_at.isoformat(),
+                }
+            lane: dict[str, object] = {}
+            if card.placements:
+                place = card.placements[0]
+                if place.board_id not in boards:
+                    try:
+                        boards[place.board_id] = await be.get_board(place.board_id)
+                    except KanbanError:
+                        boards[place.board_id] = None
+                board = boards[place.board_id]
+                col = (
+                    next((c for c in board.columns if c.id == place.column_id), None)
+                    if board
+                    else None
+                )
+                lane = {
+                    "board_id": place.board_id,
+                    "board": board.name if board else place.board_id,
+                    "column_id": place.column_id,
+                    "name": col.name if col else place.column_id.split(":")[-1],
+                    "category": col.category.value if col else None,
+                }
+            return {"card": card, "lane": lane}
+
+        nodes: dict[str, dict[str, object]] = {}
+        edges: set[tuple[str, str]] = set()
+        related: list[dict[str, object]] = []
+        queue = [card_id]
+        while queue and len(nodes) < _TREE_MAX_NODES:
+            cid = queue.pop(0)
+            if cid in nodes:
+                continue
+            node = await _node(cid)
+            if node is None:
+                continue
+            nodes[cid] = node
+            try:
+                rels = await be.list_relations(cid)
+            except NotSupported:
+                rels = []
+            for rel in rels:
+                if rel.kind == RelationKind.PARENT:
+                    parent, child = rel.from_card, rel.to_card
+                elif rel.kind == RelationKind.CHILD:
+                    parent, child = rel.to_card, rel.from_card
+                else:
+                    if cid == card_id:
+                        other = rel.to_card if rel.from_card == cid else rel.from_card
+                        rel_node = await _node(other)
+                        if rel_node is not None:
+                            related.append({**rel_node, "kind": rel.kind.value})
+                    continue
+                edges.add((parent, child))
+                queue.append(child if parent == cid else parent)
+        return {
+            "nodes": list(nodes.values()),
+            "edges": [
+                {"parent": a, "child": b} for a, b in sorted(edges) if a in nodes and b in nodes
+            ],
+            "related": related,
+        }
 
     @app.patch("/api/cards/{card_id}")
     async def update_card_api(card_id: str, patch: CardPatch) -> Card:

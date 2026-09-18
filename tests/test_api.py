@@ -910,6 +910,50 @@ async def _search_carries_parent_and_children() -> None:
         assert by_id[child.id]["children"] == 0
 
 
+def test_card_tree_spans_both_parents_and_lists_related() -> None:
+    asyncio.run(_card_tree_spans_both_parents_and_lists_related())
+
+
+async def _card_tree_spans_both_parents_and_lists_related() -> None:
+    backend = _stack()
+    board, first = await _seed(backend)
+    from kanban_pro.domain import Relation
+    from kanban_pro.domain import RelationKind as RK
+
+    def _new(title: str) -> Card:
+        return Card(
+            title=title,
+            placements=[Placement(board_id=board.id, column_id=board.columns[0].id)],
+        )
+
+    second = await backend.create_card(_new("second parent"))
+    child = await backend.create_card(_new("shared child"))
+    grandchild = await backend.create_card(_new("grandchild"))
+    aside = await backend.create_card(_new("aside"))
+    await backend.add_relation(Relation(kind=RK.PARENT, from_card=first.id, to_card=child.id))
+    await backend.add_relation(Relation(kind=RK.CHILD, from_card=child.id, to_card=second.id))
+    await backend.add_relation(Relation(kind=RK.PARENT, from_card=child.id, to_card=grandchild.id))
+    await backend.add_relation(Relation(kind=RK.RELATES, from_card=aside.id, to_card=child.id))
+
+    async with _client(backend) as client:
+        tree = (await client.get(f"/api/cards/{child.id}/tree")).json()
+        assert {n["card"]["id"] for n in tree["nodes"]} == {
+            first.id,
+            second.id,
+            child.id,
+            grandchild.id,
+        }
+        assert {(e["parent"], e["child"]) for e in tree["edges"]} == {
+            (first.id, child.id),
+            (second.id, child.id),
+            (child.id, grandchild.id),
+        }
+        assert [(r["card"]["id"], r["kind"]) for r in tree["related"]] == [(aside.id, "relates")]
+        lane = tree["nodes"][0]["lane"]
+        assert lane["board_id"] == board.id
+        assert lane["name"] == board.columns[0].name
+
+
 def test_prefs_round_trip() -> None:
     asyncio.run(_prefs_round_trip())
 
