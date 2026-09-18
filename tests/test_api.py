@@ -8,6 +8,7 @@ import os
 import time
 
 import httpx
+import pytest
 
 from kanban_pro import __version__
 from kanban_pro.adapters.memory import MemoryBackend
@@ -604,6 +605,42 @@ async def _sessions_model_calls(tmp_path, monkeypatch) -> None:  # type: ignore[
     async with _client(backend) as client:
         (s2,) = (await client.get(f"/api/cards/{card.id}/sessions")).json()
     assert s2["live"] is False and s2["model_calls"] is None
+
+
+def test_card_spend_endpoint(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    asyncio.run(_card_spend_endpoint(tmp_path, monkeypatch))
+
+
+async def _card_spend_endpoint(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import sqlite3
+
+    backend = _stack()
+    board, card = await _seed(backend)
+    hist = tmp_path / "history.db"
+    db = sqlite3.connect(hist)
+    db.execute(
+        "CREATE TABLE requests (id INTEGER PRIMARY KEY, ts TEXT, client_id TEXT, "
+        "resolved_model TEXT, backend TEXT, prompt_tokens INTEGER, cached_tokens INTEGER, "
+        "completion_tokens INTEGER, duration_ms INTEGER)"
+    )
+    db.execute(
+        "INSERT INTO requests(ts, client_id, resolved_model, backend, prompt_tokens, "
+        "cached_tokens, completion_tokens, duration_ms) VALUES (?,?,?,?,?,?,?,?)",
+        ("2026-09-18T09:00:00Z", f"verde/reviewer#{card.id}#1", "claude-max-opus-5", "claude",
+         2_000_000, 1_000_000, 10_000, 30_000),
+    )
+    db.commit()
+    db.close()
+    monkeypatch.setenv("KANBAN_MODEL_HISTORY", str(hist))
+    async with _client(backend) as client:
+        got = (await client.get(f"/api/cards/{card.id}/spend")).json()
+        assert got["tokens"] == 2_010_000 and got["by_role"][0]["role"] == "reviewer"
+        assert got["cost_usd"] == pytest.approx(5.0 + 0.5 + 0.25)
+        assert (await client.get("/api/cards/nope/spend")).status_code == 404
+    mine = next(i for i in (await backend.list_work()).items if i.card.id == card.id)
+    assert mine.spend is not None
+    assert (mine.spend.runs, mine.spend.tokens) == (1, 2_010_000)
+    assert mine.spend.cost_usd == pytest.approx(5.75)
 
 
 def test_sessions_endpoint_reports_liveness(tmp_path) -> None:  # type: ignore[no-untyped-def]

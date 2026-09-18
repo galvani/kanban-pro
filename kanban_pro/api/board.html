@@ -8399,14 +8399,15 @@ function spRefresh() { if (pageCardId) fetchAndRenderSituationPage(pageCardId); 
 async function fetchAndRenderSituationPage(cardId) {
   const host = $("spPage");
   if (host && !spData) host.innerHTML = `<div class="sp-wrap"><p class="sp-numSub" style="padding:40px 0">loading…</p></div>`;
-  let d, trans, activity, times, sessions;
+  let d, trans, activity, times, sessions, spend;
   try {
-    [d, trans, activity, times, sessions] = await Promise.all([
+    [d, trans, activity, times, sessions, spend] = await Promise.all([
       api(`/api/cards/${cardId}`),
       api(`/api/cards/${cardId}/transitions?board_id=${encodeURIComponent(boardId)}`).catch(() => null),
       api(`/api/cards/${cardId}/activity`).catch(() => []),
       api(`/api/cards/${cardId}/report-times`).catch(() => ({})),
       api(`/api/cards/${cardId}/sessions`).catch(() => []),
+      api(`/api/cards/${cardId}/spend`).catch(() => null),
     ]);
   } catch (e) {
     if (pageCardId === cardId && host)
@@ -8433,7 +8434,7 @@ async function fetchAndRenderSituationPage(cardId) {
   const family = await spFetchFamily(cardId);
   if (pageCardId !== cardId) return;
   spData = { card, claim, trans, activity: activity || [], sessions: sessions || [],
-             relations: d.relations || [], comments: d.comments || [], logTail, live, family };
+             relations: d.relations || [], comments: d.comments || [], logTail, live, family, spend };
   renderSituationPage();
   if (live && live.live && logEof >= 0) spStartLiveTail(cardId, live.role, logEof);
 }
@@ -8997,10 +8998,35 @@ function spNumbers(ctx) {
   const human = tkey ? humanMinutesByTicket[tkey[1]] : null;
   cells.push(`<div class="sp-numCell"><div class="sp-numLbl">Human</div><div class="sp-numVal${human ? "" : " dim"}">${human ? esc(fmtDuration(human * 60000)) : "—"}</div>
     <div class="sp-numSub">${human ? "confirmed · worklog-pro" : "no confirmed entries"}</div></div>`);
+  cells.push(spSpendCell(ctx.spend));
   return `<div class="sp-block">
-    ${spHeader("numbers", "Numbers", promoted ? "promoted — never summed" : "three clocks, never summed")}
+    ${spHeader("numbers", "Numbers", promoted ? "promoted — never summed" : "three clocks and the bill, never summed")}
     <div class="sp-nums">${cells.join("")}</div>
   </div>`;
+}
+
+/* The bill, from the model proxy's own log: every run's calls, per role, killed runs included.
+   Cost is the API list-price equivalent — the Claude seats are subscriptions, so for them it says
+   what the same calls would cost on the API, not what was paid. */
+function fmtTokens(n) {
+  n = Number(n) || 0;
+  if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M";
+  if (n >= 1e3) return (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + "k";
+  return String(n);
+}
+function fmtUsd(v) { return v == null ? "—" : "$" + (v >= 100 ? v.toFixed(0) : v.toFixed(2)); }
+function spSpendCell(sp) {
+  if (!sp || !sp.source) return `<div class="sp-numCell"><div class="sp-numLbl">Spend</div><div class="sp-numVal dim">—</div><div class="sp-numSub">model-pro history not reachable</div></div>`;
+  if (!sp.runs || !sp.runs.length) return `<div class="sp-numCell"><div class="sp-numLbl">Spend</div><div class="sp-numVal dim">—</div><div class="sp-numSub">no model calls recorded</div></div>`;
+  const head = sp.cost_usd != null ? fmtUsd(sp.cost_usd) : fmtTokens(sp.tokens) + " tok";
+  const runs = new Set(sp.runs.map(r => r.client_id)).size;
+  const sub = `${fmtTokens(sp.tokens)} tokens · ${runs} run${runs > 1 ? "s" : ""} · ${fmtTokens(sp.fresh_tokens)} fresh, ${fmtTokens(sp.cached_tokens)} cached, ${fmtTokens(sp.completion_tokens)} out`;
+  const rows = (sp.by_role || []).map(r => `<tr><td>${esc(r.role)}</td><td class="mono">${r.runs}</td><td class="mono">${fmtTokens(r.fresh_tokens)}</td><td class="mono">${fmtTokens(r.cached_tokens)}</td><td class="mono">${fmtTokens(r.completion_tokens)}</td><td class="mono">${esc(fmtDuration(r.model_ms))}</td><td class="mono">${fmtUsd(r.cost_usd)}</td></tr>`).join("");
+  const foot = [sp.cost_usd != null ? "list-price equivalent" : "", sp.unpriced && sp.unpriced.length ? `unpriced: ${esc(sp.unpriced.join(", "))}` : ""].filter(Boolean).join(" · ");
+  return `<div class="sp-numCell"><div class="sp-numLbl">Spend</div><div class="sp-numVal">${esc(head)}</div>
+    <div class="sp-numSub">${esc(sub)}</div>
+    <details><summary>per role</summary><table class="sp-tbl"><tr><th>role</th><th>runs</th><th>fresh</th><th>cached</th><th>out</th><th>model time</th><th>cost</th></tr>${rows}</table>
+    ${foot ? `<div class="sp-detFoot">${foot}</div>` : ""}</details></div>`;
 }
 
 function spVerification(ctx) {
@@ -9962,7 +9988,7 @@ function renderSituationPage() {
   const onDeskItems = [...ownItems, ...spFamilyAsks(family)];
   const estimateSrc = spEstimateSource(wr, family);
 
-  const ctx = { card, ext, wr, claim, trans, activity, sessions, relations, comments, logTail, live: spData.live, situation, promote, onDeskItems, estimateSrc, family };
+  const ctx = { card, ext, wr, claim, trans, activity, sessions, relations, comments, logTail, live: spData.live, situation, promote, onDeskItems, estimateSrc, family, spend: spData.spend };
   const { order, custom } = spRenderOrder(situation, tmpl, interrupt, promote, onDeskItems.length > 0);
   const spans = spLoadSpans(situation);
   const spanOf = id => Math.max(1, Math.min(4, parseInt(spans[id], 10) || 4));

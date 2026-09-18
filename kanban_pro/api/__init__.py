@@ -48,6 +48,8 @@ from kanban_pro.auth import (
 )
 from kanban_pro.config import ACTOR_ENV, PROFILE_ENV, build_backend, prefs_path
 from kanban_pro.core.recording import ATTENTION_EXT_KEY
+from kanban_pro.core.spend import CardSpend, card_spend
+from kanban_pro.core.spend import history_path as spend_history_path
 from kanban_pro.core.work_report import (
     WORK_REPORT_EXT_KEY,
     answer_work_report_question,
@@ -99,14 +101,12 @@ _SESSION_LIVE_S = 90.0
 #: model-pro's request history. A run that has delegated to a subagent writes nothing to its
 #: session log for as long as the subagent works, so the log's mtime alone reads a busy run as
 #: dead; its model calls, tagged `verde/<role>#<card>#<run>`, are the liveness the log cannot give.
-_MODEL_HISTORY_ENV = "KANBAN_MODEL_HISTORY"
-_MODEL_HISTORY_DEFAULT = Path.home() / ".local" / "share" / "model-pro" / "history.db"
 _AGENT_HEADING = re.compile(r'"content": "## (?:You are the |You are |The )?([^\\\n"]{3,60})')
 
 
 def _model_calls(role: str, card_id: str, since: str | None) -> dict[str, Any] | None:
     """The last model call a session made, how many since it started, and which agent made it."""
-    path = Path(os.environ.get(_MODEL_HISTORY_ENV) or _MODEL_HISTORY_DEFAULT)
+    path = spend_history_path()
     if not path.exists():
         return None
     like = f"verde/{role}#{card_id}%"
@@ -1557,6 +1557,14 @@ def create_app(
                 }
             )
         return out
+
+    @app.get("/api/cards/{card_id}/spend")
+    async def card_spend_route(card_id: str) -> CardSpend:
+        """What the card has cost so far: every run's model calls from the proxy's log, per role,
+        priced at API list rates. Runs that died mid-flight count; nothing on the card does."""
+        be = await _backend()
+        await be.get_card(card_id)
+        return await asyncio.to_thread(card_spend, card_id)
 
     @app.get("/api/cards/{card_id}/activity")
     async def card_activity(card_id: str) -> list[core.ChangeEvent]:

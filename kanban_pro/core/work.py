@@ -19,6 +19,7 @@ import aiosqlite
 from pydantic import BaseModel
 
 from kanban_pro.core.flow import TransitionInfo
+from kanban_pro.core.spend import SpendBrief
 from kanban_pro.domain import Card
 from kanban_pro.ports import Conflict, NotFound
 
@@ -60,6 +61,8 @@ class WorkItem(BaseModel):
     column_category: str
     claimed_by_me: bool = False
     transitions: TransitionInfo
+    #: what the card has cost so far, from the model proxy's log; None when it never ran
+    spend: SpendBrief | None = None
 
 
 class WorkQueue(BaseModel):

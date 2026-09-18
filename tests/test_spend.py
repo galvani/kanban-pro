@@ -1,0 +1,177 @@
+"""A card's bill comes from the model proxy's log, per run and per role, priced at list rates."""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from kanban_pro.core import spend
+
+_SCHEMA = (
+    "CREATE TABLE requests (id INTEGER PRIMARY KEY, ts TEXT, client_id TEXT, resolved_model TEXT, "
+    "backend TEXT, prompt_tokens INTEGER, cached_tokens INTEGER, completion_tokens INTEGER, "
+    "duration_ms INTEGER, messages_raw TEXT)"
+)
+
+
+def _history(path: Path, rows: list[tuple[object, ...]]) -> None:
+    db = sqlite3.connect(path)
+    db.execute(_SCHEMA)
+    db.executemany(
+        "INSERT INTO requests(ts, client_id, resolved_model, backend, prompt_tokens, "
+        "cached_tokens, completion_tokens, duration_ms) VALUES (?,?,?,?,?,?,?,?)",
+        rows,
+    )
+    db.commit()
+    db.close()
+
+
+@pytest.fixture
+def history(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "history.db"
+    _history(
+        path,
+        [
+            (
+                "2026-09-18T09:00:00Z",
+                "verde/reviewer#c1#1",
+                "claude-max-opus-5",
+                "claude",
+                1_000_000,
+                900_000,
+                10_000,
+                60_000,
+            ),
+            (
+                "2026-09-18T09:05:00Z",
+                "verde/reviewer#c1#1",
+                "claude-max-opus-5",
+                "claude",
+                1_000_000,
+                1_000_000,
+                0,
+                30_000,
+            ),
+            (
+                "2026-09-18T10:00:00Z",
+                "verde/reviewer#c1#2",
+                "claude2-pro-opus-5",
+                "claude2",
+                500_000,
+                0,
+                20_000,
+                10_000,
+            ),
+            (
+                "2026-09-18T11:00:00Z",
+                "verde/builder-coder#c1#1",
+                "qwen3-coder",
+                "llamacpp",
+                2_000_000,
+                0,
+                50_000,
+                120_000,
+            ),
+            (
+                "2026-09-18T12:00:00Z",
+                "verde/scribe#c1#1",
+                "deepseek-v4-flash",
+                "deepseek",
+                100_000,
+                0,
+                1_000,
+                5_000,
+            ),
+            (
+                "2026-09-18T12:00:00Z",
+                "verde/reviewer#c10#1",
+                "claude-max-opus-5",
+                "claude",
+                9_000_000,
+                0,
+                0,
+                1,
+            ),
+            (
+                "2026-09-18T12:00:00Z",
+                "verde/reviewer#cx1#1",
+                "claude-max-opus-5",
+                "claude",
+                9_000_000,
+                0,
+                0,
+                1,
+            ),
+        ],
+    )
+    monkeypatch.setenv(spend.HISTORY_ENV, str(path))
+    return path
+
+
+def test_card_spend_sums_per_run_and_role_and_prices_at_list(history: Path) -> None:
+    s = spend.card_spend("c1")
+    assert s.source == str(history)
+    assert [r.client_id for r in s.runs] == [
+        "verde/reviewer#c1#1",
+        "verde/reviewer#c1#2",
+        "verde/builder-coder#c1#1",
+        "verde/scribe#c1#1",
+    ]
+    r1 = s.runs[0]
+    assert (r1.role, r1.attempt, r1.requests) == ("reviewer", 1, 2)
+    assert (r1.fresh_tokens, r1.cached_tokens, r1.completion_tokens) == (100_000, 1_900_000, 10_000)
+    # 0.1M fresh at $5 + 1.9M cached at $0.5 + 0.01M out at $25
+    assert r1.cost_usd == pytest.approx(0.5 + 0.95 + 0.25)
+    assert s.runs[2].cost_usd == 0.0  # local backend
+    assert s.runs[3].cost_usd is None and s.unpriced == ["deepseek-v4-flash"]
+    reviewer = next(x for x in s.by_role if x.role == "reviewer")
+    assert (reviewer.runs, reviewer.requests) == (2, 3)
+    assert reviewer.cost_usd == pytest.approx(1.7 + (0.5 * 5 + 0.02 * 25))
+    assert s.tokens == sum(r.fresh_tokens + r.cached_tokens + r.completion_tokens for r in s.runs)
+    assert s.cost_usd == pytest.approx(reviewer.cost_usd)
+    assert s.model_ms == 225_000
+
+
+def test_card_id_match_is_exact_not_prefix_or_wildcard(history: Path) -> None:
+    assert [r.client_id for r in spend.card_spend("c10").runs] == ["verde/reviewer#c10#1"]
+    assert spend.card_spend("c_1").runs == []  # `_` is not a LIKE wildcard here
+
+
+def test_missing_history_and_never_ran_card(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, history: Path
+) -> None:
+    assert spend.spend_brief("nobody") is None
+    brief = spend.spend_brief("c1")
+    assert brief is not None and brief.runs == 4 and brief.cost_usd is not None
+    monkeypatch.setenv(spend.HISTORY_ENV, str(tmp_path / "missing.db"))
+    s = spend.card_spend("c1")
+    assert s.source is None and s.runs == [] and s.cost_usd is None
+    assert spend.spend_brief("c1") is None
+
+
+def test_older_history_without_token_columns_still_answers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "old.db"
+    db = sqlite3.connect(path)
+    db.execute("CREATE TABLE requests (id INTEGER PRIMARY KEY, ts TEXT, client_id TEXT)")
+    db.execute(
+        "INSERT INTO requests(ts, client_id) VALUES ('2026-09-18T09:00:00Z', 'verde/reviewer#c1#3')"
+    )
+    db.commit()
+    db.close()
+    monkeypatch.setenv(spend.HISTORY_ENV, str(path))
+    s = spend.card_spend("c1")
+    assert len(s.runs) == 1 and s.runs[0].requests == 1 and s.tokens == 0 and s.cost_usd is None
+
+
+def test_prices_override_and_split() -> None:
+    long_id = "verde/builder-coder#437f162c9e974074b32b2e05d3b1b20d#1"
+    assert spend.split_client_id(long_id) == ("builder-coder", 1)
+    assert spend.split_client_id("jay") == ("jay", None)
+    assert spend.price_for("claude-sonnet-5", "claude") == (2.0, 10.0)
+    assert spend.price_for("claude-sonnet-4-6", None) == (3.0, 15.0)
+    assert spend.price_for("anything", "vllm") == (0.0, 0.0)
+    assert spend.price_for("deepseek-v4-flash", "deepseek") is None

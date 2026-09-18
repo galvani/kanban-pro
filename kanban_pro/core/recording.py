@@ -12,10 +12,12 @@ Payloads stay slim (ids + the changed bits) — consumers `get_*` for full state
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 
 from kanban_pro.core.changelog import ChangeEvent, ChangeLog
 from kanban_pro.core.protected import enforce_hold, refuse_held_role, refuse_protected_fields
+from kanban_pro.core.spend import spend_brief
 from kanban_pro.domain import (
     Board,
     BoardFlow,
@@ -315,6 +317,7 @@ class RecordingBackend:
                         column_category=column.category.value,
                         claimed_by_me=claimed_by_wanted,
                         transitions=await self._inner.transitions(card.id, board.id),
+                        spend=await asyncio.to_thread(spend_brief, card.id),
                     )
                 )
         # tier first, priority second, board position last. Priority orders WITHIN a tier and
