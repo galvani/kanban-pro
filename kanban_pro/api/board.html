@@ -1631,6 +1631,8 @@
   .sp-nextStep.sp-nextCur b { color: var(--text); }
   .sp-nextStep.sp-nextPast b { text-decoration: line-through; opacity: .6; }
   .sp-nextArrow { align-self: center; color: var(--dim); }
+  .sp-epicToggle { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: var(--dim); }
+  .sp-epicToggle input { accent-color: var(--accent); }
   .sp-asg { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .sp-asg select { font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--panel); color: var(--text); border: 1px solid var(--border-hi); }
   .sp-overallSince { font-size: 11.5px; color: var(--dim); margin-top: 4px; }
@@ -1735,7 +1737,17 @@
   .sp-blockHead { display: flex; align-items: center; gap: 9px; padding-bottom: 9px; margin-bottom: 13px;
     cursor: pointer; border-bottom: 2px solid oklch(0.5 0.12 var(--sp-h, 260) / 0.45); }
   /* the ONLY drag handle: text anywhere else on the block selects, it never moves the block */
-  .sp-grip { margin-left: auto; flex: none; padding: 0 4px; font-size: 15px; line-height: 1;
+  .sp-hide { margin-left: auto; flex: none; border: 0; background: none; color: oklch(0.5 0.02 260); font-size: 12px;
+    padding: 0 4px; cursor: pointer; opacity: 0; transition: opacity .15s; }
+  .sp-blockHead:hover .sp-hide, .sp-hide:focus-visible { opacity: 1; }
+  .sp-hide:hover { color: var(--text); }
+  .sp-addWrap { position: relative; margin-left: auto; }
+  .sp-addWrap + .sp-reset { margin-left: 8px; }
+  .sp-addMenu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 5; display: flex; flex-direction: column; min-width: 160px;
+    padding: 4px; border-radius: 8px; border: 1px solid var(--border-hi); background: var(--panel); box-shadow: 0 8px 24px oklch(0 0 0 / .4); }
+  .sp-addMenu button { text-align: left; padding: 6px 10px; border: 0; border-radius: 6px; background: none; color: var(--text); font-size: 12.5px; cursor: pointer; }
+  .sp-addMenu button:hover { background: oklch(0.28 0.02 260); }
+  .sp-grip { flex: none; padding: 0 4px; font-size: 15px; line-height: 1;
     color: oklch(0.5 0.02 260); cursor: grab; user-select: none; }
   .sp-grip:hover { color: oklch(0.8 0.05 var(--sp-h, 260)); }
   .sp-grip:active { cursor: grabbing; }
@@ -7838,10 +7850,17 @@ function spSaveSpan(id, span, sit) {
   if (span >= 4) delete spans[id]; else spans[id] = span;
   prefSet(spSpanKey(sit), Object.keys(spans).length ? spans : null);
 }
+const SP_TITLE = { links: "Links", brief: "Brief", numbers: "Numbers", verification: "Verification", work: "Findings & plan",
+  record: "Record", family: "Family", trail: "Trail", comments: "Comments", footer: "Footer", ondesk: "On your desk",
+  decision: "Decision", "decision-condensed": "Decision", disposition: "Disposition", live: "Live", blocker: "Blocked",
+  signoff: "Sign-off", outcome: "Outcome" };
+const spHiddenKey = sit => `sp_hidden.${sit || "all"}`;
+function spLoadHidden(sit) { const v = prefGet(spHiddenKey(sit), null); return Array.isArray(v) ? v : []; }
+function spSetHidden(sit, ids) { prefSet(spHiddenKey(sit), ids.length ? ids : null); }
 function spClearLayout() {
   prefSet("sp_order", null);
   prefSet("sp_span", null);
-  for (const sit of Object.keys(SP_TEMPLATES)) prefSet(spSpanKey(sit), null);
+  for (const sit of Object.keys(SP_TEMPLATES)) { prefSet(spSpanKey(sit), null); prefSet(spHiddenKey(sit), null); }
 }
 
 /* --- open/close: the page is a SIBLING of #board (see the markup), shown/hidden purely via the
@@ -8105,6 +8124,7 @@ function spHeader(id, title, sub) {
     <span class="sp-fold">▾</span>
     <span class="sp-chip">${bid[1]}</span><span class="sp-blockTitle">${esc(title)}</span>
     ${sub ? `<span class="sp-blockSub">${esc(sub)}</span>` : ""}
+    <button type="button" class="sp-hide" title="hide this section in this situation's layout">✕</button>
     <span class="sp-grip" title="drag to move this block">⠿</span>
   </div>`;
 }
@@ -8805,6 +8825,15 @@ function spAssigneeHtml(card) {
     <select id="spAssignAdd" title="assign a role"><option value="">+ assign…</option>${opts}<option value="__other">other…</option></select>`;
 }
 function spWireAssignees(card) {
+  const epicBox = $("spEpicToggle");
+  if (epicBox) epicBox.onchange = async () => {
+    try {
+      await api(`/api/cards/${card.id}`, { method: "PATCH", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ext: { "verde.local_epic": epicBox.checked ? true : null } }) });
+      toast(epicBox.checked ? "marked as a local epic — move it to ready to start" : "no longer a local epic");
+      spRefresh();
+    } catch (e) { toast(e.message); }
+  };
   const host = $("spAssignees");
   if (!host) return;
   const save = async list => {
@@ -8850,6 +8879,7 @@ function spMasthead(ctx) {
     <div class="sp-title">${esc(titleText)}</div>
     <div class="sp-facts">
       <span class="sp-asg" id="spAssignees">${spAssigneeHtml(card)}</span>
+      ${ext["verde.local_epic_of"] ? "" : `<label class="sp-epicToggle" title="a local epic: verde reads its description as a plan, creates the cards under it, no estimate, no ticket, nothing pushed"><input type="checkbox" id="spEpicToggle"${ext["verde.local_epic"] ? " checked" : ""}> local epic</label>`}
       <span><b>created</b> ${esc(created)}</span>
       <span><b>idle</b> ${esc(age(card.updated_at || card.created_at))}</span>
       ${claim ? `<span><b>claim</b> ${esc(String(claim.owner).split(":").pop())}${claim.expires_at ? ` · until ${esc(new Date(claim.expires_at).toLocaleTimeString())}` : ""}</span>` : ""}
@@ -9139,6 +9169,7 @@ function renderSituationPage() {
   const ext = card.ext || {};
   const wr = ext.work_report || {};
   const situation = spDeriveSituation(card, ext, claim);
+  spData.situation = situation;
   const tmpl = SP_TEMPLATES[situation] || SP_TEMPLATES.backlog;
   const openQs = (wr.questions || []).filter(isOpenQuestion);
   const interrupt = openQs.length > 0 && tmpl.lead !== "decision";
@@ -9173,7 +9204,9 @@ function renderSituationPage() {
 
   // build in render order, drop blocks that render nothing, THEN pack rows — a block skipped
   // because it has nothing to show must never leave a hole where its neighbour could have grown
-  const rendered = order.map(id => {
+  const hidden = spLoadHidden(situation);
+  const hiddenMatch = id => hidden.includes(id) || hidden.includes(id.replace(/-condensed$/, ""));
+  const rendered = order.filter(id => !hiddenMatch(id)).map(id => {
     let html = "";
     if (id === "decision" || id === "decision-condensed") html = spDecision(ctx, id === "decision-condensed");
     else if (SP_BLOCKS[id]) html = SP_BLOCKS[id](ctx);
@@ -9182,12 +9215,15 @@ function renderSituationPage() {
   const effSpans = spFillRowGaps(rendered.map(r => r.id), spanOf);
   const blocks = rendered.map(r => spBlockWrap(r.id, r.html, effSpans[r.id])).join("");
 
-  const adjusted = custom || Object.keys(spans).length > 0;
+  const hiddenHere = order.filter(hiddenMatch).map(id => id.replace(/-condensed$/, ""));
+  const adjusted = custom || Object.keys(spans).length > 0 || hidden.length > 0;
   host.innerHTML = `<div class="sp-wrap">
     <div class="sp-top">
       <button type="button" class="sp-back" id="spBack">← board</button>
       <button type="button" class="sp-back" id="spShowInList">show in list</button>
       <span class="sp-layoutFor" title="block order is one arrangement, the same on every card; widths are remembered per situation">layout <b>all cards</b> · widths <b>${esc(situation)}</b></span>
+      ${hiddenHere.length ? `<span class="sp-addWrap"><button type="button" class="sp-reset sp-add" id="spAddSection">+ section (${hiddenHere.length} hidden)</button>
+        <span class="sp-addMenu" id="spAddMenu" hidden>${[...new Set(hiddenHere)].map(id => `<button type="button" data-unhide="${esc(id)}">${esc(SP_TITLE[id] || id)}</button>`).join("")}</span></span>` : ""}
       ${adjusted ? `<button type="button" class="sp-reset" id="spResetLayout">reset layout</button>` : ""}
     </div>
     ${spMasthead(ctx)}
@@ -9215,9 +9251,29 @@ function renderSituationPage() {
 
 function spWireBlockActions(ctx) {
   const cardId = ctx.card.id;
+  document.querySelectorAll("#spBlocks .sp-hide").forEach(b => {
+    b.addEventListener("click", ev => {
+      ev.stopPropagation();
+      const id = b.closest(".sp-blockWrap").dataset.blockId.replace(/-condensed$/, "");
+      const sit = spData.situation;
+      spSetHidden(sit, [...new Set([...spLoadHidden(sit), id])]);
+      toast(`${SP_TITLE[id] || id} hidden in the ${sit} layout — “+ section” brings it back`);
+      renderSituationPage();
+    });
+  });
+  const addBtn = $("spAddSection"), addMenu = $("spAddMenu");
+  if (addBtn) {
+    addBtn.onclick = () => { addMenu.hidden = !addMenu.hidden; };
+    addMenu.querySelectorAll("[data-unhide]").forEach(b => {
+      b.onclick = () => {
+        spSetHidden(spData.situation, spLoadHidden(spData.situation).filter(x => x !== b.dataset.unhide));
+        renderSituationPage();
+      };
+    });
+  }
   document.querySelectorAll("#spBlocks .sp-blockHead").forEach(h => {
     h.addEventListener("click", ev => {
-      if (ev.target.closest(".sp-grip") || String(getSelection() || "").length) return;
+      if (ev.target.closest(".sp-grip") || ev.target.closest(".sp-hide") || String(getSelection() || "").length) return;
       const wrap = h.closest(".sp-blockWrap"), id = wrap.dataset.blockId;
       wrap.classList.toggle("sp-folded", toggleStored(SP_FOLD_KEY, id).has(id));
     });
