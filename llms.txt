@@ -68,7 +68,8 @@ NOT BUILT (do not present these as features):
   and hermes exist.
 - No MCP push notifications, no webhook listeners. Push today = `wait_changes` long-poll.
 - No bulk operations.
-- No human-readable card keys (`PRO-12`). Card ids are uuid hex.
+- No human-readable card keys (`PRO-12`). Card ids default to short random strings
+  (`board.id_scheme`), and an old id keeps resolving as an alias after a re-id.
 - No full canonical HTTP/REST surface; the HTTP layer exists to serve the web UI.
 - Write-through encoding of polyfilled data into a backend's own containers is designed but
   not implemented.

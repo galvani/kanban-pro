@@ -88,13 +88,13 @@ directory — `changelog-<profile>.db`, `claims-<profile>.db`, and `dedupe-<prof
 
 ## 2. Card ids — what a card is called (`board.id_scheme`)
 
-A card id defaults to a 32-hex uuid, which is a lot to read back or paste into a tool
-call. The shape is a **board setting**, not a server flag: it's chosen when the board is
-created and lives on the board, like its flow.
+A card id defaults to 6 readable characters. The shape is a **board setting**, not a
+server flag: it's chosen when the board is created and lives on the board, like its flow.
 
 | `id_scheme` | Example id | What it is |
 |---|---|---|
-| unset / `uuid` | `9f3c1a…` (32 chars) | the default |
+| unset | `k7f3q9` (6 chars) | the default — `short:6` |
+| `uuid` | `9f3c1a…` (32 chars) | the old shape, opt-in |
 | `short[:N]` | `k7f3q9xwmb` | N random chars, `N=4..32`, default 10 |
 | `prefix:KAN[:N]` | `KAN-k7f3q9` | the same, behind a prefix; `N` default 6 |
 | `seq:KAN` | `KAN-1`, `KAN-2` | a per-board counter — shortest, and the only ordered one |
@@ -120,6 +120,13 @@ The id is minted by the **store**, which is what lets a `seq:` counter exist at 
 a `sequences` table, so it survives restarts, and it skips numbers already taken — cards
 migrated in carrying `KAN-1` can't have their id reissued). The `native` and `memory`
 profiles do this; a remote backend (`hermes`) mints ids its own way and ignores the scheme.
+
+Re-shaping the ids of a board that already has cards — e.g. moving it onto `short:6` —
+is `kanban-pro-migrate reid --profile <p> --board <id>` (native store only). It mints a
+fresh id per card in the target scheme, and the card's OLD id keeps resolving forever: it
+is stored as an alias (`ext["kanban_pro.aliases"]`), and every native-store method that
+takes a card id — `get_card`, `update_card`, `move_card`, comments, relations, checks,
+placements — accepts either the current id or any of its aliases.
 
 ---
 

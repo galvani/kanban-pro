@@ -5,13 +5,15 @@ a card carries it. So the shape is a board setting, administered like the rest o
 (`create_board` / `init_board` / `update_board`), NOT a server flag or an env var — same
 reasoning that moved the workflow onto the board: one store, one admin path.
 
-    None / "uuid"   9f3c1a…       32 hex — the default, unchanged
+    None            k7f3q9        `short:6` — the default: 6 random chars
+    "uuid"          9f3c1a…       32 hex — opt in explicitly; no longer the default
     short[:N]       k7f3q9xw      N random chars, N=4..32, default 10
     prefix:KAN[:N]  KAN-k7f3q9    the same behind a prefix, N default 6
     seq:KAN         KAN-1, KAN-2  a per-board counter — shortest, and the only ordered one
 
 `short`/`prefix` draw from a Crockford-style base32 alphabet (no i/l/o/u) so an id can be
-read aloud and re-typed without ambiguity; at N=8 that is 40 bits, plenty for one board.
+read aloud and re-typed without ambiguity; at N=6 that is 30 bits — plenty for one board,
+and short enough to paste into a tool call without thinking about it.
 
 The id is minted BY THE STORE, in `create_card`: only the store can read the scheme off the
 board the card lands on, and only the store can bump a `seq:` counter. A Card therefore
@@ -60,6 +62,8 @@ class IdScheme:
 
 
 UUID_SCHEME = IdScheme("uuid")
+#: the default when a board sets no `id_scheme` at all
+DEFAULT_SCHEME = IdScheme("short", length=6)
 
 
 def _length(raw: str, default: int) -> int:
@@ -75,13 +79,14 @@ def _length(raw: str, default: int) -> int:
 
 
 def parse_scheme(spec: str | None) -> IdScheme:
-    """Parse a `board.id_scheme`; None/empty -> uuid. Raises InvalidScheme on anything else.
+    """Parse a `board.id_scheme`; None/empty -> `short:6`. Raises InvalidScheme on anything else.
 
     Called by Board's validator, so a bad scheme is refused at create_board/update_board —
-    never at the first card, on a board that already exists.
+    never at the first card, on a board that already exists. `uuid` stays available as an
+    explicit opt-in for a board that wants the old 32-hex shape.
     """
     if not (spec := (spec or "").strip()):
-        return UUID_SCHEME
+        return DEFAULT_SCHEME
     kind, _, rest = spec.partition(":")
     kind = kind.lower()
     if kind == "uuid" and not rest:

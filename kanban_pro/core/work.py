@@ -147,6 +147,22 @@ class ClaimStore:
             return None
         return Claim(card_id=card_id, owner=row[0], expires_at=datetime.fromisoformat(row[1]))
 
+    async def rename(self, old_id: str, new_id: str) -> None:
+        """Carry a claim row onto a card's new id (`reid_board`). A no-op if there is none —
+        most cards being re-id'd hold no claim, live or historical."""
+        if self._path is None:
+            if (claim := self._mem.pop(old_id, None)) is not None:
+                self._mem[new_id] = claim.model_copy(update={"card_id": new_id})
+            return
+        async with aiosqlite.connect(self._path) as db:
+            await db.executescript(_SCHEMA)
+            await db.execute(
+                "UPDATE claims SET card_id=? WHERE card_id=?"
+                " AND NOT EXISTS (SELECT 1 FROM claims WHERE card_id=?)",
+                (new_id, old_id, new_id),
+            )
+            await db.commit()
+
     async def live(self) -> dict[str, Claim]:
         """All unexpired claims (work-queue annotation/filtering)."""
         if self._path is None:

@@ -23,6 +23,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from kanban_pro import core
+from kanban_pro.adapters import native
 from kanban_pro.config import ACTOR_ENV, PROFILE_ENV, build_backend
 from kanban_pro.core.work_report import answer_work_report_question
 from kanban_pro.domain import Board, Card, CardPatch, Comment
@@ -458,11 +459,12 @@ def create_app(
     @app.get("/api/cards/{card_id}/activity")
     async def card_activity(card_id: str) -> list[core.ChangeEvent]:
         be = await _backend()
-        await be.get_card(card_id)  # 404 for unknown cards
+        card = await be.get_card(card_id)  # 404 for unknown cards; resolves an alias too
         log = _changelog()
         if log is None:
             raise NotSupported("change-log is not wired for this backend")
-        return await log.for_card(card_id)
+        aliases = card.ext.get(native.ALIASES_EXT_KEY) if isinstance(card.ext, dict) else None
+        return await log.for_card(card.id, aliases=aliases if isinstance(aliases, list) else None)
 
     @app.post("/api/cards/{card_id}/move")
     async def move(card_id: str, body: MoveRequest) -> Card:
