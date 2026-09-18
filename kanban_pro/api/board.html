@@ -8227,17 +8227,25 @@ function spDecision(ctx, condensed) {
 // board.ext["kanban_pro.check_gated_columns"] — the same set renderLaneFlow already reads to mark
 // a NEXT lane ⛿; a move button here names it too, so "gated by checks" is never a surprise refusal
 function spLegalMoveButtons(trans) {
-  const colsById = new Map((lastBoard ? lastBoard.columns : []).map(c => [c.id, c]));
+  const cols = (lastBoard ? [...lastBoard.columns] : []).sort((a, b) => a.order - b.order);
+  const colsById = new Map(cols.map(c => [c.id, c]));
   const gated = new Set(((lastBoard || {}).ext || {})["kanban_pro.check_gated_columns"] || []);
-  return (trans ? trans.options || [] : []).map(o => {
+  const options = trans ? trans.options || [] : [];
+  const legal = new Set(options.map(o => o.column_id));
+  const nowId = trans && trans.current_column_id;
+  const buttons = options.map(o => {
     const c = colsById.get(o.column_id);
     if (!c) return "";
     const conseq = `moves to "${c.name}"${gated.has(o.column_id) ? " · gated by checks — refused until they pass" : ""}`;
     return `<div class="sp-actionGroup">
-      <button type="button" class="sp-sideBtn sp-moveBtn" data-col-id="${esc(o.column_id)}" data-conseq="${esc(conseq)}">→ ${esc(c.name)}</button>
+      <button type="button" class="sp-sideBtn sp-moveBtn" data-col-id="${esc(o.column_id)}" data-conseq="${esc(conseq)}" title="Ctrl/⌘-click forces the move past the gate, stamped forced on the event">→ ${esc(c.name)}</button>
       ${spConseq(conseq)}
     </div>`;
   }).join("");
+  const refused = cols.filter(c => c.id !== nowId && !legal.has(c.id));
+  const force = refused.length ? `<select class="lfForce sp-forceSel" title="Move to a lane this board's flow refuses. The move is allowed, and is stamped forced on the event forever.">
+      <option value="">⋯ force a refused lane</option>${refused.map(c => `<option value="${esc(c.id)}">${esc(c.name)} — refused by flow</option>`).join("")}</select>` : "";
+  return buttons + force;
 }
 
 function spDisposition(ctx) {
@@ -9425,10 +9433,14 @@ function spWireBlockActions(ctx) {
     };
   });
   document.querySelectorAll("#spBlocks .sp-moveBtn").forEach(b => {
-    b.onclick = () => {
+    b.onclick = ev => {
+      if (ev.ctrlKey || ev.metaKey) return spMoveCard(cardId, b.dataset.colId, true);
       if (!confirm(`${b.dataset.conseq}?`)) return;
       spMoveCard(cardId, b.dataset.colId);
     };
+  });
+  document.querySelectorAll("#spBlocks .sp-forceSel").forEach(sel => {
+    sel.onchange = () => { const v = sel.value; sel.value = ""; if (v) spMoveCard(cardId, v, true); };
   });
   const resolveBtn = $("spResolveFlag");
   if (resolveBtn) resolveBtn.onclick = async () => {
@@ -9488,11 +9500,11 @@ async function spPublishDraft(cardId, grp, source, editedText) {
     spRefresh();
   } catch (e) { toast(e.message); }
 }
-async function spMoveCard(cardId, colId) {
+async function spMoveCard(cardId, colId, force = false) {
   try {
     await api(`/api/cards/${cardId}/move`, { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ to_board_id: boardId, to_column_id: colId, position: 0 }) });
-    toast("moved");
+      body: JSON.stringify({ to_board_id: boardId, to_column_id: colId, position: 0, force }) });
+    toast(force ? "moved — forced, stamped on the event" : "moved");
     await refresh();
     spRefresh();
   } catch (e) { toast(e.message); }
