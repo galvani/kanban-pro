@@ -9028,21 +9028,24 @@ function spNumbers(ctx) {
     const e = estimateEffort(est);
     const head = eObj ? [eObj.size, e.totalMin != null ? `~${fmtMinutes(e.totalMin)}` : ""].filter(Boolean).join(" · ") : String(est);
     const effObj = eObj && eObj.effort && typeof eObj.effort === "object" ? eObj.effort : null;
-    const sub = eObj ? [[...effortBits(e), ...effortExtras(effObj, e.known)].join(" · "), eObj.confidence ? `confidence ${eObj.confidence}` : ""].filter(Boolean).join(" · ") : "";
-    let details = "";
+    // the figures live in the breakdown table, once; the line above it carries only what the
+    // table does not: the notes riding on the effort object and the confidence
+    const rows = [];
     if (eObj) {
-      const rows = [];
       if (e.prepareMin != null) rows.push(["prepare", fmtMinutes(e.prepareMin)]);
       if (e.chainMin != null) rows.push(["chain", fmtMinutes(e.chainMin) + (e.chainRuns ? ` × ${esc(String(e.chainRuns))} runs` : "")]);
       if (e.attentionMin != null) rows.push(["attention", fmtMinutes(e.attentionMin)]);
       if (e.reserveMin != null) rows.push(["reserve", fmtMinutes(e.reserveMin) + (e.reservePct ? ` (${esc(String(e.reservePct))}%)` : "")]);
       if (e.remainingMin != null) rows.push(["remaining", fmtMinutes(e.remainingMin)]);
+    }
+    const sub = eObj ? [rows.length ? "" : effortBits(e).join(" · "), effortExtras(effObj, e.known).join(" · "), eObj.confidence ? `confidence ${eObj.confidence}` : ""].filter(Boolean).join(" · ") : "";
+    let details = "";
+    if (eObj) {
       const foot = [eObj.working_set ? `working set: ${typeof eObj.working_set === "string" ? eObj.working_set : JSON.stringify(eObj.working_set)}` : "",
         eObj.calibration ? `calibration: ${typeof eObj.calibration === "string" ? eObj.calibration : JSON.stringify(eObj.calibration)}` : "",
         eObj.ticket_estimate ? `ticket estimate: ${typeof eObj.ticket_estimate === "string" ? eObj.ticket_estimate : JSON.stringify(eObj.ticket_estimate)}` : ""]
         .filter(Boolean).join(" · ");
-      if (rows.length || foot || sub) details = `<details${promoted ? " open" : ""}><summary>breakdown</summary>
-        ${sub ? `<div class="sp-numSubIn">${esc(sub)}</div>` : ""}
+      if (rows.length || foot) details = `<details${promoted ? " open" : ""}><summary>breakdown</summary>
         ${rows.length ? `<table class="sp-tbl">${rows.map(r => `<tr><td>${esc(r[0])}</td><td class="mono">${esc(r[1])}</td></tr>`).join("")}</table>` : ""}
         ${foot ? `<div class="sp-detFoot">${esc(foot)}</div>` : ""}</details>`;
     }
