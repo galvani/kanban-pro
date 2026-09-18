@@ -3749,6 +3749,9 @@ function taskVerdict(card) {
              text: `Asked ${posted.who} on ${posted.target}${idleDays ? ` ${idleDays} day${idleDays === 1 ? "" : "s"} ago` : ""} — awaiting the reply`,
              next: idleDays >= 3 ? `chase ${posted.who}` : "" };
   }
+  if (col.category === "done" || col.category === "canceled")
+    return { rank: 7, label: col.category === "done" ? "done" : "won't do", group: "done",
+             h: col.category === "done" ? 150 : 25, act: false, quiet: true, text: "", next: "" };
   if (att || q)
     return { rank: 1, label: "blocked", group: "stuck", h: 45, act: false, quiet: false,
              text: detail ? `Blocked — waiting on ${who || "an agent"}: ${detail}` : sl.text,
@@ -8936,6 +8939,7 @@ function spTreeMr(node, tree) {
 }
 function spNodeState(node, tree) {
   const cat = (node.lane || {}).category;
+  if (node.card.archived) return { ...SP_STATE.dropped, label: "archived", says: "archived — kept for the record, nothing runs on it" };
   if (cat === "canceled") return { ...SP_STATE.dropped, says: "" };
   if (cat === "done") return { ...SP_STATE.done, label: "done", says: "" };
   const v = taskVerdict(node.card);
@@ -8957,6 +8961,7 @@ function spNodeState(node, tree) {
 function spOverallStatus(ctx) {
   const { card, family, onDeskItems } = ctx;
   const desk = spSortDesk(onDeskItems);
+  if (card.archived) return { ...SP_STATE.dropped, label: "archived", reason: "kept for the record — nothing runs on it; unarchive to bring it back" };
   const ownCat = (cardColumn(card) || {}).category;
   if (ownCat === "done" || ownCat === "canceled") {
     const loose = (((family && family.tree) || {}).nodes || [])
@@ -9174,7 +9179,7 @@ function spMasthead(ctx) {
       ${ticketKey ? (jira && jira.url ? `<a href="${esc(jira.url)}" target="_blank" rel="noopener" class="sp-ticket">${esc(ticketKey)}</a>` : `<span class="sp-ticket">${esc(ticketKey)}</span>`) : ""}
       <button type="button" class="sp-idCopy" id="spIdCopy" title="copy the card id">⎘ ${esc(card.id.length > 12 ? card.id.slice(0, 12) : card.id)}</button>
       <span class="lanePill" style="--lane-h:${laneHue(col)}">${esc(col.name || "?")}</span>
-      <span class="sp-verdict" style="--v-h:${v.h}">${esc(v.label)}</span>
+      <span class="sp-verdict" style="--v-h:${card.archived ? 25 : v.h}">${esc(card.archived ? "archived" : v.label)}</span>
       ${payChip(card)}
       ${card.priority != null && card.priority !== 0 ? `<span class="chip" style="--chip-h:${card.priority >= 7 ? 25 : 250}">p${esc(card.priority)}</span>` : ""}
       <span class="sp-mastSpacer"></span>
