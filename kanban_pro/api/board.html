@@ -9721,7 +9721,13 @@ function spRenderOrder(situation, tmpl, interrupt, promote, needsOnDesk) {
   const stored = spLoadOrder(situation);
   if (!stored) return { order, custom: false };
   const resolved = stored.filter(id => order.includes(id));       // unknown ids dropped
-  for (const id of order) if (!resolved.includes(id)) resolved.push(id);  // missing ids appended
+  // a block the stored order never saw (it was not on the page when the layout was saved) takes
+  // its template place — right after the block the template puts before it — never the end
+  order.forEach((id, i) => {
+    if (resolved.includes(id)) return;
+    const prev = order.slice(0, i).reverse().find(o => resolved.includes(o));
+    resolved.splice(prev == null ? 0 : resolved.indexOf(prev) + 1, 0, id);
+  });
   if (situation === "needs" && resolved.includes("ondesk")) resolved.splice(0, 0, ...resolved.splice(resolved.indexOf("ondesk"), 1));
   return { order: resolved, custom: true };
 }
