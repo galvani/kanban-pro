@@ -8941,8 +8941,10 @@ function spWork(ctx) {
     const verdict = SP_VERDICT[String(f.verdict || "").toLowerCase()];
     const detail = f.detail || f.details || f.text || f.scenario || "";
     const label = f.title || f.summary || "";
-    const body = label ? detail : "";
-    const ev = f.evidence && String(f.evidence).trim() !== String(detail).trim() ? stripMd(String(f.evidence)) : "";
+    const ev = f.evidence ? stripMd(String(f.evidence)) : "";
+    // a labelled finding with evidence has said everything in its parts — the paragraph is the
+    // older shape of the same facts, shown only when there is no evidence to stand in for it
+    const body = label && !ev ? detail : "";
     return `<div class="sp-chk sp-finding">
       <div class="sp-chkHead"><span class="sp-findNo">#${i + 1}</span>${sev ? pill(sev, f.severity || f.sev) : ""}${verdict ? `<span class="rpPill sp-verdictPill" style="--p-h:${verdict.h}">${esc(verdict.label)}</span>` : ""}${label ? `<b class="sp-findLbl">${esc(label)}</b>` : ""}${f.id ? `<span class="mono sp-chkKey">${esc(f.id)}</span>` : ""}</div>
       ${!label && detail ? `<div class="sp-chkTxt">${esc(detail)}</div>` : body ? `<div class="sp-numSub sp-clamp3">${esc(body)}</div>` : ""}
