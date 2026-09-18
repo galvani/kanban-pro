@@ -1610,7 +1610,7 @@
      then parents ↑ this card ↓ children, then related, folded across boards --- */
   .sp-famStrip { display: flex; align-items: stretch; gap: 12px; margin-bottom: 16px; }
   .sp-overallTile { flex: none; display: flex; align-items: center; gap: 11px; min-width: 190px;
-    max-width: 270px; padding: 10px 16px; border-radius: 12px;
+    max-width: 340px; padding: 10px 16px; border-radius: 12px;
     border: 1px solid oklch(0.5 0.14 var(--tile-h, 150) / 0.6);
     background: linear-gradient(175deg, oklch(0.27 0.05 var(--tile-h, 150) / 0.4), oklch(0.22 0.014 260) 65%); }
   .sp-overallSvg { flex: none; width: 27px; height: 27px; color: oklch(0.82 0.14 var(--tile-h, 150)); }
@@ -1619,10 +1619,10 @@
     color: oklch(0.9 0.1 var(--tile-h, 150)); }
   .sp-overallReason { font-size: 12px; color: var(--text); margin-top: 2px; line-height: 1.4; }
   .sp-overallTile .sp-glance { margin-top: 6px; border: none; padding: 0; font-size: 11px; }
-  .sp-famChips { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .sp-famChips { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: stretch; align-content: center; gap: 8px; }
   .sp-stripChip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px;
     border-radius: 9px; border: 1px solid var(--border-hi); background: var(--panel);
-    font-size: 12px; cursor: pointer; max-width: 320px; }
+    font-size: 12px; cursor: pointer; flex: 1 1 240px; min-width: 0; }
   .sp-stripChip:hover, .sp-stripChip:focus-visible { border-color: var(--accent); outline: none; }
   .sp-stripChip.sp-stripCur { cursor: default; border-color: oklch(0.55 0.14 260 / 0.7);
     background: oklch(0.28 0.03 260 / 0.5); }
@@ -2542,10 +2542,11 @@ function prefGet(key, fallback) {
   return Object.prototype.hasOwnProperty.call(prefs, key) ? prefs[key] : fallback;
 }
 function prefSet(key, value) {
-  prefs[key] = value;
-  api(`/api/prefs/${encodeURIComponent(key)}`, {
-    method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(value),
-  }).catch(e => toast(`couldn't save ${key}: ${e.message}`));
+  const url = `/api/prefs/${encodeURIComponent(key)}`;
+  if (value == null) delete prefs[key]; else prefs[key] = value;
+  const req = value == null ? api(url, { method: "DELETE" })
+    : api(url, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(value) });
+  req.catch(e => toast(`couldn't save ${key}: ${e.message}`));
 }
 
 async function loadMeta() {
@@ -5764,7 +5765,7 @@ $("dlgSpecTa").onkeydown = ev => {
 const COVERED = [
   { sel: "#dlgFacts", block: "links", name: "Links + Numbers", full: true },
   { sel: "#dlgJourney", block: "trail", name: "Trail", full: true },
-  { sel: "#dlgStatus", block: null, name: "masthead", missing: "the status sentence; only the verdict pill is there" },
+  { sel: "#dlgStatus", block: null, name: "status tile", full: true },
   { sel: "#dlgAttention", block: "blocker", name: "Blocked / Decision", missing: "a non-blocking flag (warn/info)" },
   { sel: "#dlgAssignees", block: null, name: "masthead", missing: "the assign picker" },
   { sel: "#dlgFlow", block: "signoff", name: "Sign-off", missing: "lane moves outside the review situation" },
@@ -5778,7 +5779,7 @@ const COVERED = [
   { sec: "verdict", block: null, name: "Outcome / Sign-off", full: true },
   { sec: "about", block: "brief", name: "Brief", full: true },
   { sec: "handoff", block: "links", name: "Links + Sign-off", missing: "worktree, commit, notes for the next step" },
-  { rail: "Relations", block: "family", name: "Family", full: true },
+  { rail: "Relations", block: "family", name: "family strip + Family", full: true },
   { rail: "Source", block: "footer", name: "Footer", full: true },
   { rail: "State", block: null, name: "masthead", missing: "priority and scheme" },
   { rail: "Timing", block: null, name: "masthead", missing: "exact created/updated times" },
@@ -7730,50 +7731,34 @@ const SP_BID = {
   links: [200, "↗"],
 };
 
-/* --- user-specific preferences, server-backed. spPrefGet/spPrefSet are the ONLY place layout
-   code touches storage — everything below (order, per-situation widths, and anything else this
-   page persists) goes through these two. Today they're a localStorage shim; a server-side store
-   replaces the bodies in place, so no call site here ever changes. Keys carry no "kanban_pro."
-   prefix — the store namespaces them per user on its own. --- */
-function spPrefGet(key, fallback) {
-  try { const raw = localStorage.getItem(key); return raw == null ? fallback : JSON.parse(raw); }
-  catch { return fallback; }
-}
-function spPrefSet(key, value) {
-  try {
-    if (value == null) localStorage.removeItem(key);
-    else localStorage.setItem(key, JSON.stringify(value));
-  } catch {}
-}
-
 /* --- the layout: block ORDER is one arrangement for every card; block WIDTHS are remembered
    PER SITUATION (a card in "review" no longer inherits the widths a "blocked" card set, which
    used to leave a hole where a block that situation lacks would have sat). A situation with no
    widths of its own falls back to the shared "sp_span" arrangement once, then goes independent
    the first time it's resized. --- */
 function spLoadOrder() {
-  const v = spPrefGet("sp_order", null);
+  const v = prefGet("sp_order", null);
   return Array.isArray(v) && v.length ? v : null;
 }
-function spSaveOrder(order) { spPrefSet("sp_order", order); }
+function spSaveOrder(order) { prefSet("sp_order", order); }
 
 function spSpanKey(sit) { return sit ? `sp_span.${sit}` : "sp_span"; }
 function spLoadSpans(sit) {
-  const own = spPrefGet(spSpanKey(sit), null);
+  const own = prefGet(spSpanKey(sit), null);
   if (own && typeof own === "object") return own;
   if (!sit) return {};
-  const shared = spPrefGet("sp_span", null);
+  const shared = prefGet("sp_span", null);
   return shared && typeof shared === "object" ? shared : {};
 }
 function spSaveSpan(id, span, sit) {
   const spans = spLoadSpans(sit);
   if (span >= 4) delete spans[id]; else spans[id] = span;
-  spPrefSet(spSpanKey(sit), Object.keys(spans).length ? spans : null);
+  prefSet(spSpanKey(sit), Object.keys(spans).length ? spans : null);
 }
 function spClearLayout() {
-  spPrefSet("sp_order", null);
-  spPrefSet("sp_span", null);
-  for (const sit of Object.keys(SP_TEMPLATES)) spPrefSet(spSpanKey(sit), null);
+  prefSet("sp_order", null);
+  prefSet("sp_span", null);
+  for (const sit of Object.keys(SP_TEMPLATES)) prefSet(spSpanKey(sit), null);
 }
 
 /* --- open/close: the page is a SIBLING of #board (see the markup), shown/hidden purely via the
