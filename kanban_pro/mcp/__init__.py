@@ -1458,7 +1458,9 @@ async def heartbeat_claim(
 ) -> core.Claim:
     """Renew your live lease on a card while still working it. `owner` must match
     the one the claim was taken with (claims held on a worker's behalf renew on
-    that worker's behalf); defaults to the connection's own actor."""
+    that worker's behalf); defaults to the connection's own actor.
+    A role the card holds (`ext["kanban_pro.hold"]`) cannot renew: a hold placed while
+    the worker runs ends that run at its next heartbeat."""
     return await _call(
         _recording(await _get_backend()).heartbeat_claim(card_id, ttl_seconds, owner)
     )

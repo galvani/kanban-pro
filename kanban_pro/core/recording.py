@@ -153,7 +153,11 @@ class RecordingBackend:
     async def heartbeat_claim(
         self, card_id: str, ttl_seconds: int = 3600, owner: str | None = None
     ) -> Claim:
-        return await self.claims.renew(card_id, owner or self.actor, ttl_seconds)
+        actor = owner or self.actor
+        # A hold placed while the worker runs reaches it here: the run's launcher renews the
+        # lease on its behalf and ends the run on the refusal.
+        refuse_held_role(await self._inner.get_card(card_id), actor, actor)
+        return await self.claims.renew(card_id, actor, ttl_seconds)
 
     async def release_claim(self, card_id: str, owner: str | None = None) -> None:
         had = await self.claims.get(card_id)

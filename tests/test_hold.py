@@ -180,6 +180,25 @@ def test_a_claim_by_a_held_role_is_refused() -> None:
     asyncio.run(go())
 
 
+def test_a_hold_placed_mid_run_refuses_the_next_heartbeat() -> None:
+    async def go() -> None:
+        jan, reviewer = _stacks("human:jan", "agent:reviewer")
+        card = await _seed(reviewer, hold=None)
+        await reviewer.claim_card(card.id, ttl_seconds=120)
+        await reviewer.heartbeat_claim(card.id, ttl_seconds=120)
+
+        await jan.update_card(card.id, CardPatch(ext={HOLD_EXT_KEY: HOLD}))
+        with pytest.raises(Conflict) as e:
+            await reviewer.heartbeat_claim(card.id, ttl_seconds=120)
+        assert "reviewer is held on this card" in str(e.value)
+
+        # the launcher renews on the worker's behalf under the same spelling
+        with pytest.raises(Conflict):
+            await jan.heartbeat_claim(card.id, ttl_seconds=120, owner="agent:reviewer")
+
+    asyncio.run(go())
+
+
 # --------------------------------------------------------------------------- #
 # lifting: only a human                                                        #
 # --------------------------------------------------------------------------- #
