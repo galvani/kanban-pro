@@ -38,6 +38,9 @@ kanban-pro-mcp = "kanban_pro.mcp:main"
 kanban-pro-mcp-lite = "kanban_pro.mcp:main_lite"
 kanban-pro-ui = "kanban_pro.api:main"
 kanban-pro-migrate = "kanban_pro.migrate:main"
+# Where the model budget went, by role — the cross-card view of what core/spend.py already
+# reads per card. Prices live in one module, so the report shares them rather than copying.
+kanban-pro-spend = "kanban_pro.core.spend:main"
 
 [build-system]
 requires = ["hatchling"]

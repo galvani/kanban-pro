@@ -9146,7 +9146,12 @@ function spSpendCell(sp) {
   if (!sp.runs || !sp.runs.length) return `<div class="sp-numCell"><div class="sp-numLbl">Spend</div><div class="sp-numVal dim">—</div><div class="sp-numSub">no model calls recorded</div></div>`;
   const head = sp.cost_usd != null ? fmtUsd(sp.cost_usd) : fmtTokens(sp.tokens) + " tok";
   const runs = new Set(sp.runs.map(r => r.client_id)).size;
-  const sub = `${fmtTokens(sp.tokens)} tokens · ${runs} run${runs > 1 ? "s" : ""} · ${fmtTokens(sp.fresh_tokens)} fresh, ${fmtTokens(sp.cached_tokens)} cached, ${fmtTokens(sp.completion_tokens)} out`;
+  // The cache share is the number that says whether a run is re-reading a warm prefix or
+  // paying for it again: a long agent loop that sits near 90% is working as intended, and one
+  // down at 40% is re-warming its prompt every few turns and costing several times as much.
+  const inTok = sp.fresh_tokens + sp.cached_tokens + (sp.cache_write_tokens || 0);
+  const hit = inTok ? Math.round(sp.cached_tokens / inTok * 100) : null;
+  const sub = `${fmtTokens(sp.tokens)} tokens · ${runs} run${runs > 1 ? "s" : ""} · ${fmtTokens(sp.fresh_tokens)} fresh, ${fmtTokens(sp.cached_tokens)} cached${hit == null ? "" : ` (${hit}%)`}, ${fmtTokens(sp.cache_write_tokens || 0)} written, ${fmtTokens(sp.completion_tokens)} out`;
   // each role's share of the bill (of the tokens when nothing is priced): a bar and a number,
   // the figures behind it on hover — a seven-column table never fits beside three other cells
   const priced = sp.cost_usd != null && sp.cost_usd > 0;
@@ -9155,7 +9160,9 @@ function spSpendCell(sp) {
   const roleRows = roles.map(r => {
     const share = priced ? (r.cost_usd || 0) / total : (r.fresh_tokens + r.cached_tokens + r.completion_tokens) / total;
     const pct = Math.round(share * 100);
-    const tip = `${r.role} · ${r.runs} run${r.runs === 1 ? "" : "s"} · ${fmtTokens(r.fresh_tokens)} fresh, ${fmtTokens(r.cached_tokens)} cached, ${fmtTokens(r.completion_tokens)} out · ${fmtDuration(r.model_ms)} model time · ${fmtUsd(r.cost_usd)}`;
+    const rIn = r.fresh_tokens + r.cached_tokens + (r.cache_write_tokens || 0);
+    const rHit = rIn ? Math.round(r.cached_tokens / rIn * 100) : null;
+    const tip = `${r.role} · ${r.runs} run${r.runs === 1 ? "" : "s"} · ${fmtTokens(r.fresh_tokens)} fresh, ${fmtTokens(r.cached_tokens)} cached${rHit == null ? "" : ` (${rHit}%)`}, ${fmtTokens(r.cache_write_tokens || 0)} written, ${fmtTokens(r.completion_tokens)} out · ${fmtDuration(r.model_ms)} model time · ${fmtUsd(r.cost_usd)}`;
     return `<span class="sp-roleName" title="${esc(tip)}">${esc(r.role)}</span><i class="sp-roleBar" title="${esc(tip)}" style="--pct:${pct}%"></i><b class="sp-rolePct" title="${esc(tip)}">${pct}%</b>`;
   }).join("");
   const foot = [sp.cost_usd != null ? "list-price equivalent" : "", sp.unpriced && sp.unpriced.length ? `unpriced: ${esc(sp.unpriced.join(", "))}` : ""].filter(Boolean).join(" · ");

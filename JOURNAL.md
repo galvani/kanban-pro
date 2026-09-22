@@ -1,5 +1,43 @@
 # kanban-pro — Journal
 
+## 2026-09-22 — the cache is most of the bill, and nothing was counting it
+
+Jan, mid-session on verde: *"can we additionaly track cache usage per taskr/equest/agent?"*
+He had just been shown where his model budget goes — 1.4 billion input tokens over
+fourteen days across verde's roles — and the question behind the question is whether that
+number is what he is actually paying.
+
+It is not, and the gap is the cache. A check against the proxy's own rows settles the
+arithmetic in one look:
+
+    prompt_tokens  cached_tokens  cache_write_tokens  leftover
+    157252         154719         2531                2
+    154721         133254         21465               2
+
+`prompt_tokens` is the WHOLE prompt. Ninety-five percent of it is a cached read at a tenth
+of the input rate, almost all the rest is a cache WRITE at 125% of it, and the genuinely
+fresh remainder is two tokens. This module was subtracting only the cached half and pricing
+everything left as ordinary input — so every written token was billed at 100% instead of
+125%, and the far more useful fact, that a role's prompt is 95% warm, was not recorded
+anywhere a person could see it.
+
+`cache_write_tokens` is now its own field on a run, a role and a card, priced at
+`CACHE_WRITE_FACTOR`, and the board's spend cell shows the cached share as a percentage.
+The percentage is the point: a long agent loop re-reading a warm prefix sits near 90%, and
+one that has to re-warm its prompt every few turns does not — same token count, several
+times the bill, and until now the two looked identical.
+
+`role_window` and `kanban-pro-spend` answer the question the per-card view cannot. A card's
+bill says what that card cost; this says which ROLE is spending, over how many runs, across
+how many cards. On the fourteen days that prompted it: reviewer $503 over 79 runs on 15
+cards, builder-architect $274, prepare $206 — and builder-coder, the on-box one, $0 over
+12.9 hours. Runs and cards are counted apart on purpose: ten runs on one card and one run
+on ten cards are different problems, and the first one was what the number turned out to be.
+
+A client id that names no role (`verde/`, the gateway's own turns) now reads as the app
+rather than as the empty string. It was the fourth-largest line in the report and it had no
+name on it.
+
 ## 2026-09-18 — a card names its route; the board declares the routes
 
 Jan wanted his own work — no ticket, no customer, no estimate to agree — to skip the

@@ -16,6 +16,8 @@ you need stability.
 ## [Unreleased]
 
 ### Added
+- Spend now separates the three kinds of prompt token — `fresh_tokens`, `cached_tokens` and the new `cache_write_tokens` — per run, per role and per card, and the board's spend cell shows the cached share as a percentage. A cache write is priced at 125% of the input rate; it used to be counted as ordinary input, because `prompt_tokens` is the whole prompt and only the cached half was being subtracted.
+- `kanban-pro-spend` (also `python -m kanban_pro.core.spend`): where the model budget went over a window, by role — runs, the cards behind them, the fresh/cached/written split with the cache hit rate, output, list-price cost and model hours. The per-card view answers what a card cost; this answers which role is spending.
 - Named routes: `board.routes` + `set_route`, a card follows one via `ext["kanban_pro.route"]`; enforced on `move_card`, reported by `list_transitions.route`, shown and set on the board page.
 
 - `board.ext["human_gates"]` is enforced, not only drawn: on a card resting in a gate column,
