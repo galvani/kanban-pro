@@ -1,5 +1,29 @@
 # kanban-pro — Journal
 
+## 2026-09-22 — a price table that assumed every model caches alike
+
+Opus 5.5 arrived and this module quietly billed it as Opus 5. Two separate reasons, and
+the second is the one worth remembering.
+
+The first is a substring table with first-match-wins ordering: `("opus", 5.0, 25.0)` also
+matches `claude-max-opus-5-5`. The file already had the answer to this — `sonnet-5` sits
+above `sonnet` for exactly the same reason — so the fix was to hoist a more specific needle
+above the general one, and a test now asserts both directions so the ordering cannot drift
+back.
+
+The second is the interesting one. Cache rates were derived from the input rate by two
+global constants, 10% for a read and 125% for a write. That is not a simplification, it is
+a claim about every model, and it was true of the three models in front of whoever wrote
+it. It does not hold: Opus 5.5 reads cache at 5% of its input rate and Fable at 2.5%. A
+derived number that happens to match its sample reads exactly like a verified one, and
+nothing in the table said which it was — so the rates are now four explicit numbers per
+model, and the one row whose cache prices are not published carries a comment saying so.
+
+The arithmetic on real traffic: fourteen days of this fleet's cloud roles cost $1,384 at
+Opus 5 rates and $844 at Opus 5.5 rates — 39%, almost all of it from cache reads, which
+are 95% of the bill. Pricing 5.5 as 5 would have hidden that entire difference behind a
+number that looked precise.
+
 ## 2026-09-22 — the cache is most of the bill, and nothing was counting it
 
 Jan, mid-session on verde: *"can we additionaly track cache usage per taskr/equest/agent?"*

@@ -174,10 +174,18 @@ def test_prices_override_and_split() -> None:
     long_id = "verde/builder-coder#437f162c9e974074b32b2e05d3b1b20d#1"
     assert spend.split_client_id(long_id) == ("builder-coder", 1)
     assert spend.split_client_id("jay") == ("jay", None)
-    assert spend.price_for("claude-sonnet-5", "claude") == (2.0, 10.0)
-    assert spend.price_for("claude-sonnet-4-6", None) == (3.0, 15.0)
-    assert spend.price_for("anything", "vllm") == (0.0, 0.0)
+    assert spend.price_for("claude-sonnet-5", "claude") == (2.0, 10.0, 0.20, 2.5)
+    assert spend.price_for("claude-sonnet-4-6", None) == (3.0, 15.0, 0.30, 3.75)
+    assert spend.price_for("anything", "vllm") == (0.0, 0.0, 0.0, 0.0)
     assert spend.price_for("deepseek-v4-flash", "deepseek") is None
+
+
+def test_opus_5_5_is_priced_apart_from_opus() -> None:
+    """Opus 5.5 must not fall through to the general `opus` needle — it is a cheaper,
+    distinct model and pricing it as Opus 5 overstates its cost."""
+    assert spend.price_for("claude-max-opus-5-5", "anthropic") == (4.0, 20.0, 0.20, 5.0)
+    assert spend.price_for("claude2-pro-opus-5-5", "anthropic") == (4.0, 20.0, 0.20, 5.0)
+    assert spend.price_for("claude-max-opus-5", "anthropic") == (5.0, 25.0, 0.50, 6.25)
 
 
 def test_progress_measures_the_higher_of_time_and_cost(monkeypatch: pytest.MonkeyPatch) -> None:

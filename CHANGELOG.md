@@ -15,6 +15,10 @@ you need stability.
 
 ## [Unreleased]
 
+### Fixed
+- Model prices carry their own cache read and cache write rates per model, instead of deriving both from the input rate at a fixed 10% / 125%. Those factors are right for Opus 5, Sonnet 5 and Haiku and wrong for the models whose cache reads are cheaper than a tenth of input, so Claude Opus 5.5 and Claude Fable were being overcharged in every report. `KANBAN_MODEL_PRICES` accepts `[substring, input, output, cache_read, cache_write]`; a legacy 3-element entry keeps the old derived rates.
+- Claude Opus 5.5 is priced as itself rather than falling through the `opus` substring into Opus 5's rates, which overstated it by about 39%.
+
 ### Added
 - Spend now separates the three kinds of prompt token — `fresh_tokens`, `cached_tokens` and the new `cache_write_tokens` — per run, per role and per card, and the board's spend cell shows the cached share as a percentage. A cache write is priced at 125% of the input rate; it used to be counted as ordinary input, because `prompt_tokens` is the whole prompt and only the cached half was being subtracted.
 - `kanban-pro-spend` (also `python -m kanban_pro.core.spend`): where the model budget went over a window, by role — runs, the cards behind them, the fresh/cached/written split with the cache hit rate, output, list-price cost and model hours. The per-card view answers what a card cost; this answers which role is spending.

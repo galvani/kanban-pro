@@ -4,10 +4,10 @@ Every run on a card tags its model calls `<app>/<role>#<card>#<attempt>`, so a c
 one query over the proxy's own log: live, per run, and including runs that were killed and
 never wrote a report. Nothing is copied onto the card — the proxy is the recorder.
 
-Cost is a LIST-PRICE EQUIVALENT: the API rates per million tokens, cached reads at a tenth of
-the input rate, local backends at zero. The Claude seats are subscriptions with no per-token
-price, so for them the number says what the same calls would cost on the API, not what was
-paid; their real budget is the session window.
+Cost is a LIST-PRICE EQUIVALENT: the API rates per million tokens, cache reads and cache
+writes at their own per-model rates, local backends at zero. The Claude seats are
+subscriptions with no per-token price, so for them the number says what the same calls
+would cost on the API, not what was paid; their real budget is the session window.
 """
 
 from __future__ import annotations
@@ -24,23 +24,23 @@ from pydantic import BaseModel
 
 HISTORY_ENV = "KANBAN_MODEL_HISTORY"
 HISTORY_DEFAULT = Path.home() / ".local" / "share" / "model-pro" / "history.db"
-#: JSON list of `[substring, input_usd_per_million, output_usd_per_million]`, first match wins.
+#: JSON list of `[substring, input, output, cache_read, cache_write]` (USD per million
+#: tokens), first match wins. A 3-element `[substring, input, output]` entry still works —
+#: its cache rates are derived at 10% / 125% of input, the old global-factor behaviour.
 PRICES_ENV = "KANBAN_MODEL_PRICES"
-DEFAULT_PRICES: list[tuple[str, float, float]] = [
-    ("fable", 10.0, 50.0),
-    ("mythos", 10.0, 50.0),
-    ("opus", 5.0, 25.0),
-    ("sonnet-5", 2.0, 10.0),
-    ("sonnet", 3.0, 15.0),
-    ("haiku", 1.0, 5.0),
+DEFAULT_PRICES: list[tuple[str, float, float, float, float]] = [
+    ("opus-5-5", 4.0, 20.0, 0.20, 5.0),
+    ("fable", 10.0, 50.0, 0.25, 12.5),
+    ("mythos", 10.0, 50.0, 0.25, 12.5),
+    ("opus", 5.0, 25.0, 0.50, 6.25),
+    ("sonnet-5", 2.0, 10.0, 0.20, 2.5),
+    # Input/output verified; cache rates are not published and are kept at the old
+    # factor-derived values (10% / 125% of input) so behaviour does not change.
+    ("sonnet", 3.0, 15.0, 0.30, 3.75),
+    ("haiku", 1.0, 5.0, 0.10, 1.25),
 ]
-CACHED_READ_FACTOR = 0.1
-#: What WRITING a prompt into the cache costs, as a multiple of the input rate. It is not
-#: free and it is not the input rate: a long-running agent re-warms its prefix whenever the
-#: conversation grows past the last breakpoint, so a run's writes are a real share of its
-#: bill. `prompt_tokens` is the TOTAL — cached + written + fresh — which is why subtracting
-#: only the cached half used to price every written token as if it were ordinary input.
-CACHE_WRITE_FACTOR = 1.25
+_LEGACY_CACHE_READ_FACTOR = 0.1
+_LEGACY_CACHE_WRITE_FACTOR = 1.25
 #: What one estimated hour may cost at list rates, and the estimate a card without one is
 #: measured against — the same two defaults the dispatcher's spend gate uses.
 USD_PER_HOUR_ENV = "KANBAN_SPEND_USD_PER_HOUR"
@@ -48,7 +48,7 @@ DEFAULT_ESTIMATE_ENV = "KANBAN_SPEND_DEFAULT_ESTIMATE_MIN"
 _BOARD_TTL_SECONDS = 30.0
 LOCAL_BACKENDS = frozenset({"llamacpp", "vllm", "tabbyapi"})
 PRICED_AS = (
-    "API list rates per million tokens; cached reads at 10%, cache writes at 125%; "
+    "API list rates per million tokens, per model, including its cache read/write rates; "
     "local backends at 0"
 )
 
@@ -144,23 +144,33 @@ def history_path() -> Path:
     return Path(os.environ.get(HISTORY_ENV) or HISTORY_DEFAULT)
 
 
-def prices() -> list[tuple[str, float, float]]:
+def prices() -> list[tuple[str, float, float, float, float]]:
     raw = os.environ.get(PRICES_ENV)
     if not raw:
         return DEFAULT_PRICES
-    return [(str(m), float(i), float(o)) for m, i, o in json.loads(raw)]
+    out = []
+    for entry in json.loads(raw):
+        needle, inp, o = str(entry[0]), float(entry[1]), float(entry[2])
+        if len(entry) >= 5:
+            out.append((needle, inp, o, float(entry[3]), float(entry[4])))
+        else:
+            out.append(
+                (needle, inp, o, inp * _LEGACY_CACHE_READ_FACTOR, inp * _LEGACY_CACHE_WRITE_FACTOR)
+            )
+    return out
 
 
-def price_for(model: str | None, backend: str | None) -> tuple[float, float] | None:
-    """USD per million (input, output), `(0, 0)` for a local backend, None when unknown."""
+def price_for(model: str | None, backend: str | None) -> tuple[float, float, float, float] | None:
+    """USD per million (input, output, cache read, cache write), `(0, 0, 0, 0)` for a local
+    backend, None when unknown."""
     if backend in LOCAL_BACKENDS:
-        return (0.0, 0.0)
+        return (0.0, 0.0, 0.0, 0.0)
     if not model:
         return None
     lowered = model.lower()
-    for needle, inp, out in prices():
+    for needle, inp, out, cache_read, cache_write in prices():
         if needle in lowered:
-            return (inp, out)
+            return (inp, out, cache_read, cache_write)
     return None
 
 
@@ -175,12 +185,9 @@ def cost_usd(
     rate = price_for(model, backend)
     if rate is None:
         return None
-    inp, out = rate
+    inp, out, cache_read, cache_write = rate
     return (
-        fresh * inp
-        + cached * inp * CACHED_READ_FACTOR
-        + written * inp * CACHE_WRITE_FACTOR
-        + completion * out
+        fresh * inp + cached * cache_read + written * cache_write + completion * out
     ) / 1_000_000
 
 
@@ -259,6 +266,7 @@ def card_spend(card_id: str) -> CardSpend:
     for client_id, model, backend, n, prompt, cached, written, completion, ms, first, last in rows:
         role, attempt = split_client_id(str(client_id))
         written = int(written or 0)
+        # `prompt_tokens` is the whole prompt: cached + written + fresh.
         fresh = max(int(prompt or 0) - int(cached or 0) - written, 0)
         model_s = str(model) if model else None
         backend_s = str(backend) if backend else None
@@ -510,6 +518,7 @@ def role_window(days: float = 14.0, app: str = "verde") -> list[RoleWindow]:
     for client_id, model, backend, n, prompt, cached, written, completion, ms in rows:
         role, _ = split_client_id(str(client_id))
         written = int(written or 0)
+        # `prompt_tokens` is the whole prompt: cached + written + fresh.
         fresh = max(int(prompt or 0) - int(cached or 0) - written, 0)
         price = cost_usd(
             fresh,
