@@ -10346,7 +10346,7 @@ function spWireBlockActions(ctx) {
     const body = e.querySelector(".sp-cBody");
     if (body && body.scrollHeight <= body.clientHeight + 2) { e.classList.remove("sp-cLong"); const m = e.querySelector(".sp-cMore"); if (m) m.remove(); }
   });
-  document.querySelectorAll("#spBlocks .sp-cMore").forEach(b => {
+  document.querySelectorAll("#spBlocks .sp-cMore:not(.sp-chkMore)").forEach(b => {
     b.onclick = () => {
       if (b.dataset.all) { const h = b.parentElement.querySelector(".sp-cHidden"); h.hidden = !h.hidden; b.textContent = h.hidden ? b.textContent.replace("hide", "show all") : b.textContent.replace(/show all/, "hide"); return; }
       const e = b.closest(".sp-cEntry"); e.classList.toggle("sp-cOpen"); b.textContent = e.classList.contains("sp-cOpen") ? "show less" : "show all";
