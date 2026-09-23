@@ -8358,14 +8358,16 @@ window.addEventListener("online", refresh);
 
 /* --- situation derivation: precedence order, exactly as taskVerdict()/statusLine() already
    synthesize for the tasks view, but reduced to ONE label that picks a template. --- */
-function spDeriveSituation(card, ext, claim) {
+function spDeriveSituation(card, ext, claim, sessions) {
   const wr = ext.work_report || {};
   if ((wr.questions || []).some(isOpenQuestion)) return "question";
   const att = ext["kanban_pro.attention"];
   if (att && (att.severity || "block") === "block") return "blocked";
-  if (claim) return "running";
-  if (taskVerdict(card).act) return "needs";
+  if (claim || (sessions || []).some(s => s.live)) return "running";
   const col = cardColumn(card) || {};
+  // the lane a worker holds a card in while it works: here with no claim and no live session, the run is gone
+  if (String(col.id || "").split(":").pop() === "running") return "stalled";
+  if (taskVerdict(card).act) return "needs";
   if (col.category === "triage") return "triage";
   if (col.category === "done") return "done";
   if (col.category === "canceled") return "wontdo";
@@ -8380,7 +8382,7 @@ function spDeriveSituation(card, ext, claim) {
 const SP_SPINE = ["links", "brief", "numbers", "verification", "work", "record", "family", "trail", "comments", "footer"];
 const SP_TEMPLATES = {
   question: { lead: "decision" }, needs: { lead: null }, triage: { lead: "disposition" }, backlog: { lead: null },
-  running: { lead: "live" }, blocked: { lead: "blocker" }, review: { lead: "signoff" },
+  running: { lead: "live" }, stalled: { lead: "stall" }, blocked: { lead: "blocker" }, review: { lead: "signoff" },
   done: { lead: "outcome" }, wontdo: { lead: "outcome" },
 };
 // fixed hue + glyph per block, forever — the payoff is habit: you scan for "the green section"
@@ -8389,6 +8391,7 @@ const SP_BID = {
   work: [20, "⚑"], record: [175, "§"], family: [290, "⋔"], trail: [260, "⟲"], comments: [330, "✎"],
   ondesk: [45, "☞"],   // same amber family as decision — both mean "yours to act on"
   links: [200, "↗"],
+  stall: [25, "⏸"],
 };
 
 /* --- the layout: block ORDER is one arrangement for every card; block WIDTHS are remembered
@@ -8419,7 +8422,7 @@ function spSaveSpan(id, span, sit) {
 }
 const SP_TITLE = { links: "Links", brief: "Brief", numbers: "Numbers", verification: "Verification", work: "Findings & plan",
   record: "Record", family: "Family", trail: "Trail", comments: "Comments", footer: "Footer", ondesk: "On your desk",
-  decision: "Decision", "decision-condensed": "Decision", disposition: "Disposition", live: "Live", blocker: "Blocked",
+  decision: "Decision", "decision-condensed": "Decision", disposition: "Disposition", live: "Live", stall: "Stalled", blocker: "Blocked",
   signoff: "Sign-off", outcome: "Outcome" };
 const spHiddenKey = sit => `sp_hidden.${sit || "all"}`;
 function spLoadHidden(sit) { const v = prefGet(spHiddenKey(sit), null); return Array.isArray(v) ? v : []; }
@@ -8510,7 +8513,7 @@ async function fetchAndRenderSituationPage(cardId) {
   noteVisit(card);
   spStopLiveTail();
   let logTail = [], live = null, logEof = -1;
-  if (spDeriveSituation(card, ext, claim) === "running") {
+  if (["running", "stalled"].includes(spDeriveSituation(card, ext, claim, sessions))) {
     live = spLiveSession(sessions || [], claim);
     if (live) {
       try {
@@ -8905,6 +8908,23 @@ function spLive(ctx) {
         ${claim ? `<div><div class="sp-miniLbl">Claim</div><div class="sp-miniVal">${esc(String(claim.owner).split(":").pop())}${
           claim.expires_at ? ` · expires ${esc(age(claim.expires_at))}` : ""}</div></div>` : ""}
         ${live ? `<div><div class="sp-miniLbl">Session</div><div class="sp-miniVal">${esc(live.role)} · <span id="spLiveState" class="${live.live ? "sp-liveOn" : ""}">${esc(sessionState)}</span></div></div>` : ""}
+        <button type="button" class="sp-sideBtn" id="spSessionLogBtn" data-role="${esc(live ? live.role : "")}">session log ⧉</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function spStall(ctx) {
+  const { card, logTail, live } = ctx;
+  const col = cardColumn(card) || {};
+  const last = live && live.last_write ? ` The last run, ${esc(live.role)}, last wrote ${esc(age(live.last_write))}.` : "";
+  const tail = logTail || [];
+  return `<div class="sp-block sp-lead">
+    ${spHeader("stall", "Stalled", `in ${esc(col.name || "?")}`)}
+    <div class="sp-cols">
+      <div><p><b>Nothing is working this card:</b> it sits in <b>${esc(col.name || "?")}</b> with no claim and no live session.${last}</p>
+        ${tail.length ? `<div class="sp-logtail">${esc(tail.join("\n"))}</div>` : ""}</div>
+      <div class="sp-side">
         <button type="button" class="sp-sideBtn" id="spSessionLogBtn" data-role="${esc(live ? live.role : "")}">session log ⧉</button>
       </div>
     </div>
@@ -9935,7 +9955,7 @@ function spOnDesk(ctx) {
 }
 
 const SP_BLOCKS = {
-  disposition: spDisposition, live: spLive, blocker: spBlocker, signoff: spSignoff, outcome: spOutcome,
+  disposition: spDisposition, live: spLive, stall: spStall, blocker: spBlocker, signoff: spSignoff, outcome: spOutcome,
   brief: spBrief, numbers: spNumbers, verification: spVerification, work: spWork, record: spRecord,
   family: spFamily, trail: spTrail, comments: spComments, footer: spFooter, ondesk: spOnDesk,
   links: spLinks,
@@ -10105,7 +10125,7 @@ function renderSituationPage() {
   const { card, claim, trans, activity, sessions, relations, comments, logTail, family } = spData;
   const ext = card.ext || {};
   const wr = ext.work_report || {};
-  const situation = spDeriveSituation(card, ext, claim);
+  const situation = spDeriveSituation(card, ext, claim, sessions);
   spData.situation = situation;
   const tmpl = SP_TEMPLATES[situation] || SP_TEMPLATES.backlog;
   const openQs = (wr.questions || []).filter(isOpenQuestion);
