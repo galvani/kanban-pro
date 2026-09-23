@@ -54,10 +54,18 @@ class DayBucket(BaseModel):
 
 
 class DecisionOptions(BaseModel):
-    """Tracked time ran past the estimate: Jan picks, nothing is proposed for him."""
+    """Tracked time ran past the estimate: Jan picks, nothing is proposed for him.
 
-    estimate_minutes: int
-    actual_minutes: int
+    Each side carries its TOTAL (the estimate itself, or tracked rounded up) and the DELTA
+    that total would actually add once what's already logged is subtracted — a delta of 0
+    means picking that option logs nothing (it renders as "keep <logged> (already logged)",
+    never as a choice with a 0/near-0 label)."""
+
+    estimate_total_minutes: int
+    estimate_delta_minutes: int
+    actual_total_minutes: int
+    actual_delta_minutes: int
+    logged_total_minutes: int
     date: str
 
 
@@ -280,15 +288,26 @@ def build_proposal(
     last_date: str,
 ) -> tuple[TicketProposal | None, DecisionOptions | None, bool]:
     """-> (proposal, decision, fully_logged). Exactly one of proposal/decision is set unless
-    fully_logged, in which case both are None."""
+    fully_logged, in which case both are None.
+
+    `already_logged` is the TICKET'S OWN total — everyone, all time — not a window slice: the
+    estimate is for the ticket as a whole, so a ticket logged out before this window opened
+    must not be proposed again (callers fall back to Jan's in-window minutes only when Jira
+    carries no ticket-wide total at all — see `api.worklog_summary`)."""
     base = jira_estimate if jira_estimate else our_estimate  # 0 means "Jira has none"
     if base is not None and tracked > base:
-        est_owed = max(base - already_logged, 0)
-        actual_owed = max(round_up_15(tracked) - already_logged, 0)
-        if est_owed <= 0 and actual_owed <= 0:
+        actual_total = round_up_15(tracked)
+        est_delta = max(base - already_logged, 0)
+        actual_delta = max(actual_total - already_logged, 0)
+        if est_delta <= 0 and actual_delta <= 0:
             return None, None, True
         decision = DecisionOptions(
-            estimate_minutes=est_owed, actual_minutes=actual_owed, date=last_date
+            estimate_total_minutes=base,
+            estimate_delta_minutes=est_delta,
+            actual_total_minutes=actual_total,
+            actual_delta_minutes=actual_delta,
+            logged_total_minutes=already_logged,
+            date=last_date,
         )
         return None, decision, False
     raw = base if base is not None else round_up_15(tracked)

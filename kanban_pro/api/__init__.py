@@ -2027,12 +2027,14 @@ def create_app(
         worklog_core.mark_unlogged_segment(day_buckets)
 
         jira_tickets = {t["key"]: t for t in my_worklogs.get("tickets") or [] if t.get("key")}
-        already_logged: dict[str, int] = {}
+        #: Jan's own minutes IN THIS WINDOW — display only ("N you"), and the fallback for the
+        #: proposal subtraction when Jira carries no ticket-wide total at all.
+        window_logged_by_key: dict[str, int] = {}
         for row in my_worklogs.get("rows") or []:
             key = row.get("key")
             minutes = row.get("minutes")
             if key and isinstance(minutes, (int, float)) and not isinstance(minutes, bool):
-                already_logged[key] = already_logged.get(key, 0) + int(minutes)
+                window_logged_by_key[key] = window_logged_by_key.get(key, 0) + int(minutes)
 
         universe = sorted(set(tracked) | set(jira_tickets))
         missing = [k for k in universe if k not in jira_tickets]
@@ -2086,23 +2088,28 @@ def create_app(
             if jt is not None:
                 jira_estimate = jt.get("estimate_minutes")
                 logged_total = jt.get("logged_minutes")
-                logged_window = already_logged.get(key, 0)
+                logged_window = window_logged_by_key.get(key, 0)
                 summary = jt.get("summary") or ""
                 site = jt.get("site")
                 url = jt.get("url")
                 status_category = jt.get("status_category")
             elif tt is not None:
                 jira_estimate = tt.get("estimate_minutes")
+                # `logged_minutes` here is the TICKET'S own total (everyone, all time) —
+                # `ticket-time` carries no window scope at all, unlike `my-worklogs`.
                 logged_total = tt.get("logged_minutes")
-                logged_window = int(tt.get("logged_on_date_minutes") or 0)
+                logged_window = 0  # no worklog of Jan's in this window, or `jt` would be set
                 summary = tt.get("summary") or ""
                 site = tt.get("site")
                 url = tt.get("url")
+            # The estimate is for the ticket as a WHOLE, so what's already logged must be too —
+            # a ticket logged before this window opened is not proposed again (item 2, Jan).
+            already_logged = logged_total if isinstance(logged_total, int) else logged_window
             proposal, decision, fully_logged = worklog_core.build_proposal(
                 jira_estimate=jira_estimate if isinstance(jira_estimate, int) else None,
                 our_estimate=cd["estimate"],
                 tracked=tracked_min,
-                already_logged=logged_window,
+                already_logged=already_logged,
                 last_date=last_date,
             )
             base = jira_estimate if jira_estimate else cd["estimate"]

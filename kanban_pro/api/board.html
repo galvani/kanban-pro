@@ -2194,12 +2194,17 @@
   .wlLegend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
   .wlBody { flex: 1; min-height: 0; overflow-y: auto; }
   .wlTickets { padding: 4px 22px 26px; }
-  .wlTicket { display: grid; grid-template-columns: minmax(0,1fr) auto auto auto auto minmax(220px, 320px);
-              gap: 4px 18px; align-items: center; padding: 13px 14px; margin-bottom: 8px; border-radius: 10px;
+  /* five EVENLY-SPACED stat columns (jira estimate, our estimate, tracked, agent, jira has),
+     then a fixed right rail for the decision/log panel — a lone `1fr` first column let that
+     column balloon while the rest packed tight, leaving a hole between "jira estimate" and
+     everything else (Jan, 2026). */
+  .wlTicket { display: grid; grid-template-columns: repeat(5, minmax(90px, 1fr)) minmax(240px, 300px);
+              gap: 10px 18px; align-items: start; padding: 13px 16px; margin-bottom: 8px; border-radius: 10px;
               border: 1px solid oklch(0.3 0.01 260); background: oklch(0.22 0.012 260); }
   .wlTicket.wlDecision { border-color: oklch(0.6 0.14 15 / 0.5); background: oklch(0.24 0.03 15 / 0.18); }
-  .wlTicket.wlOver .wlReality { color: oklch(0.8 0.14 25); font-weight: 700; }
+  .wlTicket.wlOver .wlReality .wlStatVal { color: oklch(0.8 0.14 25); font-weight: 700; }
   .wlHead2 { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .wlNotWlRow { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
   .wlKey { font-family: var(--mono); font-size: 12.5px; font-weight: 700; color: oklch(0.78 0.08 250); }
   .wlSummary { font-size: 13px; font-weight: 600; }
   .wlStatus { font-size: 11px; color: var(--dim); padding: 1px 8px; border-radius: 20px;
@@ -2211,9 +2216,9 @@
   .wlBreakdown { grid-column: 1 / -1; margin-top: 2px; font-size: 12px; color: var(--dim); }
   .wlBreakdown table { border-collapse: collapse; margin-top: 4px; }
   .wlBreakdown td { padding: 1px 12px 1px 0; }
-  .wlProposeCol { display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
+  .wlProposeCol { grid-column: 6; display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
   .wlProposeRow { display: flex; align-items: center; gap: 6px; }
-  .wlProposeRow input[type=number] { width: 64px; background: oklch(0.19 0.012 260); color: var(--text);
+  .wlProposeRow input[type=number] { width: 78px; background: oklch(0.19 0.012 260); color: var(--text);
               border: 1px solid oklch(0.34 0.01 260); border-radius: 6px; padding: 4px 7px; font: inherit; }
   .wlProposeRow input[type=date] { background: oklch(0.19 0.012 260); color: var(--text);
               border: 1px solid oklch(0.34 0.01 260); border-radius: 6px; padding: 4px 6px; font: inherit;
@@ -2224,8 +2229,10 @@
   .wlLogBtn:hover:not(:disabled) { background: oklch(0.34 0.12 150 / 0.35); }
   .wlLogBtn:disabled { opacity: 0.4; cursor: not-allowed; }
   .wlChoiceBtn { padding: 4px 10px; border-radius: 6px; font-size: 11.5px; font-weight: 600; cursor: pointer;
-                 border: 1px solid oklch(0.34 0.01 260); background: oklch(0.24 0.012 260); color: var(--text); }
+                 border: 1px solid oklch(0.34 0.01 260); background: oklch(0.24 0.012 260); color: var(--text);
+                 text-align: left; }
   .wlChoiceBtn.on { border-color: var(--accent); background: oklch(0.3 0.08 250 / 0.4); }
+  .wlChoiceBtn.keep { color: var(--dim); font-style: italic; }
   .wlNotWl { font-size: 12px; color: var(--dim); font-style: italic; }
   .wlDone { font-size: 12px; color: var(--ok); }
   .wlCollapsed { margin-top: 6px; padding: 13px 16px; border-radius: 10px; border: 1px solid oklch(0.3 0.01 260);
@@ -2235,8 +2242,11 @@
   .wlCollapsedList .wlTicket { opacity: 0.85; }
   @media (max-width: 700px) {
     .wlTicket { grid-template-columns: 1fr 1fr; }
-    .wlHead2, .wlProposeCol { grid-column: 1 / -1; }
+    .wlHead2, .wlNotWlRow, .wlProposeCol { grid-column: 1 / -1; }
   }
+  .wlNeedsDecision { cursor: pointer; }
+  .wlNeedsDecision:hover { filter: brightness(1.15); }
+  .wlNeedsDecision.on { background: oklch(0.68 0.16 15 / 0.4); border-color: oklch(0.7 0.16 15 / 0.7); }
 </style>
 </head>
 <body>
@@ -7869,19 +7879,41 @@ let worklogWindow = prefGet("worklog_window_days", 30);
 //: key -> {minutes, date} — Jan's own edit, kept across re-renders until Log succeeds or the
 //: dialog reloads. Not sent anywhere until he clicks Log.
 let worklogEdits = {};
+let worklogOnlyDecisions = false;
 
-//: Jira reports 0 for "no original estimate" the same as it would for a real zero-minute one —
-//: they are indistinguishable in the API, so both render as "—", never "0 min" (AIR-2694).
-function wlFmt(m) {
-  return m == null || m === 0 ? "—" : fmtMinutes(m);
+//: this page never rolls a duration into days — "2d12h" reads as 60h to one person and as 2.5
+//: working days to another; hours only, always, however large the number.
+function wlDur(m) {
+  const mins = Math.round(Number(m));
+  if (!Number.isFinite(mins) || mins <= 0) return "0h";
+  const hrs = Math.floor(mins / 60), remM = mins % 60;
+  if (hrs === 0) return `${remM}m`;
+  return remM ? `${hrs}h${remM}m` : `${hrs}h`;
+}
+//: an ESTIMATE, where Jira hands back 0 for "nobody ever set one" indistinguishably from a
+//: real zero-minute estimate (AIR-2694) — both render as "—", never "0h".
+function wlEst(m) {
+  return m == null || m === 0 ? "—" : wlDur(m);
+}
+//: a real AMOUNT (tracked, agent, jira-has) that can legitimately be exactly zero — a missing
+//: value reads "—", a known zero reads "nothing yet", never "<1m" or "0h" for either.
+function wlAmt(m) {
+  return m == null ? "—" : m === 0 ? "nothing yet" : wlDur(m);
 }
 function wlBaseline(row) {
   if (row.proposal) return { minutes: row.proposal.minutes, date: row.proposal.date };
-  if (row.decision) return { minutes: row.decision.estimate_minutes, date: row.decision.date };
+  if (row.decision) return { minutes: row.decision.estimate_delta_minutes, date: row.decision.date };
   return { minutes: 0, date: (worklogData || {}).until || "" };
 }
 function wlChosen(row) {
   return worklogEdits[row.key] || (row.needs_decision ? null : wlBaseline(row));
+}
+//: "keep 2h30m (already logged)" when a choice would add nothing; otherwise the ticket
+//: TOTAL that choice targets plus the delta it would actually add on top of what's already
+//: logged (Jan, reviewing the first cut: "estimate <1m" said nothing about WHY it was tiny).
+function wlChoiceLabel(kind, total, delta, loggedTotal) {
+  if (delta <= 0) return `keep ${wlDur(loggedTotal)} (already logged)`;
+  return `${kind} ${wlDur(total)} (+${wlDur(delta)})`;
 }
 
 async function loadWorklog() {
@@ -7919,9 +7951,9 @@ function wlDayCol(day, scaleMax) {
 
 function wlTrackedBreakdown(row) {
   const days = (worklogData.days || []).filter(d => (d.tickets || {})[row.key]);
-  if (!days.length) return fmtMinutes(row.tracked_minutes);
-  return `<details class="wlBreakdown"><summary>${fmtMinutes(row.tracked_minutes)}</summary>
-    <table>${days.map(d => `<tr><td>${esc(d.date)}</td><td>${fmtMinutes(d.tickets[row.key])}</td></tr>`).join("")}</table>
+  if (!days.length) return wlAmt(row.tracked_minutes);
+  return `<details class="wlBreakdown"><summary>${wlDur(row.tracked_minutes)}</summary>
+    <table>${days.map(d => `<tr><td>${esc(d.date)}</td><td>${wlDur(d.tickets[row.key])}</td></tr>`).join("")}</table>
   </details>`;
 }
 
@@ -7935,37 +7967,47 @@ function wlTicketRow(row) {
 
   if (row.not_whitelisted) {
     return `<div class="wlTicket">${head}
-      <div class="wlStat"><div class="wlStatLbl">tracked</div><div class="wlStatVal">${wlTrackedBreakdown(row)}</div></div>
-      <div class="wlNotWl">not a whitelisted Jira project — nothing can be logged here</div>
+      <div class="wlNotWlRow">
+        <div class="wlStat"><div class="wlStatLbl">tracked</div><div class="wlStatVal">${wlTrackedBreakdown(row)}</div></div>
+        <div class="wlNotWl">not a whitelisted Jira project — nothing can be logged here</div>
+      </div>
     </div>`;
   }
 
   const stats = `
-    <div class="wlStat"><div class="wlStatLbl">jira estimate</div><div class="wlStatVal">${wlFmt(row.jira_estimate_minutes)}</div></div>
-    <div class="wlStat"><div class="wlStatLbl">our estimate</div><div class="wlStatVal">${wlFmt(row.our_estimate_minutes)}</div></div>
-    <div class="wlStat"><div class="wlStatLbl">tracked</div><div class="wlStatVal">${wlTrackedBreakdown(row)}</div></div>
-    <div class="wlStat"><div class="wlStatLbl">agent</div><div class="wlStatVal dim">${wlFmt(row.agent_minutes)}</div></div>
-    <div class="wlStat"><div class="wlStatLbl">jira has</div><div class="wlStatVal dim">${fmtMinutes(row.jira_minutes_window)} you · ${wlFmt(row.jira_minutes_total)} total</div></div>`;
+    <div class="wlStat"><div class="wlStatLbl">jira estimate</div><div class="wlStatVal">${wlEst(row.jira_estimate_minutes)}</div></div>
+    <div class="wlStat"><div class="wlStatLbl">our estimate</div><div class="wlStatVal">${wlEst(row.our_estimate_minutes)}</div></div>
+    <div class="wlStat wlReality"><div class="wlStatLbl">tracked</div><div class="wlStatVal">${wlTrackedBreakdown(row)}</div></div>
+    <div class="wlStat"><div class="wlStatLbl">agent</div><div class="wlStatVal dim">${wlAmt(row.agent_minutes)}</div></div>
+    <div class="wlStat"><div class="wlStatLbl">jira has</div><div class="wlStatVal dim">${wlAmt(row.jira_minutes_window)} you &middot; ${wlAmt(row.jira_minutes_total)} total</div></div>`;
 
   let proposeHtml;
   if (row.fully_logged) {
     proposeHtml = `<div class="wlDone">fully logged — nothing owed</div>`;
   } else if (row.needs_decision && !worklogEdits[row.key]) {
+    const dec = row.decision;
+    const estLabel = wlChoiceLabel("estimate", dec.estimate_total_minutes, dec.estimate_delta_minutes, dec.logged_total_minutes);
+    const actLabel = wlChoiceLabel("actual", dec.actual_total_minutes, dec.actual_delta_minutes, dec.logged_total_minutes);
     const base = row.jira_estimate_minutes || row.our_estimate_minutes;
     proposeHtml = `
       <div class="wlProposeRow">
-        <button type="button" class="wlChoiceBtn" data-key="${esc(row.key)}" data-pick="estimate">estimate ${fmtMinutes(row.decision.estimate_minutes)}</button>
-        <button type="button" class="wlChoiceBtn" data-key="${esc(row.key)}" data-pick="actual">actual ${fmtMinutes(row.decision.actual_minutes)}</button>
+        <button type="button" class="wlChoiceBtn${dec.estimate_delta_minutes <= 0 ? " keep" : ""}" data-key="${esc(row.key)}" data-pick="estimate">${esc(estLabel)}</button>
       </div>
-      <div class="sp-conseq">tracked ${fmtMinutes(row.tracked_minutes)} against an estimate of ${fmtMinutes(base)} — pick which to log, or type your own number below</div>
       <div class="wlProposeRow">
-        <input type="number" min="1" step="15" class="wlMinutesInput" data-key="${esc(row.key)}" placeholder="minutes">
+        <button type="button" class="wlChoiceBtn${dec.actual_delta_minutes <= 0 ? " keep" : ""}" data-key="${esc(row.key)}" data-pick="actual">${esc(actLabel)}</button>
+      </div>
+      <div class="sp-conseq">tracked ${wlDur(row.tracked_minutes)} against an estimate of ${wlEst(base)}, ${wlDur(dec.logged_total_minutes)} already logged on the ticket — pick which to log, or type your own number below</div>
+      <div class="wlProposeRow">
+        <input type="number" min="1" step="15" class="wlMinutesInput" data-key="${esc(row.key)}" placeholder="min">
         <span>min on</span>
         <input type="date" class="wlDateInput" data-key="${esc(row.key)}" value="${esc(row.decision.date)}">
       </div>`;
   } else {
     const chosen = wlChosen(row);
-    const conseq = `sets your worklog on ${row.key} for ${chosen.date} to ${chosen.minutes} min in Jira — one worklog per ticket per day, replaces that day's value`;
+    const conseq =
+      chosen.minutes > 0
+        ? `sets your worklog on ${row.key} for ${chosen.date} to ${chosen.minutes} min in Jira — one worklog per ticket per day, replaces that day's value`
+        : `nothing to log`;
     proposeHtml = `
       <div class="wlProposeRow">
         <input type="number" min="1" step="15" class="wlMinutesInput" data-key="${esc(row.key)}" value="${chosen.minutes}">
@@ -7994,7 +8036,7 @@ function wireWlTicketRows() {
   $("wlBody").querySelectorAll(".wlChoiceBtn").forEach(b => {
     b.onclick = () => {
       const row = (worklogData.tickets || []).find(r => r.key === b.dataset.key);
-      const minutes = b.dataset.pick === "estimate" ? row.decision.estimate_minutes : row.decision.actual_minutes;
+      const minutes = b.dataset.pick === "estimate" ? row.decision.estimate_delta_minutes : row.decision.actual_delta_minutes;
       wlSetEdit(b.dataset.key, { minutes, date: row.decision.date });
     };
   });
@@ -8009,6 +8051,7 @@ function wireWlTicketRows() {
       const key = b.dataset.key;
       const row = (worklogData.tickets || []).find(r => r.key === key);
       const chosen = wlChosen(row);
+      if (!(chosen.minutes > 0)) return;   // "nothing to log" — the button is disabled anyway
       const conseq = `sets your worklog on ${key} for ${chosen.date} to ${chosen.minutes} min in Jira — one worklog per ticket per day, replaces that day's value`;
       if (!confirm(`${conseq}?`)) return;
       b.disabled = true;
@@ -8048,15 +8091,15 @@ function wireWlDayPopovers() {
       col.classList.add("pinned");
       const rows =
         Object.entries(day.tickets || {})
-          .map(([k, m]) => `<div class="wlPopRow"><span>${esc(k)}</span><b>${fmtMinutes(m)}</b></div>`)
+          .map(([k, m]) => `<div class="wlPopRow"><span>${esc(k)}</span><b>${wlDur(m)}</b></div>`)
           .join("") +
         Object.entries(day.projects || {})
-          .map(([k, m]) => `<div class="wlPopRow"><span>${esc(k)} (project)</span><b>${fmtMinutes(m)}</b></div>`)
+          .map(([k, m]) => `<div class="wlPopRow"><span>${esc(k)} (project)</span><b>${wlDur(m)}</b></div>`)
           .join("") +
         (day.unattributed_minutes
-          ? `<div class="wlPopRow"><span>unattributed</span><b>${fmtMinutes(day.unattributed_minutes)}</b></div>`
+          ? `<div class="wlPopRow"><span>unattributed</span><b>${wlDur(day.unattributed_minutes)}</b></div>`
           : "") +
-        `<div class="wlPopRow"><span>logged to Jira</span><b>${fmtMinutes(day.logged_minutes)}</b></div>`;
+        `<div class="wlPopRow"><span>logged to Jira</span><b>${wlAmt(day.logged_minutes)}</b></div>`;
       col.insertAdjacentHTML(
         "beforeend",
         `<div class="wlPop"><div class="wlPopDate">${esc(day.date)}</div>${rows || `<div class="wlPopRow">no time recorded</div>`}</div>`
@@ -8074,23 +8117,24 @@ function renderWorklog() {
   const scaleMax = Math.max(maxTotal, maxLogged);
 
   const tickets = d.tickets || [];
-  const active = tickets
+  let active = tickets
     .filter(r => !r.fully_logged)
     .sort(
       (a, b) =>
         Number(b.needs_decision) - Number(a.needs_decision) ||
         (b.proposal ? b.proposal.minutes : 0) - (a.proposal ? a.proposal.minutes : 0)
     );
+  if (worklogOnlyDecisions) active = active.filter(r => r.needs_decision);
   const done = tickets.filter(r => r.fully_logged);
 
   const headline = `
     <div class="wlHeadline">
-      <div><span class="wlOwed">${fmtMinutes(d.owed_minutes || 0)}<span class="wlOwedUnit">unlogged</span></span>${
+      <div><span class="wlOwed">${wlDur(d.owed_minutes || 0)}<span class="wlOwedUnit">unlogged</span></span>${
         d.needs_decision_count
-          ? `<span class="wlNeedsDecision">${d.needs_decision_count} ticket${d.needs_decision_count === 1 ? "" : "s"} need${d.needs_decision_count === 1 ? "s" : ""} your decision</span>`
+          ? `<button type="button" class="wlNeedsDecision${worklogOnlyDecisions ? " on" : ""}" id="wlFilterDecisions">${d.needs_decision_count} ticket${d.needs_decision_count === 1 ? "" : "s"} need${d.needs_decision_count === 1 ? "s" : ""} your decision — ${worklogOnlyDecisions ? "showing only these" : "show only these"}</button>`
           : ""
       }</div>
-      <div class="wlSecondary">tracked on tickets this window: <b>${fmtMinutes(d.tracked_ticket_minutes || 0)}</b> &middot; logged to Jira: <b>${fmtMinutes(d.logged_minutes || 0)}</b></div>
+      <div class="wlSecondary">tracked on tickets this window: <b>${wlDur(d.tracked_ticket_minutes || 0)}</b> &middot; logged to Jira: <b>${wlDur(d.logged_minutes || 0)}</b></div>
       ${d.jira_error ? `<div class="wlJiraErr">Jira data unavailable — ${esc(d.jira_error)}</div>` : ""}
     </div>`;
 
@@ -8105,7 +8149,7 @@ function renderWorklog() {
 
   const ticketsHtml = active.length
     ? active.map(wlTicketRow).join("")
-    : `<div class="wlDone">nothing outstanding in this window</div>`;
+    : `<div class="wlDone">${worklogOnlyDecisions ? "no ticket needs a decision" : "nothing outstanding in this window"}</div>`;
   const collapsedHtml = done.length
     ? `<div class="wlCollapsed" id="wlCollapsedToggle">${done.length} ticket${done.length === 1 ? "" : "s"} fully logged in this window — click to show</div>
        <div class="wlCollapsedList" id="wlCollapsedList" hidden>${done.map(wlTicketRow).join("")}</div>`
@@ -8125,6 +8169,8 @@ function renderWorklog() {
     });
   const toggle = $("wlCollapsedToggle");
   if (toggle) toggle.onclick = () => { $("wlCollapsedList").hidden = !$("wlCollapsedList").hidden; };
+  const filterBtn = $("wlFilterDecisions");
+  if (filterBtn) filterBtn.onclick = () => { worklogOnlyDecisions = !worklogOnlyDecisions; renderWorklog(); };
   wireWlTicketRows();
   wireWlDayPopovers();
 }

@@ -1364,10 +1364,130 @@ async def _worklog_over_estimate(monkeypatch) -> None:
     row = next(r for r in out["tickets"] if r["key"] == "AIR-2")
     assert row["needs_decision"] is True
     assert row["proposal"] is None
-    assert row["decision"] == {"estimate_minutes": 180, "actual_minutes": 240, "date": dates[-1]}
+    assert row["decision"] == {
+        "estimate_total_minutes": 180,
+        "estimate_delta_minutes": 180,
+        "actual_total_minutes": 240,
+        "actual_delta_minutes": 240,
+        "logged_total_minutes": 0,
+        "date": dates[-1],
+    }
     # a row awaiting a decision contributes nothing to the auto-summed headline
     assert out["owed_minutes"] == 0
     assert out["needs_decision_count"] == 1
+
+
+def test_worklog_decision_already_covered_by_the_estimate_reads_as_keep(monkeypatch) -> None:
+    asyncio.run(_worklog_decision_keep(monkeypatch))
+
+
+async def _worklog_decision_keep(monkeypatch) -> None:
+    """Jira estimate 2h12m, ALREADY logged 2h30m (all time, everyone) on the ticket, Jan
+    tracked 5h58m this window: the estimate side owes nothing (Jan already covered it), the
+    actual side still owes the gap up to the rounded tracked total — both surface as one
+    decision, never as a row that reads "fully logged" while actual still needs picking."""
+    from kanban_pro.core import worklog as worklog_core
+
+    backend = _stack()
+    dates = worklog_core.window_dates(3)
+    _stub_worklog_days(
+        monkeypatch,
+        {dates[-1]: [{"ticket": "AIR-3106", "kind": "ticket", "minutes": 358}]},
+    )
+
+    def cli(args: list[str]) -> tuple[int, str, str]:
+        if args[0] == "my-worklogs":
+            return 0, json.dumps({"rows": [], "tickets": [], "totals_by_day": {}}), ""
+        if args[0] == "ticket-time":
+            return (
+                0,
+                json.dumps(
+                    {
+                        "key": "AIR-3106",
+                        "site": "example",
+                        "summary": "chybi loga",
+                        "estimate_minutes": 132,
+                        "remaining_minutes": 0,
+                        "logged_minutes": 150,  # all-time, everyone — ALREADY past the estimate
+                        "date": dates[-1],
+                        "logged_on_date_minutes": 0,
+                        "url": "https://example/AIR-3106",
+                    }
+                ),
+                "",
+            )
+        raise AssertionError(f"unexpected CLI call {args}")
+
+    _stub_codehost_cli(monkeypatch, cli)
+    async with _client(backend) as client:
+        out = (await client.get("/api/worklog?days=3")).json()
+
+    row = next(r for r in out["tickets"] if r["key"] == "AIR-3106")
+    assert row["needs_decision"] is True
+    assert row["fully_logged"] is False
+    d = row["decision"]
+    assert d["estimate_total_minutes"] == 132
+    assert d["estimate_delta_minutes"] == 0  # 132 - 150 <= 0: "keep 2h30m (already logged)"
+    assert d["actual_total_minutes"] == 360  # round_up_15(358)
+    assert d["actual_delta_minutes"] == 210  # 360 - 150
+    assert d["logged_total_minutes"] == 150
+
+
+def test_worklog_already_logged_is_ticket_wide_not_window_only(monkeypatch) -> None:
+    asyncio.run(_worklog_all_time_logged(monkeypatch))
+
+
+async def _worklog_all_time_logged(monkeypatch) -> None:
+    """A ticket logged out entirely BEFORE this window opened must not be proposed again: the
+    subtraction uses Jira's ticket-wide total, not Jan's in-window worklog rows (which are
+    empty here — the logging happened earlier)."""
+    from kanban_pro.core import worklog as worklog_core
+
+    backend = _stack()
+    dates = worklog_core.window_dates(3)
+    _stub_worklog_days(
+        monkeypatch,
+        {dates[-1]: [{"ticket": "AIR-7", "kind": "ticket", "minutes": 90}]},
+    )
+
+    def cli(args: list[str]) -> tuple[int, str, str]:
+        if args[0] == "my-worklogs":
+            # Jan HAS a worklog history on AIR-7 (so it lands in `tickets`), but none of it
+            # falls inside THIS window — `rows` is empty.
+            return (
+                0,
+                json.dumps(
+                    {
+                        "rows": [],
+                        "tickets": [
+                            {
+                                "key": "AIR-7",
+                                "site": "example",
+                                "summary": "logged earlier",
+                                "estimate_minutes": 60,
+                                "logged_minutes": 120,  # covers the estimate already, all-time
+                                "remaining_minutes": 0,
+                                "status_category": "done",
+                                "url": "https://example/AIR-7",
+                            }
+                        ],
+                        "totals_by_day": {},
+                    }
+                ),
+                "",
+            )
+        raise AssertionError(f"unexpected CLI call {args}")
+
+    _stub_codehost_cli(monkeypatch, cli)
+    async with _client(backend) as client:
+        out = (await client.get("/api/worklog?days=3")).json()
+
+    row = next(r for r in out["tickets"] if r["key"] == "AIR-7")
+    assert row["jira_minutes_window"] == 0  # nothing of Jan's own falls in this window
+    assert row["jira_minutes_total"] == 120
+    assert row["fully_logged"] is True  # 60 (estimate) - 120 (all-time total) <= 0
+    assert row["proposal"] is None
+    assert row["decision"] is None
 
 
 def test_worklog_no_estimate_rounds_tracked_time_up(monkeypatch) -> None:
