@@ -1,0 +1,298 @@
+"""What Jan owes Jira: verde's worklog service (human time) reconciled against Jira's own
+record (codehost-pro's CLI), per ticket, over a trailing window.
+
+Two clocks, never blended: `worklog-pro` knows when a human was active on a ticket;
+`codehost-pro` knows what Jira already has. Only `kind: "ticket"` time is payable — a
+person tracked against a repo with no ticket, or against nothing at all, is shown for
+honesty but never counted as owed. This module computes a PROPOSAL, never a claim of
+what happened: the actual Jira write happens in `log_work`, on Jan's click.
+
+Proposal rule (Jan's, overriding the naive max(estimate, tracked)):
+  base = the Jira estimate if it has one, else our own card estimate, else nothing.
+  tracked <= base            -> propose the full base (round up costs Jan nothing there).
+  tracked >  base             -> no default: two options, "estimate" and "actual"
+                                  (tracked, rounded up to 15), Jan must pick or type one.
+  no base at all              -> propose tracked, rounded up to 15.
+  Either way, subtract what Jan already logged on that ticket in the window; <= 0 means
+  nothing is owed.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import math
+import os
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Mapping, Sequence
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+WORKLOG_URL_ENV = "KANBAN_WORKLOG_URL"
+WORKLOG_URL_DEFAULT = "http://127.0.0.1:8786"
+CODEHOST_CLI_ENV = "KANBAN_CODEHOST_CLI"
+CODEHOST_CLI_DEFAULT = str(Path.home() / "code" / "codehost-pro" / ".venv" / "bin" / "codehost-pro")
+_TICKET_CACHE_TTL_S = 60.0
+
+
+class DayBucket(BaseModel):
+    """One column of the day strip."""
+
+    date: str
+    ticket_minutes: int = 0
+    unlogged_minutes: int = 0
+    project_minutes: int = 0
+    unattributed_minutes: int = 0
+    logged_minutes: int = 0
+    tickets: dict[str, int] = Field(default_factory=dict)
+    projects: dict[str, int] = Field(default_factory=dict)
+
+
+class DecisionOptions(BaseModel):
+    """Tracked time ran past the estimate: Jan picks, nothing is proposed for him."""
+
+    estimate_minutes: int
+    actual_minutes: int
+    date: str
+
+
+class TicketProposal(BaseModel):
+    minutes: int
+    date: str
+
+
+class TicketRow(BaseModel):
+    key: str
+    site: str | None = None
+    summary: str = ""
+    url: str | None = None
+    status_category: str | None = None
+    jira_estimate_minutes: int | None = None
+    our_estimate_minutes: int | None = None
+    tracked_minutes: int = 0
+    agent_minutes: int = 0
+    over_estimate: bool = False
+    jira_minutes_window: int = 0
+    jira_minutes_total: int | None = None
+    proposal: TicketProposal | None = None
+    decision: DecisionOptions | None = None
+    needs_decision: bool = False
+    not_whitelisted: bool = False
+    fully_logged: bool = False
+
+
+class WorklogSummary(BaseModel):
+    days_requested: int
+    since: str
+    until: str
+    owed_minutes: int
+    needs_decision_count: int
+    tracked_ticket_minutes: int
+    logged_minutes: int
+    days: list[DayBucket]
+    tickets: list[TicketRow]
+    #: set when codehost-pro's `my-worklogs` itself refused (not_whitelisted | invalid_window |
+    #: unavailable) — every ticket row still degrades gracefully, this is only for a banner.
+    jira_error: str | None = None
+
+
+def round_up_15(minutes: float) -> int:
+    if minutes <= 0:
+        return 0
+    return int(math.ceil(minutes / 15.0)) * 15
+
+
+def _fetch_day(worklog_url: str, day: str) -> dict[str, Any] | None:
+    try:
+        with urllib.request.urlopen(f"{worklog_url}/day?date={day}", timeout=1.0) as resp:
+            data: dict[str, Any] = json.loads(resp.read().decode())
+            return data
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return None
+
+
+async def fetch_days(worklog_url: str, days: list[str]) -> dict[str, dict[str, Any] | None]:
+    results = await asyncio.gather(*(asyncio.to_thread(_fetch_day, worklog_url, d) for d in days))
+    return dict(zip(days, results, strict=True))
+
+
+#: codehost-pro CLI calls, keyed by argv — a 60s TTL keeps a page load from firing one Jira
+#: round trip per ticket every time Jan glances at the tab, and is dropped after a log-work.
+_cli_cache: dict[tuple[str, ...], tuple[float, int, str, str]] = {}
+
+
+async def run_codehost_cli(args: list[str]) -> tuple[int, str, str]:
+    """Run the codehost-pro CLI, uncached — `cached_codehost_cli` is what callers should use."""
+    cli = os.environ.get(CODEHOST_CLI_ENV, CODEHOST_CLI_DEFAULT)
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            cli,
+            *args,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+    except FileNotFoundError:
+        return 127, "", json.dumps({"error": "unavailable", "reason": "codehost-pro CLI not found"})
+    out, err = await proc.communicate()
+    return proc.returncode or 0, out.decode(), err.decode()
+
+
+async def cached_codehost_cli(
+    args: list[str], *, ttl: float = _TICKET_CACHE_TTL_S
+) -> tuple[int, str, str]:
+    key = tuple(args)
+    now = time.monotonic()
+    hit = _cli_cache.get(key)
+    if hit and now - hit[0] < ttl:
+        return hit[1], hit[2], hit[3]
+    code, out, err = await run_codehost_cli(args)
+    _cli_cache[key] = (now, code, out, err)
+    return code, out, err
+
+
+def invalidate_codehost_cache() -> None:
+    _cli_cache.clear()
+
+
+def _estimate_total_min(estimate: object) -> int | None:
+    """`effort.total_min` off an already-canonicalized `work_report.estimate` (see
+    `core.work_report.canonical_estimate`, applied at write time — this only reads)."""
+    if not isinstance(estimate, Mapping):
+        return None
+    effort = estimate.get("effort")
+    if not isinstance(effort, Mapping):
+        return None
+    total = effort.get("total_min")
+    if isinstance(total, bool) or not isinstance(total, (int, float)):
+        return None
+    return int(total)
+
+
+def ticket_estimate_minutes(
+    card_ext: Mapping[str, Any], parent_exts: Sequence[Mapping[str, Any]]
+) -> int | None:
+    """Our agreed estimate for a card, falling back to a parent's — same rule the situation
+    page's `spEstimateSource` reads client-side."""
+    own = _estimate_total_min(((card_ext or {}).get("work_report") or {}).get("estimate"))
+    if own is not None:
+        return own
+    for parent in parent_exts:
+        est = _estimate_total_min(((parent or {}).get("work_report") or {}).get("estimate"))
+        if est is not None:
+            return est
+    return None
+
+
+def agent_minutes_for_sessions(sessions: Sequence[Mapping[str, Any]]) -> int:
+    total_s = 0.0
+    for sess in sessions:
+        secs = sess.get("seconds_total")
+        if isinstance(secs, bool) or not isinstance(secs, (int, float)) or secs <= 0:
+            continue
+        total_s += float(secs)
+    return int(total_s / 60.0)
+
+
+def window_dates(days: int) -> list[str]:
+    days = max(1, min(62, days))
+    today = date.today()
+    return [(today - timedelta(days=i)).isoformat() for i in range(days - 1, -1, -1)]
+
+
+def build_days(dates: list[str], raw_days: Mapping[str, dict[str, Any] | None]) -> list[DayBucket]:
+    out: list[DayBucket] = []
+    for d in dates:
+        raw = raw_days.get(d)
+        bucket = DayBucket(date=d)
+        for entry in (raw or {}).get("entries", []) if isinstance(raw, dict) else []:
+            kind = entry.get("kind")
+            minutes = entry.get("minutes")
+            if isinstance(minutes, bool) or not isinstance(minutes, (int, float)):
+                continue
+            minutes = int(minutes)
+            if kind == "gap" or minutes <= 0:
+                continue
+            if kind == "ticket":
+                key = str(entry.get("ticket") or "")
+                bucket.ticket_minutes += minutes
+                if key:
+                    bucket.tickets[key] = bucket.tickets.get(key, 0) + minutes
+            elif kind == "project":
+                proj = str(entry.get("project") or "unnamed")
+                bucket.project_minutes += minutes
+                bucket.projects[proj] = bucket.projects.get(proj, 0) + minutes
+            elif kind == "unattributed":
+                bucket.unattributed_minutes += minutes
+        out.append(bucket)
+    return out
+
+
+def tracked_by_ticket(days: list[DayBucket]) -> dict[str, tuple[int, str]]:
+    """ticket key -> (total tracked minutes in window, last date with time on it).
+
+    `days` iterates oldest -> newest, so the last write for a key is its last active date.
+    """
+    out: dict[str, tuple[int, str]] = {}
+    for bucket in days:
+        for key, minutes in bucket.tickets.items():
+            prev = out.get(key)
+            total = (prev[0] if prev else 0) + minutes
+            out[key] = (total, bucket.date)
+    return out
+
+
+def parse_my_worklogs(stdout: str) -> dict[str, Any]:
+    try:
+        data = json.loads(stdout)
+    except ValueError:
+        return {"rows": [], "tickets": [], "totals_by_day": {}}
+    if not isinstance(data, dict):
+        return {"rows": [], "tickets": [], "totals_by_day": {}}
+    return data
+
+
+def apply_logged_marker(days: list[DayBucket], totals_by_day: Mapping[str, Any]) -> None:
+    for bucket in days:
+        raw = totals_by_day.get(bucket.date)
+        if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+            bucket.logged_minutes = int(raw)
+
+
+def mark_unlogged_segment(days: list[DayBucket]) -> None:
+    """The strip's highlighted segment: today's ticket-bound minutes not covered by today's
+    Jira total — an approximation (a worklog need not land the same day it was worked), but
+    the honest one available without a per-ticket-per-day ledger from Jira."""
+    for bucket in days:
+        bucket.unlogged_minutes = max(bucket.ticket_minutes - bucket.logged_minutes, 0)
+
+
+def build_proposal(
+    *,
+    jira_estimate: int | None,
+    our_estimate: int | None,
+    tracked: int,
+    already_logged: int,
+    last_date: str,
+) -> tuple[TicketProposal | None, DecisionOptions | None, bool]:
+    """-> (proposal, decision, fully_logged). Exactly one of proposal/decision is set unless
+    fully_logged, in which case both are None."""
+    base = jira_estimate if jira_estimate else our_estimate  # 0 means "Jira has none"
+    if base is not None and tracked > base:
+        est_owed = max(base - already_logged, 0)
+        actual_owed = max(round_up_15(tracked) - already_logged, 0)
+        if est_owed <= 0 and actual_owed <= 0:
+            return None, None, True
+        decision = DecisionOptions(
+            estimate_minutes=est_owed, actual_minutes=actual_owed, date=last_date
+        )
+        return None, decision, False
+    raw = base if base is not None else round_up_15(tracked)
+    owed = max(raw - already_logged, 0)
+    if owed <= 0:
+        return None, None, True
+    return TicketProposal(minutes=owed, date=last_date), None, False

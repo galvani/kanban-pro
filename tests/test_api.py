@@ -626,8 +626,16 @@ async def _card_spend_endpoint(tmp_path, monkeypatch) -> None:  # type: ignore[n
     db.execute(
         "INSERT INTO requests(ts, client_id, resolved_model, backend, prompt_tokens, "
         "cached_tokens, completion_tokens, duration_ms) VALUES (?,?,?,?,?,?,?,?)",
-        ("2026-09-18T09:00:00Z", f"verde/reviewer#{card.id}#1", "claude-max-opus-5", "claude",
-         2_000_000, 1_000_000, 10_000, 30_000),
+        (
+            "2026-09-18T09:00:00Z",
+            f"verde/reviewer#{card.id}#1",
+            "claude-max-opus-5",
+            "claude",
+            2_000_000,
+            1_000_000,
+            10_000,
+            30_000,
+        ),
     )
     db.commit()
     db.close()
@@ -1215,3 +1223,316 @@ async def _prefs_isolated_by_actor() -> None:
     await store.set("human:b", "fav_boards", ["y"])
     assert await store.get_all("human:a") == {"fav_boards": ["x"]}
     assert await store.get_all("human:b") == {"fav_boards": ["y"]}
+
+
+# --- worklog: what Jan owes Jira, per ticket -------------------------------------------
+
+
+class _FakeUrlResp:
+    def __init__(self, payload: dict[str, object]) -> None:
+        self._body = json.dumps(payload).encode()
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self) -> _FakeUrlResp:
+        return self
+
+    def __exit__(self, *exc: object) -> bool:
+        return False
+
+
+def _stub_worklog_days(monkeypatch, entries_by_date: dict[str, list[dict[str, object]]]) -> None:
+    """Stubs verde's worklog `/day` endpoint — one entries list per ISO date."""
+    from urllib.parse import parse_qs, urlparse
+
+    def fake_urlopen(url: str, timeout: float = 1.0):  # type: ignore[no-untyped-def]
+        day = parse_qs(urlparse(url).query)["date"][0]
+        return _FakeUrlResp(
+            {"day": day, "actor": "human:test", "entries": entries_by_date.get(day, [])}
+        )
+
+    from kanban_pro.core import worklog as worklog_core
+
+    monkeypatch.setattr(worklog_core.urllib.request, "urlopen", fake_urlopen)
+
+
+def _stub_codehost_cli(monkeypatch, handler) -> None:  # type: ignore[no-untyped-def]
+    """`handler(args) -> (code, stdout, stderr)`, sync — wrapped async for the module."""
+    from kanban_pro.core import worklog as worklog_core
+
+    async def fake_run(args: list[str]) -> tuple[int, str, str]:
+        return handler(args)
+
+    monkeypatch.setattr(worklog_core, "run_codehost_cli", fake_run)
+    worklog_core.invalidate_codehost_cache()
+
+
+def test_worklog_under_estimate_proposes_the_full_estimate(monkeypatch) -> None:
+    asyncio.run(_worklog_under_estimate(monkeypatch))
+
+
+async def _worklog_under_estimate(monkeypatch) -> None:
+    """Jira estimate 3h, Jan tracked 20 min against the ticket: under the estimate, so the
+    proposal is the FULL estimate — never shave what Jan under-logs."""
+    from kanban_pro.core import worklog as worklog_core
+
+    backend = _stack()
+    dates = worklog_core.window_dates(3)
+    _stub_worklog_days(
+        monkeypatch,
+        {dates[-1]: [{"ticket": "AIR-1", "kind": "ticket", "minutes": 20}]},
+    )
+
+    def cli(args: list[str]) -> tuple[int, str, str]:
+        if args[0] == "my-worklogs":
+            return 0, json.dumps({"rows": [], "tickets": [], "totals_by_day": {}}), ""
+        if args[0] == "ticket-time":
+            return (
+                0,
+                json.dumps(
+                    {
+                        "key": "AIR-1",
+                        "site": "example",
+                        "summary": "under estimate",
+                        "estimate_minutes": 180,
+                        "remaining_minutes": 160,
+                        "logged_minutes": 0,
+                        "date": dates[-1],
+                        "logged_on_date_minutes": 0,
+                        "url": "https://example/AIR-1",
+                    }
+                ),
+                "",
+            )
+        raise AssertionError(f"unexpected CLI call {args}")
+
+    _stub_codehost_cli(monkeypatch, cli)
+    async with _client(backend) as client:
+        out = (await client.get("/api/worklog?days=3")).json()
+
+    row = next(r for r in out["tickets"] if r["key"] == "AIR-1")
+    assert row["needs_decision"] is False
+    assert row["proposal"] == {"minutes": 180, "date": dates[-1]}
+    assert out["owed_minutes"] == 180
+    assert out["needs_decision_count"] == 0
+
+
+def test_worklog_over_estimate_needs_a_decision(monkeypatch) -> None:
+    asyncio.run(_worklog_over_estimate(monkeypatch))
+
+
+async def _worklog_over_estimate(monkeypatch) -> None:
+    """Jira estimate 3h, Jan tracked 4h: past the estimate, so kanban-pro proposes NOTHING —
+    it offers "estimate" (3h) and "actual" (4h, already a multiple of 15) and waits."""
+    from kanban_pro.core import worklog as worklog_core
+
+    backend = _stack()
+    dates = worklog_core.window_dates(3)
+    _stub_worklog_days(
+        monkeypatch,
+        {dates[-1]: [{"ticket": "AIR-2", "kind": "ticket", "minutes": 240}]},
+    )
+
+    def cli(args: list[str]) -> tuple[int, str, str]:
+        if args[0] == "my-worklogs":
+            return 0, json.dumps({"rows": [], "tickets": [], "totals_by_day": {}}), ""
+        if args[0] == "ticket-time":
+            return (
+                0,
+                json.dumps(
+                    {
+                        "key": "AIR-2",
+                        "site": "example",
+                        "summary": "over estimate",
+                        "estimate_minutes": 180,
+                        "remaining_minutes": 0,
+                        "logged_minutes": 0,
+                        "date": dates[-1],
+                        "logged_on_date_minutes": 0,
+                        "url": "https://example/AIR-2",
+                    }
+                ),
+                "",
+            )
+        raise AssertionError(f"unexpected CLI call {args}")
+
+    _stub_codehost_cli(monkeypatch, cli)
+    async with _client(backend) as client:
+        out = (await client.get("/api/worklog?days=3")).json()
+
+    row = next(r for r in out["tickets"] if r["key"] == "AIR-2")
+    assert row["needs_decision"] is True
+    assert row["proposal"] is None
+    assert row["decision"] == {"estimate_minutes": 180, "actual_minutes": 240, "date": dates[-1]}
+    # a row awaiting a decision contributes nothing to the auto-summed headline
+    assert out["owed_minutes"] == 0
+    assert out["needs_decision_count"] == 1
+
+
+def test_worklog_no_estimate_rounds_tracked_time_up(monkeypatch) -> None:
+    asyncio.run(_worklog_no_estimate(monkeypatch))
+
+
+async def _worklog_no_estimate(monkeypatch) -> None:
+    """Neither Jira nor our own card carries an estimate: propose the tracked time itself,
+    rounded UP to 15 — Jan under-logs, so round up and never shave."""
+    from kanban_pro.core import worklog as worklog_core
+
+    backend = _stack()
+    dates = worklog_core.window_dates(3)
+    _stub_worklog_days(
+        monkeypatch,
+        {
+            dates[-1]: [
+                {"ticket": "AIR-3", "kind": "ticket", "minutes": 50},
+                # a gap is idle time, never work — it must not inflate the proposal
+                {"kind": "gap", "minutes": 600},
+            ]
+        },
+    )
+
+    def cli(args: list[str]) -> tuple[int, str, str]:
+        if args[0] == "my-worklogs":
+            return 0, json.dumps({"rows": [], "tickets": [], "totals_by_day": {}}), ""
+        if args[0] == "ticket-time":
+            return (
+                0,
+                json.dumps(
+                    {
+                        "key": "AIR-3",
+                        "site": "example",
+                        "summary": "no estimate",
+                        "estimate_minutes": 0,
+                        "remaining_minutes": 0,
+                        "logged_minutes": 0,
+                        "date": dates[-1],
+                        "logged_on_date_minutes": 0,
+                        "url": "https://example/AIR-3",
+                    }
+                ),
+                "",
+            )
+        raise AssertionError(f"unexpected CLI call {args}")
+
+    _stub_codehost_cli(monkeypatch, cli)
+    async with _client(backend) as client:
+        out = (await client.get("/api/worklog?days=3")).json()
+
+    row = next(r for r in out["tickets"] if r["key"] == "AIR-3")
+    assert row["tracked_minutes"] == 50  # the gap never counted
+    assert row["proposal"] == {"minutes": 60, "date": dates[-1]}  # 50 -> rounded up to 60
+
+
+def test_worklog_not_whitelisted_ticket_is_shown_without_a_proposal(monkeypatch) -> None:
+    asyncio.run(_worklog_not_whitelisted(monkeypatch))
+
+
+async def _worklog_not_whitelisted(monkeypatch) -> None:
+    from kanban_pro.core import worklog as worklog_core
+
+    backend = _stack()
+    dates = worklog_core.window_dates(3)
+    _stub_worklog_days(
+        monkeypatch,
+        {dates[-1]: [{"ticket": "SIDE-9", "kind": "ticket", "minutes": 30}]},
+    )
+
+    def cli(args: list[str]) -> tuple[int, str, str]:
+        if args[0] == "my-worklogs":
+            return 0, json.dumps({"rows": [], "tickets": [], "totals_by_day": {}}), ""
+        if args[0] == "ticket-time":
+            return 1, "", json.dumps({"error": "not_whitelisted", "reason": "not_whitelisted"})
+        raise AssertionError(f"unexpected CLI call {args}")
+
+    _stub_codehost_cli(monkeypatch, cli)
+    async with _client(backend) as client:
+        out = (await client.get("/api/worklog?days=3")).json()
+
+    row = next(r for r in out["tickets"] if r["key"] == "SIDE-9")
+    assert row["not_whitelisted"] is True
+    assert row["proposal"] is None
+    assert row["decision"] is None
+    assert out["owed_minutes"] == 0
+
+
+def test_worklog_log_exit_3_is_reported_as_unknown_never_success(monkeypatch) -> None:
+    asyncio.run(_worklog_log_exit_3(monkeypatch))
+
+
+async def _worklog_log_exit_3(monkeypatch) -> None:
+    def cli(args: list[str]) -> tuple[int, str, str]:
+        assert args[:2] == ["log-work", "AIR-4"]
+        return 3, "Tempo timed out mid-write", ""
+
+    _stub_codehost_cli(monkeypatch, cli)
+    async with _client(_stack()) as client:
+        resp = await client.post(
+            "/api/worklog/log", json={"key": "AIR-4", "minutes": 90, "date": "2026-01-05"}
+        )
+    body = resp.json()
+    assert body["ok"] is None
+    assert body["unknown"] is True
+
+
+def test_worklog_log_refusal_surfaces_the_reason(monkeypatch) -> None:
+    asyncio.run(_worklog_log_refused(monkeypatch))
+
+
+async def _worklog_log_refused(monkeypatch) -> None:
+    def cli(args: list[str]) -> tuple[int, str, str]:
+        return (
+            1,
+            "",
+            json.dumps({"error": "read_only_site", "reason": "customer site is read-only"}),
+        )
+
+    _stub_codehost_cli(monkeypatch, cli)
+    async with _client(_stack()) as client:
+        resp = await client.post(
+            "/api/worklog/log", json={"key": "AIR-5", "minutes": 30, "date": "2026-01-05"}
+        )
+    body = resp.json()
+    assert body["ok"] is False
+    assert body["reason"] == "customer site is read-only"
+
+
+def test_worklog_log_accepts_jans_edited_minutes_and_invalidates_the_cache(monkeypatch) -> None:
+    asyncio.run(_worklog_log_edit_and_invalidate(monkeypatch))
+
+
+async def _worklog_log_edit_and_invalidate(monkeypatch) -> None:
+    """The proposal is only a suggestion: whatever number Jan actually typed is what gets
+    logged. A successful log must also drop the CLI cache so the next summary reflects it."""
+    from kanban_pro.core import worklog as worklog_core
+
+    calls: list[list[str]] = []
+
+    def cli(args: list[str]) -> tuple[int, str, str]:
+        calls.append(args)
+        if args[0] == "log-work":
+            return 0, json.dumps({"key": "AIR-6", "minutes": int(args[3]), "date": args[5]}), ""
+        raise AssertionError(f"unexpected CLI call {args}")
+
+    _stub_codehost_cli(monkeypatch, cli)
+    worklog_core._cli_cache[("ticket-time", "AIR-6")] = (1e18, 0, json.dumps({"key": "AIR-6"}), "")
+    async with _client(_stack()) as client:
+        # Jan edited the suggested number before clicking Log — the server logs exactly that.
+        resp = await client.post(
+            "/api/worklog/log",
+            json={"key": "AIR-6", "minutes": 45, "date": "2026-01-05", "start": "09:00"},
+        )
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is True
+    assert calls[-1] == [
+        "log-work",
+        "AIR-6",
+        "--minutes",
+        "45",
+        "--date",
+        "2026-01-05",
+        "--start",
+        "09:00",
+    ]
+    # the pre-seeded ticket-time cache entry must be gone after a successful log
+    assert ("ticket-time", "AIR-6") not in worklog_core._cli_cache

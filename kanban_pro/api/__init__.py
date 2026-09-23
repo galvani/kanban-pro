@@ -47,6 +47,7 @@ from kanban_pro.auth import (
     default_keys_path,
 )
 from kanban_pro.config import ACTOR_ENV, PROFILE_ENV, build_backend, prefs_path
+from kanban_pro.core import worklog as worklog_core
 from kanban_pro.core.recording import ATTENTION_EXT_KEY
 from kanban_pro.core.spend import BoardSpendRow, CardSpend, board_spend, card_spend_with_progress
 from kanban_pro.core.spend import history_path as spend_history_path
@@ -675,6 +676,14 @@ class ResolveNeedRequest(BaseModel):
 class ActionRequest(BaseModel):
     kind: str
     payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class WorklogLogRequest(BaseModel):
+    key: str = Field(min_length=1)
+    minutes: int = Field(gt=0)
+    date: str = Field(min_length=1)
+    start: str | None = None
+    comment: str | None = None
 
 
 _ACTION_REQUEST_RE = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -1943,6 +1952,226 @@ def create_app(
         if ready is None:
             raise NotFound(f"board {placement.board_id!r} has no 'ready' column")
         return await be.move_card(card_id, placement.board_id, ready.id, 0)
+
+    # --- worklog: what Jan owes Jira, per ticket, over a trailing window ---
+
+    async def _card_ticket_data(be: core.CoreBackend) -> dict[str, dict[str, Any]]:
+        """ticket key -> {"estimate": our agreed minutes or None, "agent_minutes": int}, summed
+        across every card (any board) that carries that key — see AGENTS.md: several cards
+        (a ticket card and its [BUILD] child) can share one key."""
+        out: dict[str, dict[str, Any]] = {}
+        for board in await be.list_boards():
+            try:
+                cards = await be.list_cards(board.id, include_archived=True)
+            except KanbanError:
+                continue
+            card_by_id = {c.id: c for c in cards}
+            parent_of: dict[str, str] = {}
+            try:
+                for rel in await be.list_relations_for_board(board.id):
+                    parent_id, child_id = (
+                        (rel.from_card, rel.to_card)
+                        if rel.kind == RelationKind.PARENT
+                        else (rel.to_card, rel.from_card)
+                        if rel.kind == RelationKind.CHILD
+                        else (None, None)
+                    )
+                    if parent_id is not None and child_id is not None:
+                        parent_of[child_id] = parent_id
+            except Exception:  # noqa: BLE001 — kinship is a bonus for the estimate fallback
+                pass
+            for card in cards:
+                key = _ticket_key(card)
+                if not key:
+                    continue
+                ext = card.ext if isinstance(card.ext, dict) else {}
+                parent_card = card_by_id.get(parent_of.get(card.id, ""))
+                parent_exts = (
+                    [parent_card.ext] if parent_card and isinstance(parent_card.ext, dict) else []
+                )
+                estimate = worklog_core.ticket_estimate_minutes(ext, parent_exts)
+                agent_min = worklog_core.agent_minutes_for_sessions(_session_sources(ext))
+                row = out.setdefault(key, {"estimate": None, "agent_minutes": 0})
+                if row["estimate"] is None and estimate is not None:
+                    row["estimate"] = estimate
+                row["agent_minutes"] += agent_min
+        return out
+
+    @app.get("/api/worklog")
+    async def worklog_summary(days: int = 30) -> worklog_core.WorklogSummary:
+        """The worklog view's one call: the 30-day strip, and one row per ticket that has
+        tracked time or a Jira worklog in the window. See `core/worklog.py` for the rules."""
+        be = await _backend()
+        dates = worklog_core.window_dates(days)
+        worklog_url = os.environ.get(worklog_core.WORKLOG_URL_ENV, worklog_core.WORKLOG_URL_DEFAULT)
+        raw_days, ticket_data, (code, out, err) = await asyncio.gather(
+            worklog_core.fetch_days(worklog_url, dates),
+            _card_ticket_data(be),
+            worklog_core.cached_codehost_cli(
+                ["my-worklogs", "--from", dates[0], "--to", dates[-1]]
+            ),
+        )
+        day_buckets = worklog_core.build_days(dates, raw_days)
+        tracked = worklog_core.tracked_by_ticket(day_buckets)
+
+        jira_error: str | None = None
+        my_worklogs: dict[str, Any] = {"rows": [], "tickets": [], "totals_by_day": {}}
+        if code == 0:
+            my_worklogs = worklog_core.parse_my_worklogs(out)
+        else:
+            try:
+                jira_error = (json.loads(err) or {}).get("reason") or "unavailable"
+            except ValueError:
+                jira_error = "unavailable"
+        worklog_core.apply_logged_marker(day_buckets, my_worklogs.get("totals_by_day") or {})
+        worklog_core.mark_unlogged_segment(day_buckets)
+
+        jira_tickets = {t["key"]: t for t in my_worklogs.get("tickets") or [] if t.get("key")}
+        already_logged: dict[str, int] = {}
+        for row in my_worklogs.get("rows") or []:
+            key = row.get("key")
+            minutes = row.get("minutes")
+            if key and isinstance(minutes, (int, float)) and not isinstance(minutes, bool):
+                already_logged[key] = already_logged.get(key, 0) + int(minutes)
+
+        universe = sorted(set(tracked) | set(jira_tickets))
+        missing = [k for k in universe if k not in jira_tickets]
+
+        async def _ticket_time(key: str) -> tuple[str, int, str, str]:
+            return (key, *(await worklog_core.cached_codehost_cli(["ticket-time", key])))
+
+        ticket_time_results = await asyncio.gather(*(_ticket_time(k) for k in missing))
+        ticket_time_by_key: dict[str, dict[str, Any]] = {}
+        not_whitelisted: set[str] = set()
+        for key, tcode, tout, terr in ticket_time_results:
+            if tcode != 0:
+                try:
+                    reason = (json.loads(terr) or {}).get("reason")
+                except ValueError:
+                    reason = None
+                if reason == "not_whitelisted":
+                    not_whitelisted.add(key)
+                continue
+            try:
+                data = json.loads(tout)
+            except ValueError:
+                continue
+            if isinstance(data, dict):
+                ticket_time_by_key[key] = data
+
+        rows: list[worklog_core.TicketRow] = []
+        for key in universe:
+            tracked_min, last_date = tracked.get(key, (0, dates[-1]))
+            jt = jira_tickets.get(key)
+            tt = ticket_time_by_key.get(key)
+            cd = ticket_data.get(key, {"estimate": None, "agent_minutes": 0})
+            if key in not_whitelisted:
+                rows.append(
+                    worklog_core.TicketRow(
+                        key=key,
+                        tracked_minutes=tracked_min,
+                        our_estimate_minutes=cd["estimate"],
+                        agent_minutes=cd["agent_minutes"],
+                        not_whitelisted=True,
+                    )
+                )
+                continue
+            jira_estimate = None
+            logged_window = 0
+            logged_total: int | None = None
+            summary = ""
+            site = None
+            url = None
+            status_category = None
+            if jt is not None:
+                jira_estimate = jt.get("estimate_minutes")
+                logged_total = jt.get("logged_minutes")
+                logged_window = already_logged.get(key, 0)
+                summary = jt.get("summary") or ""
+                site = jt.get("site")
+                url = jt.get("url")
+                status_category = jt.get("status_category")
+            elif tt is not None:
+                jira_estimate = tt.get("estimate_minutes")
+                logged_total = tt.get("logged_minutes")
+                logged_window = int(tt.get("logged_on_date_minutes") or 0)
+                summary = tt.get("summary") or ""
+                site = tt.get("site")
+                url = tt.get("url")
+            proposal, decision, fully_logged = worklog_core.build_proposal(
+                jira_estimate=jira_estimate if isinstance(jira_estimate, int) else None,
+                our_estimate=cd["estimate"],
+                tracked=tracked_min,
+                already_logged=logged_window,
+                last_date=last_date,
+            )
+            base = jira_estimate if jira_estimate else cd["estimate"]
+            rows.append(
+                worklog_core.TicketRow(
+                    key=key,
+                    site=site,
+                    summary=summary,
+                    url=url,
+                    status_category=status_category,
+                    jira_estimate_minutes=jira_estimate if isinstance(jira_estimate, int) else None,
+                    our_estimate_minutes=cd["estimate"],
+                    tracked_minutes=tracked_min,
+                    agent_minutes=cd["agent_minutes"],
+                    over_estimate=bool(base) and tracked_min > base * 1.25,
+                    jira_minutes_window=logged_window,
+                    jira_minutes_total=logged_total if isinstance(logged_total, int) else None,
+                    proposal=proposal,
+                    decision=decision,
+                    needs_decision=decision is not None,
+                    fully_logged=fully_logged,
+                )
+            )
+        rows.sort(
+            key=lambda r: (
+                not r.needs_decision,
+                -(r.proposal.minutes if r.proposal else 0),
+                r.key,
+            )
+        )
+        owed = sum(r.proposal.minutes for r in rows if r.proposal)
+        summary_out = worklog_core.WorklogSummary(
+            days_requested=len(dates),
+            since=dates[0],
+            until=dates[-1],
+            owed_minutes=owed,
+            needs_decision_count=sum(1 for r in rows if r.needs_decision),
+            tracked_ticket_minutes=sum(b.ticket_minutes for b in day_buckets),
+            logged_minutes=sum(b.logged_minutes for b in day_buckets),
+            days=day_buckets,
+            tickets=rows,
+            jira_error=jira_error,
+        )
+        return summary_out
+
+    @app.post("/api/worklog/log")
+    async def worklog_log(body: WorklogLogRequest) -> dict[str, object]:
+        """A real Jira write, on Jan's click alone. Sets that ticket/day's worklog duration —
+        codehost-pro's `log-work` is idempotent per (ticket, day), so this is safe to retry."""
+        args = ["log-work", body.key, "--minutes", str(body.minutes), "--date", body.date]
+        if body.start:
+            args += ["--start", body.start]
+        if body.comment:
+            args += ["--comment", body.comment]
+        code, out, err = await worklog_core.run_codehost_cli(args)
+        worklog_core.invalidate_codehost_cache()
+        if code == 0:
+            try:
+                data = json.loads(out)
+            except ValueError:
+                data = {}
+            return {"ok": True, **(data if isinstance(data, dict) else {})}
+        if code == 3:
+            return {"ok": None, "unknown": True, "message": (out or err or "").strip()[:500]}
+        try:
+            reason = json.loads(err)
+        except ValueError:
+            reason = {"error": "unavailable", "reason": (err or out or "").strip()[:500]}
+        return {"ok": False, **(reason if isinstance(reason, dict) else {})}
 
     # --- change feed: pull + SSE push ---
 
