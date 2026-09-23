@@ -1,5 +1,22 @@
 # kanban-pro — Journal
 
+## 2026-09-23 — a worklog view: what Jan owes Jira, per ticket
+
+Jan asked for day-by-day "logged vs logged to Jira". It is built per ticket instead, with
+the days as a strip on top. His Jira convention logs the agreed estimate on the day the work
+landed, so tracked time and logged time differ on almost every day with nothing missing: a
+day grid would be red everywhere and name no debt. What is owed is only defined per ticket.
+The strip's job is the unassigned time, which is not payable until it has a ticket.
+
+Proposal rule (Jan's): the base is the Jira estimate, else the card's agreed estimate. Spent
+at or under the base → log the full base. Spent over it → no default: he picks "estimate" or
+"actual" or types a number. Already-logged is the ticket's all-time Jira total, not the
+window's, or a ticket logged before the window is proposed twice.
+
+Jira reads go through codehost-pro's new `my-worklogs` CLI (one call per window) plus
+`ticket-time` for tracked tickets with no worklog in the window. A cold load takes ~20 s of
+live Jira round trips, cached 60 s. Log is `log-work`, which sets a day's value.
+
 ## 2026-09-22 — a price table that assumed every model caches alike
 
 Opus 5.5 arrived and this module quietly billed it as Opus 5. Two separate reasons, and
