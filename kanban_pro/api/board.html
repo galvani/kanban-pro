@@ -8923,15 +8923,13 @@ function spStall(ctx) {
   const col = cardColumn(card) || {};
   const last = live && live.last_write ? ` The last run, ${esc(live.role)}, last wrote ${esc(age(live.last_write))}.` : "";
   const tail = logTail || [];
-  return `<div class="sp-block sp-lead">
+  return `<div class="sp-block sp-lead sp-liveBlock">
     ${spHeader("stall", "Stalled", `in ${esc(col.name || "?")}`)}
-    <div class="sp-cols">
-      <div><p><b>Nothing is working this card:</b> it sits in <b>${esc(col.name || "?")}</b> with no claim and no live session.${last}</p>
-        ${tail.length ? `<div class="sp-logtail">${esc(tail.join("\n"))}</div>` : ""}</div>
-      <div class="sp-side">
-        <button type="button" class="sp-sideBtn" id="spSessionLogBtn" data-role="${esc(live ? live.role : "")}">session log ⧉</button>
-      </div>
+    <div class="sp-liveTop">
+      <p class="sp-liveNow"><b>Nothing is working this card:</b> it sits in <b>${esc(col.name || "?")}</b> with no claim and no live session.${last}</p>
+      <button type="button" class="sp-sideBtn" id="spSessionLogBtn" data-role="${esc(live ? live.role : "")}">session log ⧉</button>
     </div>
+    ${tail.length ? `<div class="sp-liveLog"><div class="sp-logtail">${esc(tail.join("\n"))}</div></div>` : ""}
   </div>`;
 }
 
