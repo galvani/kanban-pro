@@ -1656,3 +1656,41 @@ async def _worklog_log_edit_and_invalidate(monkeypatch) -> None:
     ]
     # the pre-seeded ticket-time cache entry must be gone after a successful log
     assert ("ticket-time", "AIR-6") not in worklog_core._cli_cache
+
+
+def test_why_endpoint_serves_the_file_beside_the_session_log(
+    tmp_path, monkeypatch
+) -> None:  # type: ignore[no-untyped-def]
+    asyncio.run(_why(tmp_path, monkeypatch))
+
+
+async def _why(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    backend = _stack()
+    _, card = await _seed(backend)
+    monkeypatch.delenv("KANBAN_PRO_WHY_DIR", raising=False)
+    async with _client(backend) as client:
+        assert (await client.get(f"/api/cards/{card.id}/why")).status_code == 404
+        log = tmp_path / f"{card.id}-reviewer.log"
+        log.write_text("x\n")
+        await backend.update_card(card.id, CardPatch(ext={"kanban_pro.sessions": {
+            "reviewer": {"log": str(log), "state": "ended"}}}))
+        (tmp_path / f"{card.id}.why.json").write_text(json.dumps(
+            {"text": "Queued for `reviewer`.", "who": "reviewer", "at": "t", "lane": "ready"}))
+        got = (await client.get(f"/api/cards/{card.id}/why")).json()
+        assert got["text"] == "Queued for `reviewer`."
+
+
+def test_why_endpoint_reads_the_configured_dir_for_a_never_run_card(
+    tmp_path, monkeypatch
+) -> None:  # type: ignore[no-untyped-def]
+    asyncio.run(_why_env(tmp_path, monkeypatch))
+
+
+async def _why_env(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    backend = _stack()
+    _, card = await _seed(backend)
+    monkeypatch.setenv("KANBAN_PRO_WHY_DIR", str(tmp_path))
+    (tmp_path / f"{card.id}.why.json").write_text(json.dumps({"text": "No role assigned."}))
+    async with _client(backend) as client:
+        got = (await client.get(f"/api/cards/{card.id}/why")).json()
+        assert got["text"] == "No role assigned."

@@ -1673,6 +1673,14 @@
     background: oklch(0.36 0.1 var(--v-h, 260) / 0.55); color: oklch(0.88 0.14 var(--v-h, 260));
     border: 1px solid oklch(0.58 0.12 var(--v-h, 260) / 0.55); }
   .sp-mastSpacer { flex: 1; }
+  .sp-why { display: flex; align-items: baseline; gap: 10px; margin: 10px 0 0; padding: 9px 14px;
+    border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+  .sp-why-jan { border-color: oklch(0.72 0.14 70); }
+  .sp-whyLbl { font-size: 10px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
+  .sp-whyText { flex: 1; min-width: 0; }
+  .sp-whyText p { margin: 0; }
+  .sp-whyWho { font-size: 11px; color: var(--dim); white-space: nowrap; }
+  .sp-why-jan .sp-whyWho { color: oklch(0.78 0.14 70); font-weight: 700; }
   .sp-detailBtn { padding: 5px 12px; border-radius: 8px; font-size: 12px; font-weight: 700;
     cursor: pointer; border: 1px solid oklch(0.36 0.01 260); background: oklch(0.24 0.012 260);
     color: oklch(0.78 0.01 260); }
@@ -8943,15 +8951,16 @@ function spRefresh() { if (pageCardId) fetchAndRenderSituationPage(pageCardId); 
 async function fetchAndRenderSituationPage(cardId) {
   const host = $("spPage");
   if (host && !spData) host.innerHTML = `<div class="sp-wrap"><p class="sp-numSub" style="padding:40px 0">loading…</p></div>`;
-  let d, trans, activity, times, sessions, spend;
+  let d, trans, activity, times, sessions, spend, why;
   try {
-    [d, trans, activity, times, sessions, spend] = await Promise.all([
+    [d, trans, activity, times, sessions, spend, why] = await Promise.all([
       api(`/api/cards/${cardId}`),
       api(`/api/cards/${cardId}/transitions?board_id=${encodeURIComponent(boardId)}`).catch(() => null),
       api(`/api/cards/${cardId}/activity`).catch(() => []),
       api(`/api/cards/${cardId}/report-times`).catch(() => ({})),
       api(`/api/cards/${cardId}/sessions`).catch(() => []),
       api(`/api/cards/${cardId}/spend`).catch(() => null),
+      api(`/api/cards/${cardId}/why`).catch(() => null),
     ]);
   } catch (e) {
     if (pageCardId === cardId && host)
@@ -8978,7 +8987,7 @@ async function fetchAndRenderSituationPage(cardId) {
   const family = await spFetchFamily(cardId);
   if (pageCardId !== cardId) return;
   spData = { card, claim, trans, activity: activity || [], sessions: sessions || [],
-             relations: d.relations || [], comments: d.comments || [], logTail, live, family, spend };
+             relations: d.relations || [], comments: d.comments || [], logTail, live, family, spend, why };
   renderSituationPage();
   if (live && live.live && logEof >= 0) spStartLiveTail(cardId, live.role, logEof);
 }
@@ -9361,6 +9370,15 @@ function spLive(ctx) {
     </div>
     ${tail.length ? `<div class="sp-liveLog"><div class="sp-logtail" id="spLiveTail">${esc(tail.join("\n"))}</div></div>` : ""}
   </div>`;
+}
+
+/* The orchestrator's own sentence on why the card is or is not moving (verde's why view). */
+function spWhyHtml(why) {
+  if (!why || !why.text) return "";
+  const whose = { jan: "your move", verde: "verde's move", nobody: "" }[why.who] ?? `${why.who}'s move`;
+  return `<div class="sp-why sp-why-${esc(why.who === "jan" ? "jan" : "other")}" title="judged ${esc(why.at || "")}">
+    <span class="sp-whyLbl">why</span><span class="sp-whyText">${md(String(why.text))}</span>
+    ${whose ? `<span class="sp-whyWho">${esc(whose)}</span>` : ""}</div>`;
 }
 
 function spStall(ctx) {
@@ -10629,6 +10647,7 @@ function renderSituationPage() {
       ${adjusted ? `<button type="button" class="sp-reset" id="spResetLayout">reset layout</button>` : ""}
     </div>
     ${spMasthead(ctx)}
+    ${spWhyHtml(spData.why)}
     ${spFamilyStripHtml(ctx)}
     <div class="sp-blocks" id="spBlocks">${blocks}</div>
   </div>`;

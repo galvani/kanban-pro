@@ -1499,6 +1499,34 @@ def create_app(
             kind = "transcript" if path.suffix == ".jsonl" else "log"
         return _read_session_log(path, str(kind), after, tail)
 
+    @app.get("/api/cards/{card_id}/why")
+    async def card_why(card_id: str) -> dict[str, object]:
+        """The orchestrator's one-sentence account of why this card is or is not moving.
+
+        Read from `<card>.why.json` beside the card's session logs, or in `KANBAN_PRO_WHY_DIR`
+        for a card that has never run. The board stores nothing: the orchestrator writes the
+        file, and this only serves it through the session-log path guard.
+        """
+        be = await _backend()
+        card = await be.get_card(card_id)
+        ext = card.ext if isinstance(card.ext, dict) else {}
+        dirs: list[Path] = []
+        for src in _session_sources(ext):
+            try:
+                dirs.append(_session_path(src["log"]).parent)
+            except NotFound:
+                continue
+        if env := os.environ.get("KANBAN_PRO_WHY_DIR"):
+            dirs.append(_session_path(str(Path(env) / "x.log")).parent)
+        for d in dict.fromkeys(dirs):
+            try:
+                got = json.loads((d / f"{card_id}.why.json").read_text())
+            except (OSError, ValueError):
+                continue
+            if isinstance(got, dict):
+                return got
+        raise NotFound(f"no why recorded for card {card_id!r}")
+
     @app.get("/api/cards/{card_id}/report-times")
     async def card_report_times(card_id: str) -> dict[str, dict[str, Any]]:
         """When each work_report item was written — see ChangeLog.report_times.
