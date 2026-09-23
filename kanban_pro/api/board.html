@@ -2138,6 +2138,105 @@
     .sp-numCell details:not([open]) summary::after { content: " (see breakdown)"; }
     .sp-numCell details > *, .sp-desc details > * { display: block !important; }
   }
+  /* --- worklog: what Jan owes Jira, per ticket --------------------------------------- */
+  #worklogDlg { width: min(1680px, 97vw); height: 92vh; padding: 0;
+                flex-direction: column; overflow: hidden; }
+  #worklogDlg[open] { display: flex; }
+  .wlWinSeg { display: inline-flex; flex: none; border: 1px solid oklch(0.32 0.01 260); border-radius: 8px;
+              overflow: hidden; margin-left: auto; }
+  #worklogDlg .dashHead { flex-wrap: wrap; row-gap: 10px; }
+  #worklogDlg .dashHead > div:first-child { flex: 1 1 160px; min-width: 0; }
+  .wlWinSeg button { padding: 6px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
+                     border: 0; background: transparent; color: var(--dim); }
+  .wlWinSeg button.on { background: oklch(0.28 0.03 260); color: var(--text); }
+  .wlHeadline { padding: 20px 22px 16px; border-bottom: 1px solid oklch(0.28 0.01 260); flex: none; }
+  .wlOwed { font-size: 40px; font-weight: 800; letter-spacing: -0.02em; line-height: 1;
+            color: oklch(0.85 0.15 70); }
+  .wlOwed .wlOwedUnit { font-size: 20px; font-weight: 700; margin-left: 6px; color: oklch(0.78 0.12 70); }
+  .wlNeedsDecision { display: inline-block; margin-left: 14px; padding: 3px 10px; border-radius: 20px;
+                     font-size: 12px; font-weight: 700; background: oklch(0.68 0.16 15 / 0.22);
+                     color: oklch(0.82 0.14 15); border: 1px solid oklch(0.6 0.14 15 / 0.4); }
+  .wlSecondary { margin-top: 8px; font-size: 12.5px; color: var(--dim); }
+  .wlSecondary b { color: var(--text); font-weight: 700; }
+  .wlJiraErr { margin-top: 8px; font-size: 12px; color: var(--warn); }
+  /* the strip: one flex column per day, a fixed-height stacked bar built bottom-up so the
+     highlighted unlogged segment always sits at the top of the ticket-bound stack — the part
+     that needs Jan's attention is the part nearest his eye */
+  .wlStripWrap { padding: 16px 22px 8px; border-bottom: 1px solid oklch(0.28 0.01 260); flex: none;
+                 overflow-x: auto; }
+  .wlStrip { display: flex; gap: 3px; align-items: flex-start; height: 150px; min-width: 620px; }
+  .wlDay { flex: 1 1 0; min-width: 6px; display: flex; flex-direction: column; align-items: center;
+           cursor: pointer; position: relative; }
+  /* fixed-height track: every day's bar occupies the same 128px, empty space at the TOP —
+     `justify-content: flex-end` bottom-anchors whatever minutes a day actually has, and DOM
+     order (unattributed first, unlogged last) puts the highlighted segment nearest the eye */
+  .wlBar { width: 100%; height: 128px; display: flex; flex-direction: column; justify-content: flex-end;
+           border-radius: 3px 3px 0 0; overflow: hidden; background: oklch(0.24 0.012 260); position: relative; }
+  .wlSeg { width: 100%; flex: none; }
+  .wlSeg.unlogged { background: oklch(0.78 0.16 70); }
+  .wlSeg.tickLogged { background: oklch(0.5 0.09 70 / 0.55); }
+  .wlSeg.project { background: oklch(0.55 0.03 260); }
+  .wlSeg.unattr { background: oklch(0.38 0.01 260); }
+  .wlLoggedTick { position: absolute; left: 0; right: 0; height: 2px; background: var(--ok);
+                  box-shadow: 0 0 0 1px oklch(0.75 0.14 150 / 0.5); z-index: 2; }
+  .wlDayLbl { font-size: 9px; color: var(--dim); margin-top: 5px; white-space: nowrap; }
+  .wlDay:hover .wlBar, .wlDay.pinned .wlBar { outline: 1px solid var(--border-hi); }
+  .wlPop { position: absolute; z-index: 50; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%);
+           min-width: 190px; padding: 10px 12px; border-radius: 9px; background: var(--panel);
+           border: 1px solid var(--border-hi); box-shadow: 0 14px 34px oklch(0.1 0.01 260 / 0.6);
+           font-size: 12px; text-align: left; white-space: normal; }
+  .wlPop .wlPopDate { font-weight: 700; margin-bottom: 6px; }
+  .wlPop .wlPopRow { display: flex; justify-content: space-between; gap: 10px; padding: 1px 0; color: var(--dim); }
+  .wlPop .wlPopRow b { color: var(--text); font-weight: 600; }
+  .wlLegend { display: flex; gap: 16px; padding: 8px 22px 12px; flex-wrap: wrap; font-size: 11.5px;
+              color: var(--dim); flex: none; }
+  .wlLegend span { display: inline-flex; align-items: center; gap: 6px; }
+  .wlLegend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  .wlBody { flex: 1; min-height: 0; overflow-y: auto; }
+  .wlTickets { padding: 4px 22px 26px; }
+  .wlTicket { display: grid; grid-template-columns: minmax(0,1fr) auto auto auto auto minmax(220px, 320px);
+              gap: 4px 18px; align-items: center; padding: 13px 14px; margin-bottom: 8px; border-radius: 10px;
+              border: 1px solid oklch(0.3 0.01 260); background: oklch(0.22 0.012 260); }
+  .wlTicket.wlDecision { border-color: oklch(0.6 0.14 15 / 0.5); background: oklch(0.24 0.03 15 / 0.18); }
+  .wlTicket.wlOver .wlReality { color: oklch(0.8 0.14 25); font-weight: 700; }
+  .wlHead2 { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .wlKey { font-family: var(--mono); font-size: 12.5px; font-weight: 700; color: oklch(0.78 0.08 250); }
+  .wlSummary { font-size: 13px; font-weight: 600; }
+  .wlStatus { font-size: 11px; color: var(--dim); padding: 1px 8px; border-radius: 20px;
+              border: 1px solid oklch(0.32 0.01 260); }
+  .wlStat { min-width: 70px; }
+  .wlStatLbl { font-size: 10.5px; color: oklch(0.58 0.01 260); }
+  .wlStatVal { font-size: 13px; font-weight: 600; margin-top: 1px; }
+  .wlStatVal.dim { color: var(--dim); font-weight: 500; }
+  .wlBreakdown { grid-column: 1 / -1; margin-top: 2px; font-size: 12px; color: var(--dim); }
+  .wlBreakdown table { border-collapse: collapse; margin-top: 4px; }
+  .wlBreakdown td { padding: 1px 12px 1px 0; }
+  .wlProposeCol { display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
+  .wlProposeRow { display: flex; align-items: center; gap: 6px; }
+  .wlProposeRow input[type=number] { width: 64px; background: oklch(0.19 0.012 260); color: var(--text);
+              border: 1px solid oklch(0.34 0.01 260); border-radius: 6px; padding: 4px 7px; font: inherit; }
+  .wlProposeRow input[type=date] { background: oklch(0.19 0.012 260); color: var(--text);
+              border: 1px solid oklch(0.34 0.01 260); border-radius: 6px; padding: 4px 6px; font: inherit;
+              font-size: 11.5px; }
+  .wlLogBtn { padding: 6px 14px; border-radius: 7px; font-size: 12.5px; font-weight: 700; cursor: pointer;
+              border: 1px solid oklch(0.6 0.14 150 / 0.5); background: oklch(0.3 0.1 150 / 0.25);
+              color: oklch(0.86 0.13 150); }
+  .wlLogBtn:hover:not(:disabled) { background: oklch(0.34 0.12 150 / 0.35); }
+  .wlLogBtn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .wlChoiceBtn { padding: 4px 10px; border-radius: 6px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+                 border: 1px solid oklch(0.34 0.01 260); background: oklch(0.24 0.012 260); color: var(--text); }
+  .wlChoiceBtn.on { border-color: var(--accent); background: oklch(0.3 0.08 250 / 0.4); }
+  .wlNotWl { font-size: 12px; color: var(--dim); font-style: italic; }
+  .wlDone { font-size: 12px; color: var(--ok); }
+  .wlCollapsed { margin-top: 6px; padding: 13px 16px; border-radius: 10px; border: 1px solid oklch(0.3 0.01 260);
+                 background: oklch(0.2 0.012 260); font-size: 12.5px; color: var(--dim); cursor: pointer; }
+  .wlCollapsed:hover { border-color: var(--border-hi); color: var(--text); }
+  .wlCollapsedList { margin-top: 10px; }
+  .wlCollapsedList .wlTicket { opacity: 0.85; }
+  @media (max-width: 700px) {
+    .wlTicket { grid-template-columns: 1fr 1fr; }
+    .wlHead2, .wlProposeCol { grid-column: 1 / -1; }
+  }
 </style>
 </head>
 <body>
@@ -2168,6 +2267,9 @@
     </div>
     <button type="button" id="dashBtn" class="dashBtn" title="attention, activity and the running session">
       <span class="cdot"></span>Dashboard<span class="attnCount" id="hdrAttn" hidden>0</span><span class="runCount" id="hdrRunning" hidden>0</span>
+    </button>
+    <button type="button" id="worklogBtn" class="dashBtn" title="what you owe Jira, per ticket">
+      <span class="cdot" style="background: oklch(0.78 0.16 70)"></span>Worklog
     </button>
     <div class="filters">
       <label title="hide lanes with no visible cards"><input type="checkbox" id="fEmpty"> empty</label>
@@ -2273,6 +2375,26 @@
       <div class="dashScroll" id="dashUpdates"></div>
     </section>
   </div>
+</dialog>
+
+<!-- Worklog: what Jan owes Jira, per ticket — only ticket-bound time is payable. The strip
+     answers "when", the ticket rows answer "which ticket and how much"; the proposal is a
+     SUGGESTION only (see core/worklog.py's rule), always editable, and nothing reaches Jira
+     until Log is clicked and confirmed. -->
+<dialog id="worklogDlg" tabindex="-1" autofocus>
+  <div class="dashHead">
+    <div>
+      <div class="dashTitle">Worklog</div>
+      <div class="dashSub">what you owe Jira, per ticket</div>
+    </div>
+    <div class="wlWinSeg" id="wlWinSeg" title="the window this view covers">
+      <button type="button" data-days="14">14d</button>
+      <button type="button" data-days="30">30d</button>
+      <button type="button" data-days="60">60d</button>
+    </div>
+    <button type="button" class="xbtn" id="worklogClose">✕</button>
+  </div>
+  <div class="wlBody" id="wlBody">loading…</div>
 </dialog>
 
 <dialog id="cardDlg" tabindex="-1" autofocus><div class="body">
@@ -6296,6 +6418,8 @@ function writeRoute() {
     p.set("page", pageCardId);
   } else if ($("dashDlg").open) {
     p.set("view", "dash");
+  } else if ($("worklogDlg").open) {
+    p.set("view", "worklog");
   } else if (viewMode === "tasks") {
     p.set("view", "tasks");
   }
@@ -6310,10 +6434,12 @@ async function applyRoute() {
   routing = true;
   try {
     if (p.get("view") === "dash" && !card) { renderDash(); if (!$("dashDlg").open) $("dashDlg").showModal(); }
+    if (p.get("view") === "worklog" && !card && !$("worklogDlg").open) { $("worklogDlg").showModal(); loadWorklog(); }
     // a shared #view=tasks link lands on the tasks layout; the stored preference otherwise wins
     if (p.get("view") === "tasks" && viewMode !== "tasks") setViewMode("tasks");
     if (card && card !== openCardId) {
       if ($("dashDlg").open) $("dashDlg").close();
+      if ($("worklogDlg").open) $("worklogDlg").close();
       await openCard(card, { tab: p.get("tab"), role: p.get("role") });
     } else if (!card && openCardId) {
       $("cardDlg").close();
@@ -7732,6 +7858,279 @@ function renderDash() {
 }
 $("dashBtn").onclick = () => { renderDash(); $("dashDlg").showModal(); writeRoute(); };
 $("dashClose").onclick = () => { $("dashDlg").close(); writeRoute(); };
+
+/* --- worklog: what Jan owes Jira, per ticket -------------------------------------------
+   Only `kind: "ticket"` time is payable; the strip shows project-only and unattributed time
+   too, but never counts them. The proposal core/worklog.py computes is a SUGGESTION — Jan can
+   always retype the number or the date before Log, and the consequence line always repeats
+   whatever he actually has in the box, not the server's original suggestion. */
+let worklogData = null;
+let worklogWindow = prefGet("worklog_window_days", 30);
+//: key -> {minutes, date} — Jan's own edit, kept across re-renders until Log succeeds or the
+//: dialog reloads. Not sent anywhere until he clicks Log.
+let worklogEdits = {};
+
+//: Jira reports 0 for "no original estimate" the same as it would for a real zero-minute one —
+//: they are indistinguishable in the API, so both render as "—", never "0 min" (AIR-2694).
+function wlFmt(m) {
+  return m == null || m === 0 ? "—" : fmtMinutes(m);
+}
+function wlBaseline(row) {
+  if (row.proposal) return { minutes: row.proposal.minutes, date: row.proposal.date };
+  if (row.decision) return { minutes: row.decision.estimate_minutes, date: row.decision.date };
+  return { minutes: 0, date: (worklogData || {}).until || "" };
+}
+function wlChosen(row) {
+  return worklogEdits[row.key] || (row.needs_decision ? null : wlBaseline(row));
+}
+
+async function loadWorklog() {
+  $("wlBody").innerHTML = `<div class="wlHeadline">loading…</div>`;
+  try {
+    worklogData = await api(`/api/worklog?days=${worklogWindow}`);
+  } catch (e) {
+    $("wlBody").innerHTML = `<div class="wlHeadline">couldn't load the worklog — ${esc(e.message)}</div>`;
+    return;
+  }
+  renderWorklog();
+}
+
+function wlDayCol(day, scaleMax) {
+  const unlogged = Math.min(day.unlogged_minutes, day.ticket_minutes);
+  const logged = Math.max(day.ticket_minutes - unlogged, 0);
+  const segH = m => (scaleMax > 0 ? Math.round((m / scaleMax) * 128) : 0);
+  // DOM order bottom -> top: unattributed, project, logged-ticket, unlogged (highlighted, on top)
+  const segs = [
+    ["unattr", day.unattributed_minutes],
+    ["project", day.project_minutes],
+    ["tickLogged", logged],
+    ["unlogged", unlogged],
+  ]
+    .filter(([, m]) => m > 0)
+    .map(([cls, m]) => `<div class="wlSeg ${cls}" style="height:${Math.max(1, segH(m))}px"></div>`)
+    .join("");
+  const tickBottom = Math.min(126, segH(day.logged_minutes));
+  const dom = new Date(`${day.date}T00:00:00`);
+  return `<div class="wlDay" data-date="${esc(day.date)}" title="${esc(day.date)}">
+    <div class="wlBar">${segs}${day.logged_minutes ? `<div class="wlLoggedTick" style="bottom:${tickBottom}px"></div>` : ""}</div>
+    <div class="wlDayLbl">${esc(String(dom.getDate()))}</div>
+  </div>`;
+}
+
+function wlTrackedBreakdown(row) {
+  const days = (worklogData.days || []).filter(d => (d.tickets || {})[row.key]);
+  if (!days.length) return fmtMinutes(row.tracked_minutes);
+  return `<details class="wlBreakdown"><summary>${fmtMinutes(row.tracked_minutes)}</summary>
+    <table>${days.map(d => `<tr><td>${esc(d.date)}</td><td>${fmtMinutes(d.tickets[row.key])}</td></tr>`).join("")}</table>
+  </details>`;
+}
+
+function wlTicketRow(row) {
+  const link = row.url
+    ? `<a href="${esc(row.url)}" target="_blank" rel="noopener" class="wlKey">${esc(row.key)}</a>`
+    : `<span class="wlKey">${esc(row.key)}</span>`;
+  const head = `<div class="wlHead2">${link}<span class="wlSummary">${esc(row.summary || row.key)}</span>${
+    row.status_category ? `<span class="wlStatus">${esc(row.status_category)}</span>` : ""
+  }</div>`;
+
+  if (row.not_whitelisted) {
+    return `<div class="wlTicket">${head}
+      <div class="wlStat"><div class="wlStatLbl">tracked</div><div class="wlStatVal">${wlTrackedBreakdown(row)}</div></div>
+      <div class="wlNotWl">not a whitelisted Jira project — nothing can be logged here</div>
+    </div>`;
+  }
+
+  const stats = `
+    <div class="wlStat"><div class="wlStatLbl">jira estimate</div><div class="wlStatVal">${wlFmt(row.jira_estimate_minutes)}</div></div>
+    <div class="wlStat"><div class="wlStatLbl">our estimate</div><div class="wlStatVal">${wlFmt(row.our_estimate_minutes)}</div></div>
+    <div class="wlStat"><div class="wlStatLbl">tracked</div><div class="wlStatVal">${wlTrackedBreakdown(row)}</div></div>
+    <div class="wlStat"><div class="wlStatLbl">agent</div><div class="wlStatVal dim">${wlFmt(row.agent_minutes)}</div></div>
+    <div class="wlStat"><div class="wlStatLbl">jira has</div><div class="wlStatVal dim">${fmtMinutes(row.jira_minutes_window)} you · ${wlFmt(row.jira_minutes_total)} total</div></div>`;
+
+  let proposeHtml;
+  if (row.fully_logged) {
+    proposeHtml = `<div class="wlDone">fully logged — nothing owed</div>`;
+  } else if (row.needs_decision && !worklogEdits[row.key]) {
+    const base = row.jira_estimate_minutes || row.our_estimate_minutes;
+    proposeHtml = `
+      <div class="wlProposeRow">
+        <button type="button" class="wlChoiceBtn" data-key="${esc(row.key)}" data-pick="estimate">estimate ${fmtMinutes(row.decision.estimate_minutes)}</button>
+        <button type="button" class="wlChoiceBtn" data-key="${esc(row.key)}" data-pick="actual">actual ${fmtMinutes(row.decision.actual_minutes)}</button>
+      </div>
+      <div class="sp-conseq">tracked ${fmtMinutes(row.tracked_minutes)} against an estimate of ${fmtMinutes(base)} — pick which to log, or type your own number below</div>
+      <div class="wlProposeRow">
+        <input type="number" min="1" step="15" class="wlMinutesInput" data-key="${esc(row.key)}" placeholder="minutes">
+        <span>min on</span>
+        <input type="date" class="wlDateInput" data-key="${esc(row.key)}" value="${esc(row.decision.date)}">
+      </div>`;
+  } else {
+    const chosen = wlChosen(row);
+    const conseq = `sets your worklog on ${row.key} for ${chosen.date} to ${chosen.minutes} min in Jira — one worklog per ticket per day, replaces that day's value`;
+    proposeHtml = `
+      <div class="wlProposeRow">
+        <input type="number" min="1" step="15" class="wlMinutesInput" data-key="${esc(row.key)}" value="${chosen.minutes}">
+        <span>min on</span>
+        <input type="date" class="wlDateInput" data-key="${esc(row.key)}" value="${esc(chosen.date)}">
+      </div>
+      <button type="button" class="wlLogBtn" data-key="${esc(row.key)}" ${chosen.minutes > 0 ? "" : "disabled"}>Log</button>
+      ${spConseq(conseq)}`;
+  }
+
+  const overClass = row.over_estimate ? " wlOver" : "";
+  const decisionClass = row.needs_decision && !worklogEdits[row.key] ? " wlDecision" : "";
+  return `<div class="wlTicket${overClass}${decisionClass}">${head}${stats}
+    <div class="wlProposeCol">${proposeHtml}</div>
+  </div>`;
+}
+
+function wlSetEdit(key, patch) {
+  const row = (worklogData.tickets || []).find(r => r.key === key);
+  const cur = worklogEdits[key] || wlBaseline(row);
+  worklogEdits[key] = { ...cur, ...patch };
+  renderWorklog();
+}
+
+function wireWlTicketRows() {
+  $("wlBody").querySelectorAll(".wlChoiceBtn").forEach(b => {
+    b.onclick = () => {
+      const row = (worklogData.tickets || []).find(r => r.key === b.dataset.key);
+      const minutes = b.dataset.pick === "estimate" ? row.decision.estimate_minutes : row.decision.actual_minutes;
+      wlSetEdit(b.dataset.key, { minutes, date: row.decision.date });
+    };
+  });
+  $("wlBody").querySelectorAll(".wlMinutesInput").forEach(inp => {
+    inp.onchange = () => wlSetEdit(inp.dataset.key, { minutes: Math.max(0, parseInt(inp.value, 10) || 0) });
+  });
+  $("wlBody").querySelectorAll(".wlDateInput").forEach(inp => {
+    inp.onchange = () => wlSetEdit(inp.dataset.key, { date: inp.value });
+  });
+  $("wlBody").querySelectorAll(".wlLogBtn").forEach(b => {
+    b.onclick = async () => {
+      const key = b.dataset.key;
+      const row = (worklogData.tickets || []).find(r => r.key === key);
+      const chosen = wlChosen(row);
+      const conseq = `sets your worklog on ${key} for ${chosen.date} to ${chosen.minutes} min in Jira — one worklog per ticket per day, replaces that day's value`;
+      if (!confirm(`${conseq}?`)) return;
+      b.disabled = true;
+      try {
+        const res = await api("/api/worklog/log", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ key, minutes: chosen.minutes, date: chosen.date }),
+        });
+        if (res.ok === true) {
+          toast(`logged ${chosen.minutes}m on ${key}`);
+          delete worklogEdits[key];
+          await loadWorklog();
+        } else if (res.ok === null) {
+          toast(`${key}: outcome unknown — ${res.message || "check Jira directly"}`);
+        } else {
+          toast(`${key} refused: ${res.reason || res.error || "unknown reason"}`);
+        }
+      } catch (e) {
+        toast(`couldn't log ${key}: ${e.message}`);
+      } finally {
+        b.disabled = false;
+      }
+    };
+  });
+}
+
+function wireWlDayPopovers() {
+  $("wlBody").querySelectorAll(".wlDay").forEach(col => {
+    col.onclick = () => {
+      const wasPinned = col.classList.contains("pinned");
+      $("wlBody").querySelectorAll(".wlPop").forEach(p => p.remove());
+      $("wlBody").querySelectorAll(".wlDay.pinned").forEach(d => d.classList.remove("pinned"));
+      if (wasPinned) return;
+      const day = (worklogData.days || []).find(d => d.date === col.dataset.date);
+      if (!day) return;
+      col.classList.add("pinned");
+      const rows =
+        Object.entries(day.tickets || {})
+          .map(([k, m]) => `<div class="wlPopRow"><span>${esc(k)}</span><b>${fmtMinutes(m)}</b></div>`)
+          .join("") +
+        Object.entries(day.projects || {})
+          .map(([k, m]) => `<div class="wlPopRow"><span>${esc(k)} (project)</span><b>${fmtMinutes(m)}</b></div>`)
+          .join("") +
+        (day.unattributed_minutes
+          ? `<div class="wlPopRow"><span>unattributed</span><b>${fmtMinutes(day.unattributed_minutes)}</b></div>`
+          : "") +
+        `<div class="wlPopRow"><span>logged to Jira</span><b>${fmtMinutes(day.logged_minutes)}</b></div>`;
+      col.insertAdjacentHTML(
+        "beforeend",
+        `<div class="wlPop"><div class="wlPopDate">${esc(day.date)}</div>${rows || `<div class="wlPopRow">no time recorded</div>`}</div>`
+      );
+    };
+  });
+}
+
+function renderWorklog() {
+  const d = worklogData;
+  if (!d) return;
+  const days = d.days || [];
+  const maxTotal = Math.max(1, ...days.map(x => x.ticket_minutes + x.project_minutes + x.unattributed_minutes));
+  const maxLogged = Math.max(1, ...days.map(x => x.logged_minutes));
+  const scaleMax = Math.max(maxTotal, maxLogged);
+
+  const tickets = d.tickets || [];
+  const active = tickets
+    .filter(r => !r.fully_logged)
+    .sort(
+      (a, b) =>
+        Number(b.needs_decision) - Number(a.needs_decision) ||
+        (b.proposal ? b.proposal.minutes : 0) - (a.proposal ? a.proposal.minutes : 0)
+    );
+  const done = tickets.filter(r => r.fully_logged);
+
+  const headline = `
+    <div class="wlHeadline">
+      <div><span class="wlOwed">${fmtMinutes(d.owed_minutes || 0)}<span class="wlOwedUnit">unlogged</span></span>${
+        d.needs_decision_count
+          ? `<span class="wlNeedsDecision">${d.needs_decision_count} ticket${d.needs_decision_count === 1 ? "" : "s"} need${d.needs_decision_count === 1 ? "s" : ""} your decision</span>`
+          : ""
+      }</div>
+      <div class="wlSecondary">tracked on tickets this window: <b>${fmtMinutes(d.tracked_ticket_minutes || 0)}</b> &middot; logged to Jira: <b>${fmtMinutes(d.logged_minutes || 0)}</b></div>
+      ${d.jira_error ? `<div class="wlJiraErr">Jira data unavailable — ${esc(d.jira_error)}</div>` : ""}
+    </div>`;
+
+  const strip = `<div class="wlStripWrap"><div class="wlStrip" id="wlStrip">${days.map(day => wlDayCol(day, scaleMax)).join("")}</div></div>
+    <div class="wlLegend">
+      <span><i style="background:oklch(0.78 0.16 70)"></i>unlogged ticket time</span>
+      <span><i style="background:oklch(0.5 0.09 70 / 0.55)"></i>logged ticket time</span>
+      <span><i style="background:oklch(0.55 0.03 260)"></i>project-only (not payable)</span>
+      <span><i style="background:oklch(0.38 0.01 260)"></i>unattributed</span>
+      <span><i style="background:var(--ok)"></i>— logged to Jira that day</span>
+    </div>`;
+
+  const ticketsHtml = active.length
+    ? active.map(wlTicketRow).join("")
+    : `<div class="wlDone">nothing outstanding in this window</div>`;
+  const collapsedHtml = done.length
+    ? `<div class="wlCollapsed" id="wlCollapsedToggle">${done.length} ticket${done.length === 1 ? "" : "s"} fully logged in this window — click to show</div>
+       <div class="wlCollapsedList" id="wlCollapsedList" hidden>${done.map(wlTicketRow).join("")}</div>`
+    : "";
+
+  $("wlBody").innerHTML = `${headline}${strip}<div class="wlTickets">${ticketsHtml}${collapsedHtml}</div>`;
+
+  $("wlWinSeg")
+    .querySelectorAll("button")
+    .forEach(b => {
+      b.classList.toggle("on", +b.dataset.days === worklogWindow);
+      b.onclick = () => {
+        worklogWindow = +b.dataset.days;
+        prefSet("worklog_window_days", worklogWindow);
+        loadWorklog();
+      };
+    });
+  const toggle = $("wlCollapsedToggle");
+  if (toggle) toggle.onclick = () => { $("wlCollapsedList").hidden = !$("wlCollapsedList").hidden; };
+  wireWlTicketRows();
+  wireWlDayPopovers();
+}
+
+$("worklogBtn").onclick = () => { $("worklogDlg").showModal(); writeRoute(); loadWorklog(); };
+$("worklogClose").onclick = () => { $("worklogDlg").close(); writeRoute(); };
 
 /* --- the detail tabs -----------------------------------------------------------------
    Each tab keeps its own hue (report=blue, spec=violet, session=green, comments=teal,
