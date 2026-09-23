@@ -7996,7 +7996,7 @@ function wlTicketRow(row) {
       <div class="wlProposeRow">
         <button type="button" class="wlChoiceBtn${dec.actual_delta_minutes <= 0 ? " keep" : ""}" data-key="${esc(row.key)}" data-pick="actual">${esc(actLabel)}</button>
       </div>
-      <div class="sp-conseq">tracked ${wlDur(row.tracked_minutes)} against an estimate of ${wlEst(base)}, ${wlDur(dec.logged_total_minutes)} already logged on the ticket — pick which to log, or type your own number below</div>
+      <div class="sp-conseq">tracked ${wlDur(row.tracked_minutes)} against an estimate of ${wlEst(base)}, ${dec.logged_total_minutes ? `${wlDur(dec.logged_total_minutes)} already logged on the ticket` : "nothing logged on the ticket yet"} — pick which to log, or type your own number below</div>
       <div class="wlProposeRow">
         <input type="number" min="1" step="15" class="wlMinutesInput" data-key="${esc(row.key)}" placeholder="min">
         <span>min on</span>
