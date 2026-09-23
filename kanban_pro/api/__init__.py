@@ -2089,6 +2089,28 @@ def create_app(
             if isinstance(data, dict):
                 ticket_time_by_key[key] = data
 
+        summaries = {k: t.get("summary") or "" for k, t in ticket_time_by_key.items()}
+        summaries.update({k: t.get("summary") or "" for k, t in jira_tickets.items()})
+        pairs = {
+            orig: copy
+            for orig, copy in worklog_core.mirror_pairs(summaries).items()
+            if orig in universe and copy in universe
+        }
+        mirrors_of: dict[str, list[str]] = {}
+        for orig, copy in pairs.items():
+            mirrors_of.setdefault(copy, []).append(orig)
+            o_min, o_last = tracked.pop(orig, (0, ""))
+            c_min, c_last = tracked.get(copy, (0, ""))
+            if o_min or c_min:
+                tracked[copy] = (c_min + o_min, max(c_last, o_last) or dates[-1])
+            o_cd = ticket_data.pop(orig, None)
+            if o_cd:
+                c_cd = ticket_data.setdefault(copy, {"estimate": None, "agent_minutes": 0})
+                c_cd["agent_minutes"] += o_cd["agent_minutes"]
+                if c_cd["estimate"] is None:
+                    c_cd["estimate"] = o_cd["estimate"]
+        universe = [k for k in universe if k not in pairs]
+
         rows: list[worklog_core.TicketRow] = []
         for key in universe:
             tracked_min, last_date = tracked.get(key, (0, dates[-1]))
@@ -2159,6 +2181,7 @@ def create_app(
                     decision=decision,
                     needs_decision=decision is not None,
                     fully_logged=fully_logged,
+                    mirrors=sorted(mirrors_of.get(key, [])),
                 )
             )
         rows.sort(

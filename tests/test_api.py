@@ -1658,9 +1658,7 @@ async def _worklog_log_edit_and_invalidate(monkeypatch) -> None:
     assert ("ticket-time", "AIR-6") not in worklog_core._cli_cache
 
 
-def test_why_endpoint_serves_the_file_beside_the_session_log(
-    tmp_path, monkeypatch
-) -> None:  # type: ignore[no-untyped-def]
+def test_why_endpoint_serves_the_file_beside_the_session_log(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     asyncio.run(_why(tmp_path, monkeypatch))
 
 
@@ -1672,17 +1670,22 @@ async def _why(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
         assert (await client.get(f"/api/cards/{card.id}/why")).status_code == 404
         log = tmp_path / f"{card.id}-reviewer.log"
         log.write_text("x\n")
-        await backend.update_card(card.id, CardPatch(ext={"kanban_pro.sessions": {
-            "reviewer": {"log": str(log), "state": "ended"}}}))
-        (tmp_path / f"{card.id}.why.json").write_text(json.dumps(
-            {"text": "Queued for `reviewer`.", "who": "reviewer", "at": "t", "lane": "ready"}))
+        await backend.update_card(
+            card.id,
+            CardPatch(
+                ext={"kanban_pro.sessions": {"reviewer": {"log": str(log), "state": "ended"}}}
+            ),
+        )
+        (tmp_path / f"{card.id}.why.json").write_text(
+            json.dumps(
+                {"text": "Queued for `reviewer`.", "who": "reviewer", "at": "t", "lane": "ready"}
+            )
+        )
         got = (await client.get(f"/api/cards/{card.id}/why")).json()
         assert got["text"] == "Queued for `reviewer`."
 
 
-def test_why_endpoint_reads_the_configured_dir_for_a_never_run_card(
-    tmp_path, monkeypatch
-) -> None:  # type: ignore[no-untyped-def]
+def test_why_endpoint_reads_the_configured_dir_for_a_never_run_card(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     asyncio.run(_why_env(tmp_path, monkeypatch))
 
 
@@ -1694,3 +1697,45 @@ async def _why_env(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-de
     async with _client(backend) as client:
         got = (await client.get(f"/api/cards/{card.id}/why")).json()
         assert got["text"] == "No role assigned."
+
+
+def test_worklog_a_mirrored_ticket_folds_into_its_copy(monkeypatch) -> None:
+    asyncio.run(_worklog_mirror_fold(monkeypatch))
+
+
+async def _worklog_mirror_fold(monkeypatch) -> None:
+    from kanban_pro.core import worklog as worklog_core
+
+    backend = _stack()
+    dates = worklog_core.window_dates(3)
+    _stub_worklog_days(
+        monkeypatch,
+        {
+            dates[0]: [{"ticket": "CUST-40", "kind": "ticket", "minutes": 50}],
+            dates[-1]: [{"ticket": "VLM-122", "kind": "ticket", "minutes": 10}],
+        },
+    )
+    times = {
+        "VLM-122": {"summary": "[CUST-40] Admin export bugs", "estimate_minutes": 0},
+        "CUST-40": {"summary": "Admin export bugs", "estimate_minutes": 0},
+    }
+
+    def cli(args: list[str]) -> tuple[int, str, str]:
+        if args[0] == "my-worklogs":
+            return 0, json.dumps({"rows": [], "tickets": [], "totals_by_day": {}}), ""
+        if args[0] == "ticket-time":
+            t = times[args[1]]
+            return 0, json.dumps({"key": args[1], "logged_minutes": 0, **t}), ""
+        raise AssertionError(f"unexpected CLI call {args}")
+
+    _stub_codehost_cli(monkeypatch, cli)
+    async with _client(backend) as client:
+        out = (await client.get("/api/worklog?days=3")).json()
+
+    keys = [r["key"] for r in out["tickets"]]
+    assert keys == ["VLM-122"]
+    row = out["tickets"][0]
+    assert row["mirrors"] == ["CUST-40"]
+    assert row["tracked_minutes"] == 60
+    assert row["proposal"]["minutes"] == 60
+    assert row["proposal"]["date"] == dates[-1]

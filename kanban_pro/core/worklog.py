@@ -13,8 +13,11 @@ Proposal rule (Jan's, overriding the naive max(estimate, tracked)):
   tracked >  base             -> no default: two options, "estimate" and "actual"
                                   (tracked, rounded up to 15), Jan must pick or type one.
   no base at all              -> propose tracked, rounded up to 15.
-  Either way, subtract what Jan already logged on that ticket in the window; <= 0 means
-  nothing is owed.
+  Either way, subtract what Jira already has on the ticket (all time, everyone); <= 0
+  means nothing is owed.
+
+A ticket whose Jira summary opens with `[OTHER-KEY]` is Jan's copy of OTHER-KEY (the
+customer's tracker is read-only): the two are one row under the copy, and the log goes there.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ import asyncio
 import json
 import math
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -92,6 +96,7 @@ class TicketRow(BaseModel):
     needs_decision: bool = False
     not_whitelisted: bool = False
     fully_logged: bool = False
+    mirrors: list[str] = Field(default_factory=list)
 
 
 class WorklogSummary(BaseModel):
@@ -107,6 +112,19 @@ class WorklogSummary(BaseModel):
     #: set when codehost-pro's `my-worklogs` itself refused (not_whitelisted | invalid_window |
     #: unavailable) — every ticket row still degrades gracefully, this is only for a banner.
     jira_error: str | None = None
+
+
+_MIRROR_RE = re.compile(r"^\s*\[([A-Z][A-Z0-9]+-\d+)\]")
+
+
+def mirror_pairs(summaries: Mapping[str, str]) -> dict[str, str]:
+    """original key -> the key of the ticket that mirrors it, read off `[KEY] ...` summaries."""
+    pairs: dict[str, str] = {}
+    for key, summary in summaries.items():
+        m = _MIRROR_RE.match(summary or "")
+        if m and m.group(1) != key:
+            pairs[m.group(1)] = key
+    return pairs
 
 
 def round_up_15(minutes: float) -> int:

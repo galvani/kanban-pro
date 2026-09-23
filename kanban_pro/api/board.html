@@ -7958,10 +7958,17 @@ function wlDayCol(day, scaleMax) {
 }
 
 function wlTrackedBreakdown(row) {
-  const days = (worklogData.days || []).filter(d => (d.tickets || {})[row.key]);
-  if (!days.length) return wlAmt(row.tracked_minutes);
+  const keys = [row.key, ...(row.mirrors || [])];
+  const lines = [];
+  for (const d of worklogData.days || []) {
+    for (const k of keys) {
+      const m = (d.tickets || {})[k];
+      if (m) lines.push(`<tr><td>${esc(d.date)}</td><td>${wlDur(m)}</td>${keys.length > 1 ? `<td>${esc(k)}</td>` : ""}</tr>`);
+    }
+  }
+  if (!lines.length) return wlAmt(row.tracked_minutes);
   return `<details class="wlBreakdown"><summary>${wlDur(row.tracked_minutes)}</summary>
-    <table>${days.map(d => `<tr><td>${esc(d.date)}</td><td>${wlDur(d.tickets[row.key])}</td></tr>`).join("")}</table>
+    <table>${lines.join("")}</table>
   </details>`;
 }
 
@@ -7971,7 +7978,7 @@ function wlTicketRow(row) {
     : `<span class="wlKey">${esc(row.key)}</span>`;
   const head = `<div class="wlHead2">${link}<span class="wlSummary">${esc(row.summary || row.key)}</span>${
     row.status_category ? `<span class="wlStatus">${esc(row.status_category)}</span>` : ""
-  }</div>`;
+  }${(row.mirrors || []).length ? `<span class="wlStatus" title="tracked and agent time on these tickets is counted here; the log goes to ${esc(row.key)}">includes ${esc(row.mirrors.join(", "))}</span>` : ""}</div>`;
 
   if (row.not_whitelisted) {
     return `<div class="wlTicket">${head}
