@@ -90,11 +90,13 @@ WORK_REPORT_SCHEMA: dict[str, object] = {
             "follow-up is a NEW question with a new id. "
             "`options`: list of choices when the question is a choice — notifiers render them "
             "numbered, so an answer may name one by number. Each entry is EITHER a plain str "
-            "label, OR an object {label: str, then?: str} — `then` is one plain-words line of "
+            "label, OR an object {label: str, then?: str, action?: str} — `then` is one plain-words line of "
             'what picking that option sets in motion (e.g. "prepare re-runs and creates the '
             'build card; the estimate approval is your next ask"). Use the object form whenever '
             "an option has a consequence worth naming; a bare label otherwise. Mixed lists (some "
-            "str, some object) are fine — nothing here normalises one shape into the other."
+            "str, some object) are fine — nothing here normalises one shape into the other. "
+            "`action` is for the orchestrator that carries a person's pick out (e.g. `approve`, "
+            "`rearm:<role>`); the board stores it and acts on nothing itself."
         ),
         "findings": (
             "list[{id, summary, verdict?, fix?, severity?, evidence?, status?}] — one item per "
