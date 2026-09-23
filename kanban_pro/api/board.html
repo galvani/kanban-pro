@@ -2046,6 +2046,12 @@
     font-size: 11.5px; padding: 10px 12px; border-radius: 8px; overflow-x: auto;
     white-space: pre-wrap; line-height: 1.5; margin-top: 8px; max-height: 18em; overflow-y: auto; }
   .sp-liveOn { color: oklch(0.8 0.17 150); }
+  .sp-liveBlock { display: flex; flex-direction: column; }
+  .sp-liveTop { display: flex; flex-wrap: wrap; align-items: start; gap: 10px 28px; }
+  .sp-liveTop .sp-liveNow { flex: 1 1 320px; margin: 0; }
+  .sp-liveTop .sp-sideBtn { width: auto; align-self: center; }
+  .sp-liveLog { position: relative; flex: 1 1 auto; min-height: 18em; margin-top: 8px; }
+  .sp-liveLog .sp-logtail { position: absolute; inset: 0; margin: 0; max-height: none; }
   /* --- family --- */
   .sp-famRow { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content;
                grid-template-areas: "label title open" ". checks checks";
@@ -8899,18 +8905,16 @@ function spLive(ctx) {
   const nowLine = doing ? (doing.text || doing.summary || "") : statusLine(card, ext, claim, []).text;
   const tail = logTail || [];
   const sessionState = spSessionState(live);
-  return `<div class="sp-block sp-lead">
+  return `<div class="sp-block sp-lead sp-liveBlock">
     ${spHeader("live", "Live", live ? `${esc(live.role)}${live.model ? ` · ${esc(live.model)}` : ""}` : "")}
-    <div class="sp-cols">
-      <div><p><b>NOW:</b> ${esc(nowLine)}</p>
-        ${tail.length ? `<div class="sp-logtail" id="spLiveTail">${esc(tail.join("\n"))}</div>` : ""}</div>
-      <div class="sp-side">
-        ${claim ? `<div><div class="sp-miniLbl">Claim</div><div class="sp-miniVal">${esc(String(claim.owner).split(":").pop())}${
-          claim.expires_at ? ` · expires ${esc(age(claim.expires_at))}` : ""}</div></div>` : ""}
-        ${live ? `<div><div class="sp-miniLbl">Session</div><div class="sp-miniVal">${esc(live.role)} · <span id="spLiveState" class="${live.live ? "sp-liveOn" : ""}">${esc(sessionState)}</span></div></div>` : ""}
-        <button type="button" class="sp-sideBtn" id="spSessionLogBtn" data-role="${esc(live ? live.role : "")}">session log ⧉</button>
-      </div>
+    <div class="sp-liveTop">
+      <p class="sp-liveNow"><b>NOW:</b> ${esc(nowLine)}</p>
+      ${claim ? `<div><div class="sp-miniLbl">Claim</div><div class="sp-miniVal">${esc(String(claim.owner).split(":").pop())}${
+        claim.expires_at ? ` · expires ${esc(age(claim.expires_at))}` : ""}</div></div>` : ""}
+      ${live ? `<div><div class="sp-miniLbl">Session</div><div class="sp-miniVal">${esc(live.role)} · <span id="spLiveState" class="${live.live ? "sp-liveOn" : ""}">${esc(sessionState)}</span></div></div>` : ""}
+      <button type="button" class="sp-sideBtn" id="spSessionLogBtn" data-role="${esc(live ? live.role : "")}">session log ⧉</button>
     </div>
+    ${tail.length ? `<div class="sp-liveLog"><div class="sp-logtail" id="spLiveTail">${esc(tail.join("\n"))}</div></div>` : ""}
   </div>`;
 }
 
