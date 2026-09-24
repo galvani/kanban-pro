@@ -9382,7 +9382,7 @@ function spLive(ctx) {
 /* The orchestrator's own sentence on why the card is or is not moving (verde's why view). */
 function spWhyHtml(why) {
   if (!why || !why.text) return "";
-  const whose = { jan: "your move", verde: "verde's move", nobody: "" }[why.who] ?? `${why.who}'s move`;
+  const whose = { jan: "your move", verde: "verde's move", nobody: "", maintainer: "verde itself is stuck" }[why.who] ?? `${why.who}'s move`;
   return `<div class="sp-why sp-why-${esc(why.who === "jan" ? "jan" : "other")}" title="judged ${esc(why.at || "")}">
     <span class="sp-whyLbl">why</span><span class="sp-whyText">${md(String(why.text))}</span>
     ${whose ? `<span class="sp-whyWho">${esc(whose)}</span>` : ""}</div>`;
