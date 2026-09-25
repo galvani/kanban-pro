@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import httpx
@@ -21,6 +22,7 @@ from kanban_pro.core import AugmentingBackend, ChangeLog, RecordingBackend
 from kanban_pro.domain import Board, Card, Column, Placement
 
 DELIVERED: list[str] = []
+STAMP_MS = 1758788220000
 
 
 class _Opencode(BaseHTTPRequestHandler):
@@ -41,7 +43,15 @@ class _Opencode(BaseHTTPRequestHandler):
         # question keep riding.
         if not self.path.endswith("/message"):
             return self._json({"id": "ses_stub"})
-        self._json([{"parts": [{"type": "text", "text": t}]} for t in DELIVERED])
+        self._json(
+            [
+                {
+                    "info": {"role": "user", "time": {"created": STAMP_MS}},
+                    "parts": [{"type": "text", "text": t}],
+                }
+                for t in DELIVERED
+            ]
+        )
 
     def do_POST(self):
         raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -150,3 +160,8 @@ def test_history_shows_jan_his_own_words_not_the_note(opencode) -> None:
 
     messages = asyncio.run(go())
     assert [m["text"] for m in messages] == ["hello", "yes do it"]
+    assert [m["role"] for m in messages] == ["user", "user"]
+    # when he asked, so a thread reopened weeks later can say so
+    assert [m["at"] for m in messages] == [
+        datetime.fromtimestamp(STAMP_MS / 1000, UTC).isoformat()
+    ] * 2

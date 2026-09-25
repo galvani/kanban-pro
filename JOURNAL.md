@@ -1,5 +1,19 @@
 # kanban-pro — Journal
 
+## 2026-09-25 — the verde chat says when Jan asked
+
+Jan reopened the thread pinned to LETU-357's card and could not tell whether his question
+was from last month or yesterday. The history rows now carry `at` (opencode stamps every
+message in `info.time.created`), and the page draws a hairline with the time in the middle
+before each of his messages: "today 10:17", "yesterday 14:36", a weekday within the week,
+the date beyond it. One stamp per exchange, on his message: verde answers within minutes
+and a live turn shows itself as busy, so stamping every reply would only add noise. The
+line is a deep-chat html message; the component renders those inside its shadow root, so
+the styles ride inline, and the bubble is removed at `messageStyles.html`, which is a
+sibling of `default` — under `default` it is ignored without a word, and the stamp came out
+as a small grey bubble on the first screenshot. Seen at 1440 px; at 400 px the whole card
+dialog is clipped on the left, which predates this and is not the chat's.
+
 ## 2026-09-23 — a worklog view: what Jan owes Jira, per ticket
 
 Jan asked for day-by-day "logged vs logged to Jira". It is built per ticket instead, with

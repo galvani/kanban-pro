@@ -1756,8 +1756,15 @@ def create_app(
                 # who typed the message never saw them
                 while text.startswith(_CHAT_PREFIXES) and "]\n\n" in text:
                     text = text.partition("]\n\n")[2]
+                created = (info.get("time") or {}).get("created")
                 messages.append(
-                    {"role": "user" if info.get("role") == "user" else "ai", "text": text}
+                    {
+                        "role": "user" if info.get("role") == "user" else "ai",
+                        "text": text,
+                        "at": datetime.fromtimestamp(created / 1000, UTC).isoformat()
+                        if isinstance(created, (int, float))
+                        else None,
+                    }
                 )
         # THE CURRENT TURN'S STEPS, for a dock that would otherwise show nothing while verde works:
         # every tool part after the last human message, name, state and the first argument.

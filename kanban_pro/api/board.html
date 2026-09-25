@@ -4505,7 +4505,10 @@ function chatElement(key, recover) {
     shared: { bubble: { color: "#e2e6ee", fontSize: "13px", maxWidth: "94%" } },
     ai:     { bubble: { backgroundColor: "#252b36", maxWidth: "97%" } },
     user:   { bubble: { backgroundColor: "#2e4569" } },
-  } };
+  },
+  // the "when" lines between exchanges are html messages: no bubble, the full row
+  html: { shared: { bubble: { backgroundColor: "transparent", padding: "0", maxWidth: "100%", width: "100%" } } },
+  };
   dc.textInput = {
     styles: { container: { backgroundColor: "#1a1f28", border: "1px solid #333c4a",
                            boxShadow: "none", color: "#e2e6ee" } },
@@ -4515,6 +4518,36 @@ function chatElement(key, recover) {
     ? "Board-wide thread with verde — it stays."
     : "This thread is pinned to this card and stays with it." };
   return dc;
+}
+
+/* When Jan asked: a line before each of his messages, so a thread reopened weeks later says
+   whether the question is from this morning or last month. Inline styles, because the
+   component renders html messages inside its shadow root, where the page's CSS does not reach. */
+function chatWhen(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return "";
+  const now = new Date();
+  const hm = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
+  const sameDay = (a, b) => a.toDateString() === b.toDateString();
+  if (sameDay(d, now)) return `today ${hm}`;
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (sameDay(d, y)) return `yesterday ${hm}`;
+  const days = (now - d) / 86400000;
+  const opts = days < 6 ? { weekday: "short", day: "numeric", month: "short" }
+    : d.getFullYear() === now.getFullYear() ? { day: "numeric", month: "short" }
+    : { day: "numeric", month: "short", year: "numeric" };
+  return `${d.toLocaleDateString("en-GB", opts)}, ${hm}`;
+}
+function chatWithStamps(msgs) {
+  const rule = `<span style="flex:1;height:1px;background:#333c4a"></span>`;
+  const out = [];
+  for (const m of msgs) {
+    if (m.role === "user" && m.at) {
+      out.push({ role: "ai", html: `<div style="display:flex;align-items:center;gap:10px;margin:14px 0 2px;font-size:10.5px;color:#7d8696;white-space:nowrap">${rule}${esc(chatWhen(m.at))}${rule}</div>` });
+    }
+    out.push({ role: m.role, text: m.text });
+  }
+  return out;
 }
 
 let chatMountSeq = 0;
@@ -4546,7 +4579,7 @@ async function mountChat(host, key) {
     const h = await api(`/api/verde/chat/${encodeURIComponent(key)}`);
     hist = h;
     if (h.offline) dc.introMessage = { text: "⚠ verde's opencode is unreachable right now — this thread and its history return once it is back." };
-    if ((h.messages || []).length) dc.history = h.messages;
+    if ((h.messages || []).length) dc.history = chatWithStamps(h.messages);
     busy = !!h.busy;
   } catch {}   // no history is a fine way to start a conversation
   if (superseded()) return;
