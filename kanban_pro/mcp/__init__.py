@@ -1483,11 +1483,12 @@ async def raise_attention(
     reason: str,
     for_actor: str | None = None,
     severity: str = "block",
+    kind: str = "work",
 ) -> dict[str, Any]:
     """Flag a card as needing a decision or input (e.g. a question only a human or a
     specific agent can answer). Routable: the change-log event carries the reason, the
-    target actor and the severity, so notifier agents DM the right party. Put the actual
-    question in a comment; this flag is the signal, not the discussion.
+    target actor, the severity and the kind, so notifier agents DM the right party. Put
+    the actual question in a comment; this flag is the signal, not the discussion.
 
     `severity` decides whether the WORK STOPS:
       block  (default) "I cannot proceed without a decision" — a dispatcher will not work
@@ -1497,10 +1498,16 @@ async def raise_attention(
       info   "you should know" — noted, non-blocking, usually not worth a DM.
 
     Do not use warn/info for something you actually need answered: nobody is required to
-    act on them, and the card will move on without you."""
+    act on them, and the card will move on without you.
+
+    `kind` decides WHO the flag is for:
+      work       (default) a decision about the task that only a person can make.
+      machinery  verde's own plumbing — provisioning, worktrees, gates, budgets, caps, a
+                 refused board move, a crashed run. It goes to whoever maintains verde and
+                 never to Jan's lane."""
     backend = await _get_backend()
     return _card_receipt(
-        await _call(_recording(backend).raise_attention(card_id, reason, for_actor, severity))
+        await _call(_recording(backend).raise_attention(card_id, reason, for_actor, severity, kind))
     )
 
 
@@ -1832,8 +1839,9 @@ async def domain_resource() -> str:
     |---|---|---|
     | ``kanban_pro.scheme`` | flow engine | ``'free-roam'`` frees this card (kanban://workflow) |
     | ``kanban_pro.route`` | flow engine | the board route this card follows (kanban://workflow) |
-    | ``kanban_pro.attention`` | attention signal | ``{reason, raised_by, for, severity}`` |
+    | ``kanban_pro.attention`` | attention signal | ``{reason, raised_by, for, severity, kind}`` |
     | | | severity: ``block`` (default — HALTS the card) / ``warn`` / ``info``; absent = ``block`` |
+    | | | kind: ``work`` (default, Jan's lane) / ``machinery`` (verde's maintainer); absent=work |
     | ``kanban_pro.migrated_from`` | migration | provenance ``\"<profile>/<board-id>\"`` |
     | ``hermes`` | hermes adapter | backend-specific fields |
     | ``work`` | kanban-dispatcher | ``{log, attempts, quota_hits, retry_at}`` |

@@ -172,7 +172,7 @@ You administer it — workers only follow it.
 - `list_transitions(card_id, board_id?)` — What moves are legal for this card right now, and under which resolved flow.
 - `list_work(assignee?, include_unassigned?, board_id?)` — What should I work on? Workable cards for `assignee` (default: YOU, this
 - `move_card(card_id, to_board_id, to_column_id, position?, force?)` — Move a card within a board it's already on (re-column / re-position).
-- `raise_attention(card_id, reason, for_actor?, severity?)` — Flag a card as needing a decision or input (e.g. a question only a human or a
+- `raise_attention(card_id, reason, for_actor?, severity?, kind?)` — Flag a card as needing a decision or input (e.g. a question only a human or a
 - `record_check_result(card_id, key, status, evidence, idempotency_key?)` — Record what happened when you ran a declared check. `status` + `evidence`, against a `key`.
 - `record_work_report(card_id, section, item, op?, idempotency_key?)` — Update a work_report section/item; return the updated section.
 - `release_claim(card_id, owner?)` — Release your lease (done or giving up). `owner` overrides the actor

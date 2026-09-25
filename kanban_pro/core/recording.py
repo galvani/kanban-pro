@@ -63,6 +63,14 @@ ATTENTION_SEVERITIES = frozenset({"block", "warn", "info"})
 #: was waiting for a human would silently start flowing again on upgrade.
 ATTENTION_DEFAULT_SEVERITY = "block"
 
+#: who a flag is for. `work` is a decision about the task, reaching a human; `machinery`
+#: is verde's own plumbing and reaches whoever maintains verde instead.
+ATTENTION_KINDS = frozenset({"work", "machinery"})
+
+#: what a flag with no `kind` means. Flags raised before kind existed are all task
+#: decisions, so an absent kind must read as `work`.
+ATTENTION_DEFAULT_KIND = "work"
+
 
 def attention_blocks(card_ext: dict[str, object]) -> bool:
     """True if this card's attention flag HALTS the work (vs merely being visible)."""
@@ -174,11 +182,12 @@ class RecordingBackend:
         reason: str,
         for_actor: str | None = None,
         severity: str = "block",
+        kind: str = "work",
     ) -> Card:
         """Flag a card as needing input — the routable event consumers watch.
 
         The flag lives in ext (shallow-merge, one key); the change-log event
-        `attention.raised` carries reason + target + severity so notifiers route
+        `attention.raised` carries reason + target + severity + kind so notifiers route
         without reading the card.
 
         `severity` says whether the WORK stops (Jan, 2026-07-13 — before this, every
@@ -194,6 +203,13 @@ class RecordingBackend:
         Only `block` stops a dispatcher from working the card again. `warn`/`info` are
         signals, not gates — do not use them for a question you actually need answered.
 
+        `kind` says WHO the flag is for:
+
+            work       a decision about the task that only a person can make. The default.
+            machinery  verde's own plumbing — provisioning, worktrees, gates, budgets, caps,
+                       a refused board move, a crashed run. Reaches whoever maintains verde,
+                       never Jan's own lane.
+
         A `block` flag may NOT be raised on a card resting in an `auto_clear_attention_columns`
         lane — see `_refuse_blocking_in_resting_lane`.
         """
@@ -201,6 +217,8 @@ class RecordingBackend:
             raise Conflict(
                 f"severity must be one of {sorted(ATTENTION_SEVERITIES)}, got {severity!r}"
             )
+        if kind not in ATTENTION_KINDS:
+            raise Conflict(f"kind must be one of {sorted(ATTENTION_KINDS)}, got {kind!r}")
         if severity == "block":
             await self._refuse_blocking_in_resting_lane(card_id)
         flag = {
@@ -208,11 +226,18 @@ class RecordingBackend:
             "raised_by": self.actor,
             "for": for_actor,
             "severity": severity,
+            "kind": kind,
             "raised_at": datetime.now(UTC).isoformat(timespec="seconds"),
         }
         card = await self._inner.update_card(card_id, CardPatch(ext={ATTENTION_EXT_KEY: flag}))
         await self._record(
-            "attention", card_id, "raised", reason=reason, for_actor=for_actor, severity=severity
+            "attention",
+            card_id,
+            "raised",
+            reason=reason,
+            for_actor=for_actor,
+            severity=severity,
+            kind=kind,
         )
         return card
 

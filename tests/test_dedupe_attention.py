@@ -109,6 +109,7 @@ async def _attention() -> None:
         "raised_by": "agent:test",
         "for": "human:jan",
         "severity": "block",  # the default: a real question STOPS the work
+        "kind": "work",  # the default: a decision only a person can make
     }
     assert flagged.ext["keep"] == 1  # shallow-merge left the rest alone
 
@@ -122,7 +123,12 @@ async def _attention() -> None:
         # without fetching the card
         (
             "attention.raised",
-            {"reason": "which auth provider?", "for_actor": "human:jan", "severity": "block"},
+            {
+                "reason": "which auth provider?",
+                "for_actor": "human:jan",
+                "severity": "block",
+                "kind": "work",
+            },
         ),
         ("attention.cleared", {"resolution": "use oauth"}),
     ]
@@ -160,6 +166,64 @@ async def _severity() -> None:
         assert "severity must be one of" in str(e)
     else:
         raise AssertionError("an unknown severity must be refused, not silently accepted")
+
+
+def test_attention_kind_defaults_to_work_and_is_stored() -> None:
+    asyncio.run(_kind_default())
+
+
+async def _kind_default() -> None:
+    be, log = _stack()
+    board = await _seed(be)
+    card = await be.create_card(
+        Card(title="t", placements=[Placement(board_id=board.id, column_id=board.columns[0].id)])
+    )
+
+    flagged = await be.raise_attention(card.id, "which auth provider?")
+    assert flagged.ext[ATTENTION_EXT_KEY]["kind"] == "work"
+
+    events = [e for e in await log.since(0) if e.kind == "attention.raised"]
+    assert events[-1].data["kind"] == "work"
+
+
+def test_attention_kind_machinery_is_stored() -> None:
+    asyncio.run(_kind_machinery())
+
+
+async def _kind_machinery() -> None:
+    be, log = _stack()
+    board = await _seed(be)
+    card = await be.create_card(
+        Card(title="t", placements=[Placement(board_id=board.id, column_id=board.columns[0].id)])
+    )
+
+    flagged = await be.raise_attention(card.id, "worktree provisioning failed", kind="machinery")
+    assert flagged.ext[ATTENTION_EXT_KEY]["kind"] == "machinery"
+
+    events = [e for e in await log.since(0) if e.kind == "attention.raised"]
+    assert events[-1].data["kind"] == "machinery"
+
+
+def test_attention_invalid_kind_is_refused() -> None:
+    asyncio.run(_kind_invalid())
+
+
+async def _kind_invalid() -> None:
+    be, log = _stack()
+    board = await _seed(be)
+    card = await be.create_card(
+        Card(title="t", placements=[Placement(board_id=board.id, column_id=board.columns[0].id)])
+    )
+
+    try:
+        await be.raise_attention(card.id, "typo", kind="urgent")
+    except Conflict as e:
+        assert "kind must be one of" in str(e)
+    else:
+        raise AssertionError("an unknown kind must be refused, not silently accepted")
+
+    assert ATTENTION_EXT_KEY not in (await be.get_card(card.id)).ext
+    assert not [e for e in await log.since(0) if e.entity == "attention"]
 
 
 async def _resting_board(be: RecordingBackend) -> Board:

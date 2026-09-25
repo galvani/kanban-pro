@@ -669,6 +669,10 @@
   .sevPill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 5px;
              font-size: 10px; font-weight: 800; letter-spacing: .04em;
              background: oklch(0.72 0.16 var(--sev-h, 70)); color: oklch(0.22 0.05 var(--sev-h, 70)); }
+  /* a machinery flag is not a severity — same shape as .sevPill, the muted neutral .opPill uses */
+  .kindPill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 5px;
+              font-size: 10px; font-weight: 800; letter-spacing: .04em;
+              background: oklch(0.32 0.05 260 / 0.55); color: oklch(0.85 0.02 260); }
   .opPill { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 5px;
             font-size: 10px; font-weight: 800; letter-spacing: .03em;
             background: oklch(0.32 0.05 var(--op-h, 260) / 0.55);
@@ -3998,7 +4002,8 @@ function spActionables(card, board) {
     const w = words(a.q.question || a.q.text).slice(0, 15);
     return w.length >= 6 && w.filter(x => reasonWords.has(x)).length >= w.length * 0.7;
   });
-  if (att && (att.severity || "block") === "block" && !flagIsQuestion) items.push({ type: "attention", att });
+  if (att && (att.severity || "block") === "block" && att.kind !== "machinery" && !flagIsQuestion)
+    items.push({ type: "attention", att });
   const ho = wr.handoff && typeof wr.handoff === "object" ? wr.handoff : {};
   const pc = ho.proposed_comment;
   if (pc && typeof pc === "object" && String(pc.state || "draft").toLowerCase() === "draft" && pc.text)
@@ -4148,6 +4153,12 @@ function taskVerdict(card) {
              text: `Waiting on ${on}${days != null ? ` for ${days} day${days === 1 ? "" : "s"}` : ""}${detail ? `: ${detail}` : ""}`,
              next: days != null && days >= 3 ? `chase ${on}` : "" };
   }
+  // machinery: verde's own plumbing, not a task decision — files under "waiting on someone",
+  // never under "needs you", whatever the flag's `for` names
+  if (sl.machinery)
+    return { rank: 1, label: "machinery", group: "waiting", h: 45, act: false, quiet: false,
+             where: askUrl(card, q || need || att, ext["kanban_pro.waiting"]),
+             text: sl.text, next: "" };
   if (sl.act)
     return { rank: 0, label: "needs you", group: "needs", h: 70, act: true, quiet: false,
              text: detail ? `Waiting on your answer: ${detail}` : sl.text,
@@ -5192,6 +5203,12 @@ function statusLine(card, ext, claim, missing) {
              next: doNext || "", nextActor };
   }
   if (att && (att.severity || "block") === "block") {
+    // machinery: verde's own plumbing, not a task decision — never Jan's lane, whoever `for` names
+    if (att.kind === "machinery") {
+      return { h: 15, act: false, other: true, machinery: true,
+               text: `Waiting on verde's maintainer — ${short(att.reason)}`,
+               next: doNext || "", nextActor };
+    }
     const who = att.for ? String(att.for).split(":").pop() : "you";
     return { h: 15, act: askOnJan(att.for), other: askOnOther(att.for),
              text: `Blocked — waiting on ${who}: ${short(att.reason)}`,
@@ -6736,11 +6753,14 @@ async function openCard(id, opts = {}) {
     $("dlgAttention").innerHTML = "";
   } else {
     const sev = effAtt.severity || "block";
+    const machinery = effAtt.kind === "machinery";
     $("dlgAttention").innerHTML = `
       <div class="attention" style="--sev-h:${SEV_HUE[sev] ?? 70}">
         <div class="attnTop">
           <span class="sevPill">${esc(sev.toUpperCase())}</span>
-          <span class="attnWho">waiting on ${effAtt.for ? agentChip(effAtt.for) : "<b>you</b>"}</span>
+          ${machinery ? `<span class="kindPill">MACHINERY</span>` : ""}
+          <span class="attnWho">waiting on ${machinery ? "<b>verde's maintainer</b>"
+            : effAtt.for ? agentChip(effAtt.for) : "<b>you</b>"}</span>
           <span class="attnBy">raised by ${agentChip(effAtt.raised_by || "?")}</span>
         </div>
         <div class="attnWhy" id="attnWhy" title="click to expand / collapse">${md(effAtt.reason || "")}</div>
@@ -7136,7 +7156,11 @@ const openQuestionOn = card =>
    is the single thing on this board that nobody else can unstick. */
 function attentionCards() {
   return dashCards
-    .filter(c => (c.ext || {})["kanban_pro.attention"])
+    // machinery flags are verde's own plumbing, not something waiting on Jan — never on his rail
+    .filter(c => {
+      const a = (c.ext || {})["kanban_pro.attention"];
+      return a && a.kind !== "machinery";
+    })
     .sort((a, b) => {
       const asked = c => (openQuestionOn(c) ? 0 : 1);
       const rank = c => ({ block: 0, warn: 1, info: 2 }[(c.ext["kanban_pro.attention"].severity) || "block"]);
@@ -9122,7 +9146,8 @@ function spFamilyAsks(family) {
     const gate = humanGateFor(col, gates);
     const asks = (wr.questions || []).filter(isOpenQuestion).map(q => stripMd(q.question || q.text || ""));
     const att = ext["kanban_pro.attention"];
-    if (att && (att.severity || "block") === "block" && att.reason) {
+    // machinery flags are verde's own plumbing — never surface as something ON JAN'S DESK
+    if (att && (att.severity || "block") === "block" && att.kind !== "machinery" && att.reason) {
       const reason = stripMd(att.reason);
       if (!asks.some(a => a.slice(0, 40) === reason.slice(0, 40))) asks.push(reason);
     }
@@ -9468,7 +9493,9 @@ function spBlocker(ctx) {
 
   return `<div class="sp-block sp-lead sp-blocker">
     ${spHeader("blocker", stale ? "Flag — possibly stale" : `Blocked — ${esc(sev)}`,
-      stale ? "the question it raised is settled" : (att && att.for ? `waiting on ${esc(String(att.for).split(":").pop())}` : ""))}
+      stale ? "the question it raised is settled"
+        : att && att.kind === "machinery" ? "waiting on verde's maintainer"
+        : (att && att.for ? `waiting on ${esc(String(att.for).split(":").pop())}` : ""))}
     <div class="sp-cols">
       <div>${conclusion}${reason}${spContextPanel(ctx)}${needsHtml}</div>
       <div class="sp-side">

@@ -1,5 +1,17 @@
 # kanban-pro — Journal
 
+## 2026-09-25 — a flag says whose it is: `work` or `machinery`
+
+Two blocked cards sat in Jan's "needs you" lane over a wrong worktree and a lane the board
+would not reopen — verde's own plumbing, nothing he could decide. `raise_attention` now takes
+`kind`: `work` (default) is a decision about the task only a person can make; `machinery` is
+verde's plumbing and goes to whoever maintains verde. The board files a machinery block under
+"waiting on someone" with a `machinery` label, the dialog banner says "waiting on verde's
+maintainer" beside a MACHINERY pill, and the header badge, the attention rail and the
+situation page's "on your desk" no longer count it. The lane's ghost count still does: the
+card is blocked either way. The kind rides the `attention.raised` event, so a notifier can
+route without reading the card.
+
 ## 2026-09-25 — the verde chat says when Jan asked
 
 Jan reopened the thread pinned to LETU-357's card and could not tell whether his question
