@@ -1,5 +1,15 @@
 # kanban-pro — Journal
 
+## 2026-09-25 — a card from another board shows its own lane
+
+Jan opened the VLM-122-filters card's situation page from the vlm-admin board and its lane pill
+read "?". `cardColumn` looked the card's lane up only among the open board's columns, so every
+card reached through a family or relation on another board had no lane — and the verdict and
+the page layout that read it fell back to guesses ("blocked" layout on a running card).
+`cardColumn` now falls back to the card's own board through `laneIndex`, which already holds
+every board's columns. Checked in the browser at 1440 and 400 px: the pill reads RUNNING and
+the layout "running cards".
+
 ## 2026-09-25 — answering a question closes the need that waits on it
 
 A card showed Jan "needs you: Jan's answer to q-download-500" a week after he had answered

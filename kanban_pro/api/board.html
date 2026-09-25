@@ -3714,7 +3714,10 @@ const farOpen = new Set();   // parents whose off-board children are expanded; s
 
 function cardColumn(card) {
   const p = (card.placements || []).find(p => p.board_id === boardId);
-  return p ? ((lastBoard || {}).columns || []).find(c => c.id === p.column_id) : null;
+  if (p) return ((lastBoard || {}).columns || []).find(c => c.id === p.column_id) || null;
+  // a card opened from another board's page still has a lane: its own board's
+  const other = (card.placements || [])[0];
+  return other ? laneIndex.get(other.column_id) || null : null;
 }
 
 /* Like cardColumn, but for a card that may live on a DIFFERENT board (a family/related card
