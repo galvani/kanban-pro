@@ -1,5 +1,26 @@
 # kanban-pro — Journal
 
+## 2026-09-25 — the situation page says what a card waits for, from the record rather than prose
+
+- **Held on another card** (`750884f`, `fac0ede`): a card whose `blocked_by` card is unfinished
+  reads "Held on another card — held until X lands; it is in <lane> now", links it, and when
+  X waits on Jan's answer says so with the question. "Flag — possibly stale" shows only when no
+  hold explains the flag. The card tree's related rows carry `from_here` so direction is known;
+  a related card shows once, its relation kinds joined; no verdict pill repeats the lane.
+  The family tile names its member first and leaves out a member that is waiting for this card
+  (it read "blocked: held on <this card>" on that card's own page).
+- **Placeholder needs are closed** (`c029560`): "none — all checks passed", "nothing", "n/a" as
+  need rows sat on Jan's desk with a Resolve button. `_NOTHING_NEEDED` stores them `status:
+  none`; the page reads existing ones closed. The "answered" verdict now applies only to a lane
+  whose gate asks for an answer — a merge lane stays ON YOU after its questions are answered.
+- **Jira boards are named "<KEY> (Jira)"** (`0afc727`): the VLM Jira project and the native vlm
+  board both read "VLM" and were taken for one board.
+- **Confirm this day** (`b56b336`): the cards' HUMAN clock counts only confirmed worklog days,
+  and nothing had confirmed one since 26 Aug (22k beats recorded). Jan chose a button over
+  auto-confirm; the Worklog day popover confirms through `/api/worklog/confirm`, confirmed days
+  carry a ✓, the headline counts the rest. The popover is fixed-positioned — the strip's
+  horizontal scroll box had always clipped it.
+
 ## 2026-09-25 — worklog rows say whether the work is finished, link their cards, and adjust per day
 
 Jan: AIR-2940 was proposed for logging with nothing saying it was unfinished, and Logged vs done
