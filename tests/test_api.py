@@ -1739,3 +1739,40 @@ async def _worklog_mirror_fold(monkeypatch) -> None:
     assert row["tracked_minutes"] == 60
     assert row["proposal"]["minutes"] == 60
     assert row["proposal"]["date"] == dates[-1]
+
+
+def test_dashboard_spans_boards_and_honours_exclude() -> None:
+    asyncio.run(_dashboard_spans_boards_and_honours_exclude())
+
+
+async def _dashboard_spans_boards_and_honours_exclude() -> None:
+    backend = _stack()
+    first, running = await _seed(backend)
+    second, flagged = await _seed(backend)
+    plumbing = await backend.create_card(
+        Card(
+            title="plumbing",
+            placements=[Placement(board_id=second.id, column_id=second.columns[0].id)],
+        )
+    )
+    idle = await backend.create_card(
+        Card(
+            title="idle",
+            placements=[Placement(board_id=first.id, column_id=first.columns[0].id)],
+        )
+    )
+    await backend.claim_card(running.id, ttl_seconds=3600, owner="agent:worker")
+    await backend.raise_attention(flagged.id, "which db?", for_actor="human:jan")
+    await backend.raise_attention(plumbing.id, "runner died", kind="machinery")
+
+    async with _client(backend) as client:
+        dash = (await client.get("/api/dashboard")).json()
+        assert [c["id"] for c in dash["running"]] == [running.id]
+        assert dash["running"][0]["ext"]["_claim"]["owner"] == "agent:worker"
+        assert dash["running"][0]["ext"]["_board"] == {"id": first.id, "name": "B"}
+        assert [c["id"] for c in dash["attention"]] == [flagged.id]
+        assert idle.id not in {c["id"] for c in dash["running"] + dash["attention"]}
+
+        dash = (await client.get(f"/api/dashboard?exclude={first.id}")).json()
+        assert dash["running"] == []
+        assert [c["id"] for c in dash["attention"]] == [flagged.id]

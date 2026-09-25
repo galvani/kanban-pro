@@ -1152,6 +1152,46 @@ def create_app(
             "archived_only": archived_only,
         }
 
+    @app.get("/api/dashboard")
+    async def dashboard(exclude: str = "") -> dict[str, object]:
+        """What is running and what waits on a human, across every board but the excluded ones.
+
+        `running` is every card holding a live claim; `attention` every card whose flag is work
+        (machinery flags are verde's plumbing and never reach a person). Each card carries
+        `_claim` like the board snapshot, plus `_board` so a tile can name where it lives.
+        """
+        be = await _backend()
+        skip = {b for b in exclude.split(",") if b}
+        claims = _claims(be)
+        live = await claims.live() if claims else {}
+        running: dict[str, Card] = {}
+        attention: dict[str, Card] = {}
+        for board in await be.list_boards():
+            if board.id in skip:
+                continue
+            try:
+                cards = await be.list_cards(board.id)
+            except KanbanError:
+                continue
+            for card in cards:
+                if card.id in running or card.id in attention:
+                    continue
+                claim = live.get(card.id)
+                flag = card.ext.get(ATTENTION_EXT_KEY)
+                flagged = isinstance(flag, dict) and flag.get("kind") != "machinery"
+                if claim is None and not flagged:
+                    continue
+                card.ext["_board"] = {"id": board.id, "name": board.name}
+                if claim is not None:
+                    card.ext["_claim"] = {
+                        "owner": claim.owner,
+                        "expires_at": claim.expires_at.isoformat(),
+                    }
+                    running[card.id] = card
+                if flagged:
+                    attention[card.id] = card
+        return {"running": list(running.values()), "attention": list(attention.values())}
+
     async def _run_search(
         be: core.CoreBackend,
         terms: list[tuple[str, re.Pattern[str]]],
@@ -1442,8 +1482,13 @@ def create_app(
                         other = rel.to_card if rel.from_card == cid else rel.from_card
                         rel_node = await _node(other)
                         if rel_node is not None:
-                            related.append({**rel_node, "kind": rel.kind.value,
-                                            "from_here": rel.from_card == cid})
+                            related.append(
+                                {
+                                    **rel_node,
+                                    "kind": rel.kind.value,
+                                    "from_here": rel.from_card == cid,
+                                }
+                            )
                     continue
                 edges.add((parent, child))
                 queue.append(child if parent == cid else parent)

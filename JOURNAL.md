@@ -1,5 +1,20 @@
 # kanban-pro — Journal
 
+## 2026-09-25 — the dashboard spans every board and shows only runs and what needs you
+
+Jan kept only the running processes from the dashboard, wanted it across all boards rather
+than the open one, and said he would never read STORY or UPDATES. The top-bar board picker
+shows no runs, so the dashboard is his one overview. New `GET /api/dashboard?exclude=` walks
+every board once and returns the cards holding a live claim and the cards with a `work`
+attention flag, each stamped with `_board`; it answered in about 120 ms against the live
+store. RUNNING groups the runs by board (the board name switches to that board) in a grid
+that fills the row. NEEDS YOU stayed by Jan's choice: it is where agents' open questions
+reach him from any board. It is now cross-board and still hidden when empty. Which boards
+count is a per-user pref, `dash_excluded_boards`, set from the dialog's Boards menu, and
+`signals` starts excluded. The header's red and green counts read the same data, so they
+match the dialog. STORY, UPDATES and their change-feed plumbing are gone. A card's history
+stays on its own Activity tab. Checked in headless Chrome at 1440 and 400 px.
+
 ## 2026-09-25 — a card from another board shows its own lane
 
 Jan opened the VLM-122-filters card's situation page from the vlm-admin board and its lane pill

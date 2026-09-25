@@ -578,18 +578,30 @@
   .xbtn { margin-left: auto; width: 30px; height: 30px; border-radius: 8px; flex: none;
           border: 1px solid oklch(0.32 0.01 260); background: oklch(0.24 0.012 260);
           color: oklch(0.8 0.01 260); font-size: 14px; cursor: pointer; padding: 0; }
-  /* ACTIVE RUNS — one row, horizontally scrollable, never wrapping: the point is a single glance
-     that says who is working. A wrapped grid would push the rails below the fold as the fleet grows. */
-  .runsBar { border-bottom: 1px solid oklch(0.28 0.01 260); padding: 10px 14px 12px; flex: none; }
-  .runsHead { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-  .runStrip { display: flex; gap: 10px; overflow-x: auto; overflow-y: hidden; padding-bottom: 2px; }
-  .runTile { flex: none; display: flex; align-items: center; gap: 10px; cursor: pointer;
+  /* RUNNING — one group per board, tiles wrapping to fill the row. The board name switches to it. */
+  .runGroup + .runGroup { margin-top: 18px; }
+  .runGroupHead { display: flex; align-items: baseline; gap: 8px; margin-bottom: 9px; }
+  .runGroupName { font-size: 13px; font-weight: 700; color: var(--text); cursor: pointer;
+                  border: 0; background: none; padding: 0; }
+  .runGroupName:hover { color: var(--accent); }
+  .runGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+             gap: 10px; }
+  .emptyRuns { font-size: 12.5px; color: var(--dim); }
+  .dashBoards { position: relative; margin-left: auto; }
+  .dashBoards + .xbtn { margin-left: 0; }
+  .dashBoardsMenu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5;
+                    min-width: 240px; max-height: 60vh; overflow-y: auto; padding: 6px;
+                    background: var(--panel); border: 1px solid oklch(0.34 0.01 260);
+                    border-radius: 10px; box-shadow: 0 10px 30px oklch(0 0 0 / 0.45); }
+  .dashBoardsMenu[hidden] { display: none; }
+  .dashBoardsMenu label { display: flex; align-items: center; gap: 8px; padding: 6px 8px;
+                          border-radius: 6px; font-size: 12.5px; cursor: pointer; }
+  .dashBoardsMenu label:hover { background: oklch(0.27 0.01 260); }
+  .dashBoardsMenu .bmGroup { padding: 8px 8px 3px; }
+  .runTile { min-width: 0; display: flex; align-items: center; gap: 10px; cursor: pointer;
              background: oklch(0.26 0.02 var(--chip-h, 260) / 0.5); padding: 8px 12px 8px 8px;
              border: 1px solid oklch(0.45 0.08 var(--chip-h, 260) / 0.5); border-radius: 10px;
-             /* 320 -> 460: at 320 the card title truncated to about four words, which is not
-                enough to tell two cards on the same ticket apart. The strip scrolls and never
-                wraps, so width costs nothing until the fleet outgrows the viewport. */
-             max-width: 460px; transition: background .15s; }
+             transition: background .15s; }
   .runTile:hover { background: oklch(0.32 0.04 var(--chip-h, 260) / 0.7); }
   /* the model a run is on — quiet, mono, next to the agent's name wherever a run is shown */
   .runModel { font-family: var(--mono); font-size: 10.5px; color: var(--dim); font-weight: 500; }
@@ -602,11 +614,10 @@
   /* the same rotating verb, tucked after the agent name so a glance at ACTIVE RUNS reads
      "reviewer · reviewing…" — who, and what they're up to */
   .runTile .rtVerb { font-weight: 500; color: oklch(0.68 0.09 var(--chip-h, 260)); }
-  .runTile .rtVerb::after { content: "..."; display: inline-block; width: 1.1em; overflow: hidden;
-                            animation: kpDots 1.6s steps(4, jump-none) infinite; }
+  .runTile .rtVerb .verbWho { display: none; }   /* the tile already names the agent and model */
+  .runTile .rtVerb .verbWrap { position: relative; display: inline-block; }
   .runTile .rtTitle { font-size: 12px; color: var(--dim); white-space: nowrap;
                       overflow: hidden; text-overflow: ellipsis; }
-  .runsBar .emptyRuns { font-size: 12.5px; color: var(--dim); padding: 6px 2px; }
   /* Stacked full-width sections with ONE scrollbar, not three columns with three.
      Side by side, a 400–500px rail had to hold an 1800-character block reason, a markdown table
      and a reply box — and none of the three panes was wide enough for what it carries at any
@@ -690,94 +701,7 @@
      "needs you is not full width" — a question you have to read and answer is not a tile to be
      packed next to another one, and the grid also left ragged whitespace under the shorter card
      of each pair. The CARD is full width; the PROSE inside it is capped at a readable measure,
-     which is a different thing (see .attnCard .why / .updCard .uSay). */
-  /* --- UPDATES: one tile per CARD, not one row per write --------------------------------
-     The change-feed answered "which writes happened", which nobody reads a card by. A tile says
-     who worked it, what that produced, and the one sentence for where it now stands — the SAME
-     statusLine the card dialog leads with, so the dashboard and the card cannot disagree. */
-  .updCard { border: 1px solid oklch(0.31 0.012 260);
-             border-left: 3px solid oklch(0.62 0.11 var(--u-h, 260));
-             border-radius: 10px; background: oklch(0.225 0.012 260);
-             padding: 11px 13px; margin-bottom: 10px; }
-  .updCard .uHead { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .updCard .uLane { font-size: 10px; font-weight: 800; letter-spacing: .04em; padding: 2px 7px;
-                    border-radius: 5px; background: oklch(0.3 0.05 var(--lane-h, 260) / 0.6);
-                    color: oklch(0.85 0.1 var(--lane-h, 260)); }
-  .updCard .age { margin-left: auto; font-size: 11px; font-weight: 600; color: var(--dim); }
-  .updCard .uTtl { font-size: 13px; font-weight: 650; line-height: 1.35; margin-top: 7px;
-                   cursor: pointer; text-wrap: pretty; }
-  .updCard .uTtl:hover { color: var(--accent); }
-  /* the status sentence, in the same shape as the card dialog's — dot in the status hue, text
-     beside it, and a "needs you" tag only when the answer is genuinely Jan's to give */
-  .updCard .uSay { display: flex; align-items: baseline; gap: 8px; margin-top: 8px;
-                   font-size: 12px; line-height: 1.45; color: oklch(0.85 0.008 260); }
-  .updCard .uSay .sdot { flex: none; width: 7px; height: 7px; border-radius: 50%;
-                         transform: translateY(-1px); background: oklch(0.75 0.15 var(--s-h, 260)); }
-  .updCard .uAct { flex: none; font-size: 9.5px; font-weight: 800; letter-spacing: .05em;
-                   padding: 1px 6px; border-radius: 4px; text-transform: uppercase;
-                   background: oklch(0.7 0.16 15 / 0.25); color: oklch(0.85 0.14 15); }
-  .updCard .uNext { display: flex; align-items: baseline; gap: 6px; margin-top: 6px;
-                    font-size: 11.5px; line-height: 1.45; color: oklch(0.72 0.01 260); }
-  .updCard .uNext .nlabel { flex: none; font-size: 9px; font-weight: 800; letter-spacing: .07em;
-                            text-transform: uppercase; color: oklch(0.5 0.01 260); }
-  /* what the worker actually SAID — the newest comment on the card, two lines of it */
-  .updCard .uQuote { margin-top: 8px; padding: 7px 10px; border-radius: 7px; font-size: 11.5px;
-                     line-height: 1.45; color: oklch(0.78 0.01 260);
-                     background: oklch(0.2 0.01 260); border-left: 2px solid oklch(0.42 0.05 175);
-                     display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
-                     overflow: hidden; }
-  .updCard .uBits { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; margin-top: 9px; }
-  .updCard .uBits:empty { display: none; }
-  /* --- STORY: milestones as sentences ---------------------------------------------------
-     "took 42m against an estimate of 30m" is the line Jan asked for, and it is the only place on
-     the board where spent and estimate are put side by side. The duration is DERIVED from
-     claim→release pairs on the card's own (un-windowed) activity, so a card whose runs are older
-     than the dashboard's change slice still gets a real number — and a card with no recorded run
-     says nothing about time rather than inventing one. */
-  /* Full width buys the story a real changelog shape: when, which card, what happened — three
-     columns that line up down the page instead of one narrow stack per beat. Below 900px it
-     folds back to the stacked form, because a 34% title column is unusable at phone width. */
-  .storyRow { display: grid; grid-template-columns: 62px minmax(200px, 26%) minmax(0, 1fr);
-              gap: 4px 18px; padding: 10px 2px; align-items: start; line-height: 1.5;
-              border-bottom: 1px solid oklch(0.225 0.008 260); }
-  .storyRow .t { text-align: right; font-family: var(--mono);
-                 font-size: 10.5px; color: oklch(0.52 0.01 260); padding-top: 2px; }
-  .storyRow .sBody { min-width: 0; font-size: 12.5px; color: oklch(0.8 0.008 260); }
-  /* WHICH work first, then what happened to it — a 400px column cannot carry a full card title
-     inside a sentence, and the sentence is what stops being readable when it tries. */
-  .storyRow .sCard { font-size: 12.5px; font-weight: 650; line-height: 1.4;
-                     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-                     overflow: hidden; }
-  .storyRow .sCount { color: oklch(0.72 0.01 260); }
-  .storyRow .sSay { line-height: 1.45; }
-  .storyRow .sSay + .sSay { margin-top: 4px; padding-top: 4px;
-                            border-top: 1px solid oklch(0.24 0.008 260); }
-  /* Narrow window: fold back to the stacked form. A 34% title column is unusable once the whole
-     dialog is phone-width, and this rule must sit AFTER the placements above to beat them. */
-  @media (max-width: 900px) {
-    .storyRow { grid-template-columns: 62px minmax(0, 1fr); }
-    .storyRow .sCard, .storyRow .sBody { grid-column: 2; }
-  }
-  .storyRow .sList { margin-top: 4px; display: flex; flex-direction: column; gap: 3px; }
-  .storyRow .sList .sRef { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .storyRow .sVerb { font-weight: 750; color: oklch(0.86 0.13 var(--s-h, 260)); }
-  .storyRow .sWho { font-weight: 700; color: oklch(0.82 0.1 var(--w-h, 260)); }
-  .storyRow .sRef { color: oklch(0.88 0.03 260); cursor: pointer;
-                    border-bottom: 1px dotted oklch(0.5 0.03 260); }
-  .storyRow .sRef:hover { color: var(--accent); border-bottom-style: solid; }
-  .storyRow .sRef.gone { color: oklch(0.58 0.01 260); border-bottom: 0; cursor: default; }
-  .storyRow .sTail { color: oklch(0.6 0.01 260); }
-  .storyRow .sTime { display: block; margin-top: 4px; font-size: 11.5px; line-height: 1.45;
-                     color: oklch(0.72 0.01 260); }
-  /* over / under / on the estimate — the only three answers, and the colour carries which */
-  .deltaPill { display: inline-flex; align-items: center; margin-left: 6px; padding: 0 7px;
-               border-radius: 20px; font-size: 10px; font-weight: 800; letter-spacing: .02em;
-               background: oklch(0.34 0.07 var(--d-h, 150) / 0.6);
-               color: oklch(0.86 0.13 var(--d-h, 150)); }
-  .storyDay { margin: 14px 0 8px; font-size: 10px; font-weight: 800; letter-spacing: .08em;
-              color: oklch(0.58 0.01 260); display: flex; align-items: center; gap: 8px; }
-  .storyDay:first-child { margin-top: 0; }
-  .storyDay::after { content: ""; flex: 1; height: 1px; background: oklch(0.28 0.01 260); }
+     which is a different thing (see .attnCard .why). */
   /* how long the lease has left, on the ACTIVE RUNS tile — it used to live on a whole rail of
      its own that otherwise repeated this row card-for-card */
   /* A ROW OF ITS OWN, and it never breaks internally. Inline after the rotating verb it wrapped
@@ -2343,58 +2267,36 @@
      on a SyntaxError before the <deep-chat> element ever registers -->
 <script type="module" src="/vendor/deep-chat.js"></script>
 
-<!-- Dashboard: the control plane, stacked full-width in the order a human works it.
-       NEEDS YOU  — a question or a block with your name on it. You type here. Hidden when empty.
-       STORY      — milestones only, as sentences ("finished — 42m against an estimate of 30m").
-       UPDATES    — one tile per card touched: where it stands, and what its worker reported.
-     ACTIVE RUNS sits above all three and answers "what is moving right now".
-     What is deliberately NOT here any more: the raw append-only change-feed. It rendered one row
-     per WRITE, so a single worker filing a plan produced fourteen identical `report filed plan · pN`
-     lines and buried the two rows that mattered. Every write is still kept, and still readable in
-     full on the card's own Activity tab — where an audit trail belongs. -->
+<!-- Dashboard: what runs and what waits on you, across every board except the ones left out
+     (a per-user pref). RUNNING groups live leases by board; NEEDS YOU is hidden when empty.
+     A card's history lives on its own Activity tab, not here. -->
 <dialog id="dashDlg" tabindex="-1" autofocus>
   <div class="dashHead">
     <div>
       <div class="dashTitle">Dashboard</div>
-      <div class="dashSub">kanban-pro · live control plane</div>
+      <div class="dashSub" id="dashScope">every board</div>
+    </div>
+    <div class="dashBoards">
+      <button type="button" class="dashBtn" id="dashBoardsBtn" aria-haspopup="true" aria-expanded="false">Boards</button>
+      <div class="dashBoardsMenu" id="dashBoardsMenu" hidden></div>
     </div>
     <button type="button" class="xbtn" id="dashClose">✕</button>
   </div>
-  <!-- ACTIVE RUNS: every agent working RIGHT NOW, one row, each with its own animation. The
-       three rails below answer "what happened"; this answers "what is happening", at a glance,
-       without scrolling a rail. Empty is information too — it means the fleet is idle. -->
-  <div class="runsBar" id="dashRunsBar">
-    <div class="runsHead">
-      <span class="dashColTitle">ACTIVE RUNS</span>
-      <span class="liveTag" id="dashRunsCount"></span>
-    </div>
-    <div class="runStrip" id="dashRuns"></div>
-  </div>
   <div class="dashBody">
-    <!-- NEEDS YOU is hidden outright when nothing is flagged: an always-present section whose
-         steady state is "Nothing needs you" trains you to skip the place the alarms appear. -->
-    <section class="dashCol" id="dashAttnCol" hidden>
+    <section class="dashCol">
+      <div class="dashColHead">
+        <span class="dashColTitle">RUNNING</span>
+        <span class="liveTag" id="dashRunsCount"></span>
+      </div>
+      <div class="dashScroll" id="dashRuns"></div>
+    </section>
+    <section class="dashCol dashLast" id="dashAttnCol" hidden>
       <div class="dashColHead">
         <span class="dashColTitle">NEEDS YOU</span>
         <span class="attnCount" id="dashAttnCount">0</span>
         <span class="dashColNote" id="dashAttnBreak"></span>
       </div>
       <div class="dashScroll" id="dashAttn"></div>
-    </section>
-    <section class="dashCol">
-      <div class="dashColHead">
-        <span class="dashColTitle">STORY</span>
-        <span class="dashColNote">milestones only</span>
-        <span class="liveTag" id="dashLive"><span class="cdot pulse"></span>live</span>
-      </div>
-      <div class="dashScroll" id="dashStory"></div>
-    </section>
-    <section class="dashCol dashLast">
-      <div class="dashColHead">
-        <span class="dashColTitle">UPDATES</span>
-        <span class="dashColNote">one tile per card &middot; where it stands, and what its last worker said</span>
-      </div>
-      <div class="dashScroll" id="dashUpdates"></div>
     </section>
   </div>
 </dialog>
@@ -2621,56 +2523,8 @@ const laneLabel = colId => {
   const raw = String(colId || "");
   return raw.includes(":") ? raw.split(":").pop() : shortId(raw);
 };
-/* Cards the change-log named that aren't on the CURRENT board, fetched once and remembered.
-   It used to keep the title alone, which was enough for a feed row and not enough for anything
-   else — so an update about a card on another board had to be dropped. The fetch already returns
-   the whole card; keeping it means those cards get the same tile as any other. `null` means
-   fetched and gone (the log outlives the card, and spans boards this store never had). */
-const offCards = new Map();          // id → {card, claim} | null
-/* Comment BODIES for the feed. The change-log event deliberately stays slim ({card_id, author}),
-   so the body is read from the card and remembered by comment id. One fetch per card, not per
-   event — a card with 40 comments is one call. */
+/* Comment BODIES for the card's activity, remembered by comment id. */
 const commentCache = new Map();
-async function enrichComments(events) {
-  const cards = [...new Set(events.filter(e => e.entity === "comment" && e.op === "added")
-                                  .filter(e => !commentCache.has(e.entity_id))
-                                  .map(e => (e.data || {}).card_id).filter(Boolean))];
-  if (!cards.length) return false;
-  await Promise.all(cards.map(async id => {
-    try {
-      const d = await api(`/api/cards/${id}`);
-      for (const c of d.comments || []) commentCache.set(c.id, c.body);
-    } catch {
-      // The card 404s: the change-log spans the whole profile and still carries events for
-      // cards that live on the legacy hermes board (t_a05be981…), which this store never had.
-      // Say so — a "…" and a dead link pretend the content is merely late.
-      offCards.set(id, null);
-    }
-  }));
-  // whatever we could not resolve is now explicitly known-missing, so the feed stops guessing
-  for (const e of events) if (e.entity === "comment" && !commentCache.has(e.entity_id))
-    commentCache.set(e.entity_id, null);
-  return true;
-}
-async function enrichOffBoard(ids) {
-  const missing = [...new Set(ids)].filter(id => id && !offCards.has(id));
-  if (!missing.length) return false;
-  await Promise.all(missing.map(async id => {
-    try { const d = await api(`/api/cards/${id}`); offCards.set(id, { card: d.card, claim: d.claim || null }); }
-    catch { offCards.set(id, null); }          // remember the failure; don't re-ask every render
-  }));
-  return true;
-}
-/* The card behind a change-log row. The board snapshot first — only it carries the live claim
-   and the last-comment preview — then the off-board fetch. Returns null while a card is still
-   unresolved, and {gone:true} once we know it isn't there. */
-function feedCard(id) {
-  const on = dashCards.find(c => c.id === id);
-  if (on) return { card: on, claim: (on.ext || {})._claim || null, onBoard: true };
-  if (offCards.get(id) === null) return { gone: true };
-  const off = offCards.get(id);
-  return off ? { ...off, onBoard: false } : null;
-}
 /* Which animation plays for which agent, resolved in TWO hops.
 
    Hop 1 (AGENT_ROLE): our specific roster — "builder-coder", "reviewer-opus", "hermes-engineer" —
@@ -3618,11 +3472,9 @@ async function refresh() {
   if (dragging) { pendingRefresh = true; return; }   // don't reshuffle lanes under an active drag
   const snap = await api(`/api/boards/${boardId}`);
   lastBoard = snap.board;          // the dialog needs every lane (incl. flow-illegal ones)
-  dashCards = snap.cards;          // the dashboard rails read the same snapshot
+  dashCards = snap.cards;
   payGaps = computePayGaps(snap);
   cursor = Math.max(cursor, snap.cursor);
-  refreshAttnBadge();
-  if ($("dashDlg").open) renderDash();   // keep the dashboard live while it is open
   const root = $("board");
   root.innerHTML = "";
   const f = filterState();
@@ -4890,6 +4742,7 @@ function connect() {
     const ev = JSON.parse(msg.data);
     /* refresh when the event touches this board — or when we can't tell */
     const relevant = !ev.board_id || ev.board_id === boardId || ev.entity !== "board";
+    scheduleFleet();
     if (relevant) {
       scheduleRefresh();
       scheduleOpenCardRefresh();
@@ -7144,7 +6997,30 @@ $("cardDlg").addEventListener("close", () => {
    previously only answer by opening cards one at a time. It reads the board snapshot we
    already hold plus the change-feed; the only writes are reply (a comment, or an answer to a
    work-report question) and resolve (clear the attention flag). */
-let dashCards = [];                              // cards from the latest snapshot, for the rail
+let dashCards = [];                              // cards from the current board's snapshot
+
+/* The dashboard spans every board except the ones the user left out (a per-user pref).
+   `signals` starts out excluded: it is an inbox of raw signals, not work anyone runs. */
+const DASH_EXCLUDE_KEY = "dash_excluded_boards";
+const dashExcluded = () => new Set(prefGet(DASH_EXCLUDE_KEY, ["signals"]));
+let fleet = { running: [], attention: [] };
+let fleetTimer = null, fleetLast = 0;
+
+async function loadFleet() {
+  fleetLast = Date.now();
+  const skip = [...dashExcluded()].join(",");
+  try { fleet = await api(`/api/dashboard?exclude=${encodeURIComponent(skip)}`); }
+  catch { return; }
+  refreshAttnBadge();
+  if ($("dashDlg").open) { renderActiveRuns(); renderAttnRail(); }
+}
+//: at most one board walk per 4s, however fast the change feed ticks
+function scheduleFleet() {
+  if (fleetTimer) return;
+  fleetTimer = setTimeout(() => { fleetTimer = null; loadFleet(); },
+                          Math.max(0, 4000 - (Date.now() - fleetLast)));
+}
+setInterval(scheduleFleet, 60000);                // leases expire without writing an event
 
 //: hue per change-log op — the feed is scannable by colour before it is read
 const OP_HUE = { moved: 220, created: 150, updated: 260, raised: 15, cleared: 150,
@@ -7161,7 +7037,7 @@ const openQuestionOn = card =>
    keep digging; a question is an agent parked until Jan types a sentence only he can type, and it
    is the single thing on this board that nobody else can unstick. */
 function attentionCards() {
-  return dashCards
+  return fleet.attention
     // machinery flags are verde's own plumbing, not something waiting on Jan — never on his rail
     .filter(c => {
       const a = (c.ext || {})["kanban_pro.attention"];
@@ -7185,7 +7061,7 @@ function refreshAttnBadge() {
   badge.textContent = blocking;
   paintAttnHead();
   // the live running count, mirrored onto the header button (see .runCount) — a live claim == working
-  const running = dashCards.filter(c => (c.ext || {})._claim).length;
+  const running = fleet.running.length;
   const run = $("hdrRunning");
   run.hidden = !running;
   run.textContent = `▶ ${running}`;
@@ -7240,6 +7116,7 @@ function renderAttnRail() {
       <div class="row">
         <span class="sevPill">${esc(sev.toUpperCase())}</span>
         ${(card.assignees || []).map(x => agentChip(x)).join("")}
+        <span class="dashColNote">${esc(((card.ext || {})._board || {}).name || "")}</span>
         <span class="age">${age(card.updated_at || card.created_at)}</span>
       </div>
       <div class="key" title="${esc(card.id)}">${esc(shortId(card.id))}</div>
@@ -7558,328 +7435,6 @@ function renderActivity(activity) {
   }).join("") || `<div style="color:var(--dim)">no recorded activity</div>`;
 }
 
-/* --- the change window UPDATES and STORY both read --------------------------------------
-   One fetch, two panes. 220 events is wide enough that a quiet hour still has a story in it and
-   narrow enough to stay one request; it is a slice of an append-only log, so nothing here is
-   authoritative about a card — the card itself is (see `dashCards`). */
-let feedEvents = [];
-const FEED_WINDOW = 220;
-
-//: the column CATEGORY behind a `moved` event — portable across boards, unlike its lane NAME.
-//: Resolved through laneIndex, so a lane on another board still reads as done/canceled/started.
-//: A lane nobody knows returns undefined: that is a "moved to X", never a guessed "finished".
-const laneCat = colId => (laneOf(colId) || {}).category;
-
-/* --- UPDATES ---------------------------------------------------------------------------
-   Cards touched in the window, each with the events that touched them. A pure `ext` stamp is
-   not a touch — the dispatcher bumping an attempt counter is bookkeeping, and a tile that says
-   "something internal was stamped" is exactly the noise this pane replaced. */
-function updatedCards(events) {
-  const byCard = new Map();
-  for (const e of events) {
-    if (isExtStamp(e)) continue;
-    const id = (e.data || {}).card_id || e.entity_id;
-    if (!id) continue;
-    if (!byCard.has(id)) byCard.set(id, []);
-    byCard.get(id).push(e);
-  }
-  return byCard;
-}
-
-/* One tile per card: who worked it, what that produced, where it now stands, and the last thing
-   anyone said on it. The status sentence is `statusLine` — the SAME one the card dialog opens
-   with — so the dashboard and the card can never disagree about what a card wants. */
-function renderUpdates() {
-  const host = $("dashUpdates");
-  // a flagged card is already in NEEDS YOU, verbatim and carrying its reply box; repeating it
-  // here would print every open question on the screen twice
-  const flagged = new Set(attentionCards().map(c => c.id));
-  const items = [...updatedCards(feedEvents).entries()]
-    .map(([id, evs]) => ({ id, evs, ...(feedCard(id) || {}) }))
-    // a card the log outlived has nothing to summarise; STORY still names it, because something
-    // demonstrably happened to it and silence would be the bigger lie
-    .filter(x => x.card && !flagged.has(x.id))
-    .sort((a, b) => new Date(b.evs[b.evs.length - 1].ts) - new Date(a.evs[a.evs.length - 1].ts))
-    .slice(0, 30);
-  if (!items.length) {
-    host.innerHTML = `<div class="emptyPane"><div class="glyph">□</div>
-      <div class="lead">Nothing new</div>
-      <div class="sub">No card on this board has been touched in the last ${FEED_WINDOW} changes.</div></div>`;
-    return;
-  }
-  host.innerHTML = items.map(({ id, evs, card, claim, onBoard }) => {
-    const ext = card.ext || {};
-    const missing = reportRequiredFor(card)
-      .filter(sec => isReportSectionEmpty((ext.work_report || {})[sec]))
-      .map(sec => REPORT_SECTION_LABELS[sec] || sec);
-    const st = statusLine(card, ext, claim, missing);
-    const actors = [...new Set(evs.map(e => String(e.actor).split(":").pop()))];
-    // the lane it sits in NOW — on this board if it is here, else wherever it actually lives
-    const place = (card.placements || []).find(pl => pl.board_id === boardId) || (card.placements || [])[0];
-    const col = place ? laneOf(place.column_id) : null;
-    const last = evs[evs.length - 1];
-    // what was actually SAID, not that something was said — the body comes from the same cache
-    // the card's own activity uses (see commentCache/enrichComments)
-    const commented = [...evs].reverse().find(e => e.entity === "comment" && e.op === "added");
-    const quote = commented ? commentCache.get(commented.entity_id) : null;
-    return `<div class="updCard" style="--u-h:${st.h}">
-      <div class="uHead">
-        ${actors.slice(0, 3).map(a => agentChip(a)).join("")}
-        ${actors.length > 3 ? `<span class="dashColNote">+${actors.length - 3}</span>` : ""}
-        ${col ? `<span class="uLane" style="--lane-h:${laneHue(col)}">${esc(col.name)}</span>` : ""}
-        ${onBoard ? "" : `<span class="dashColNote" title="the change-log spans the whole profile">on ${esc((place && place.board_id) || "another board")}</span>`}
-        <span class="age">${age(last.ts)}</span>
-      </div>
-      <div class="uTtl" onclick="$('dashDlg').close();openCard('${esc(id)}')">${esc(card.title)}</div>
-      <div class="uSay" style="--s-h:${st.h}">
-        <span class="sdot"></span><span>${esc(st.text)}</span>
-        ${st.act ? `<span class="uAct">needs you</span>` : ""}
-      </div>
-      ${st.next ? `<div class="uNext"><span class="nlabel">next</span>
-         ${st.nextActor ? agentChip(st.nextActor) : ""}
-         <span>${esc(stripMd(String(st.next)))}</span></div>` : ""}
-      ${quote ? `<div class="uQuote">${esc(stripMd(quote))}</div>` : ""}
-      <div class="uBits">${turnSummary(evs)}</div>
-    </div>`;
-  }).join("");
-}
-
-/* --- STORY -----------------------------------------------------------------------------
-   Milestones as sentences. Everything a worker WRITES (a plan item, a finding, a needs entry)
-   is deliberately absent: those are the twenty rows that used to bury the two that mattered,
-   and they are one click away on the card. What is left is what you would tell a colleague —
-   picked up, moved, blocked, finished, and how long it took against what it was estimated at. */
-function storyBeat(e) {
-  const d = e.data || {};
-  const cardId = d.card_id || e.entity_id;
-  const who = String(e.actor || "?").split(":").pop();
-  const beat = (verb, hue, extra = {}) => ({ who, verb, hue, cardId, e, ...extra });
-  const short = t => clip(stripMd(t), 100);
-  switch (`${e.entity}.${e.op}`) {
-    case "card.created":  return beat("created it", 200, { fold: "created" });
-    // `claimed` is deliberately NOT a beat: the lease shows up twice already — live in ACTIVE
-    // RUNS while it is held, and here as the run that ended, with its duration.
-    case "card.released": return beat("ran it", 260, { timing: "lease" });
-    case "card.moved": {
-      const cat = laneCat(d.column_id), lane = laneLabel(d.column_id);
-      const forcedLabel = d.forced_by === "finish_card" ? "forced by finish_card" : "forced";
-      const forced = d.forced ? ` <span class="sTail">(${forcedLabel})</span>` : "";
-      // done and canceled are the two ends of the pipeline and read as verbs. EVERY other lane
-      // reads as its own name: "started work on" was applied to the whole `started` category,
-      // which made a card being BLOCKED announce itself as work starting.
-      if (cat === "done")     return beat("finished it", 150, { timing: "spent", tail: forced });
-      if (cat === "canceled") return beat("dropped it", 25, { timing: "spent", tail: forced });
-      return beat("moved it", 220,
-                  { tail: ` to <b>${esc(lane)}</b>${forced}`, fold: "moved", lane,
-                    forced: !!d.forced, forcedBy: d.forced_by || null });
-    }
-    case "attention.raised": {
-      const sev = d.severity || "block";
-      const to = d.for_actor ? ` for <b>${esc(String(d.for_actor).split(":").pop())}</b>` : "";
-      return beat(sev === "block" ? "blocked it" : sev === "warn" ? "flagged it" : "left a note",
-                  sev === "warn" ? 70 : sev === "info" ? 250 : 15,
-                  { tail: `${to} — <span class="sTail">${esc(short(d.reason))}</span>` });
-    }
-    case "attention.cleared":
-      return beat("cleared the flag", 150,
-                  { tail: d.resolution ? ` — <span class="sTail">${esc(short(d.resolution))}</span>` : "" });
-    // a check that went RED is a milestone; one that went green is implied by the card advancing
-    case "check.resolved":
-      return checkFailed(d.status)
-        ? beat("broke a check", 15, { tail: ` — <span class="sTail">${esc(d.key)} ${esc(d.status)}</span>` })
-        : null;
-    default:
-      return null;                       // every write, every report section, every comment: not a beat
-  }
-}
-
-/* Fold the runs that are one act, not several.
-   Two shapes did nearly all the repeating: a batch import filing eight `created` rows in the same
-   second, and a card being shuffled blocked → todo → triage in under a minute. Both are ONE thing
-   that happened, and printing them as five lines is the volume this pane exists to remove.
-   Only ADJACENT beats fold, and only by the same actor — an interleaved third party breaks the
-   run, because "claude-code created five cards" would otherwise quietly absorb someone else's. */
-const FOLD_MS = 5 * 60000;
-function foldBeats(beats) {
-  const out = [];
-  for (const b of beats) {
-    const prev = out[out.length - 1];
-    const near = prev && Math.abs(new Date(b.e.ts) - new Date(prev.e.ts)) < FOLD_MS && prev.who === b.who;
-    // several cards created in one go: one row, every card still named and still clickable
-    if (near && b.fold === "created" && prev.fold === "created") {
-      prev.cards = [...(prev.cards || [prev.cardId]), b.cardId];
-      prev.e = b.e;                                   // stamp the row with the LAST of the run
-      continue;
-    }
-    // one card walked through several lanes: one row, the whole trail
-    if (near && b.fold === "moved" && prev.fold === "moved" && prev.cardId === b.cardId) {
-      prev.trail = [...(prev.trail || [prev.lane]), b.lane];
-      prev.lane = b.lane;
-      prev.forced = prev.forced || b.forced;          // a forced step is never folded away
-      prev.forcedBy = prev.forcedBy || b.forcedBy;
-      prev.e = b.e;
-      continue;
-    }
-    out.push({ ...b });
-  }
-  return out;
-}
-
-/* How long ONE lease lasted, keyed by the seq of its `released` event. Paired inside the fetched
-   window only: a release whose claim is older than the window gets no duration rather than a
-   made-up one measured from where the slice happens to start. */
-function leaseDurations(events) {
-  const open = new Map(), out = new Map();
-  for (const e of events) {                        // the change-log serves oldest-first
-    if (e.entity !== "card") continue;
-    const id = (e.data || {}).card_id || e.entity_id;
-    if (e.op === "claimed") open.set(id, e.ts);
-    else if (e.op === "released" && open.has(id)) {
-      out.set(e.seq, new Date(e.ts) - new Date(open.get(id)));
-      open.delete(id);
-    }
-  }
-  return out;
-}
-
-/* Wall-clock per card, fetched once and remembered. /api/cards/<id>/activity is the only source
-   that isn't the dashboard's own change slice, and a card that just reached done usually did its
-   work long before that slice starts. Only `wallMs`/`runCount` are read from deriveWorkSpan —
-   its `from`/`to` fold in the OPEN card's report stamps, which say nothing about this one. */
-const spanCache = new Map();
-async function enrichSpans(ids) {
-  const missing = [...new Set(ids)].filter(id => id && !spanCache.has(id));
-  if (!missing.length) return false;
-  await Promise.all(missing.map(async id => {
-    try { spanCache.set(id, deriveWorkSpan(await api(`/api/cards/${id}/activity`), [], null)); }
-    catch { spanCache.set(id, null); }             // remember the failure; don't re-ask every render
-  }));
-  return true;
-}
-
-/* Over, under, or on it — the only three answers, and the estimate is worth nothing without one. */
-function estDelta(spentMs, estMin) {
-  const estMs = (estMin ?? 0) * 60000;
-  if (!estMs) return "";
-  const pct = Math.round(((spentMs - estMs) / estMs) * 100);
-  if (Math.abs(pct) <= 10) return `<span class="deltaPill" style="--d-h:150">on estimate</span>`;
-  return `<span class="deltaPill" style="--d-h:${pct > 0 ? 25 : 150}">${Math.abs(pct)}% ${pct > 0 ? "over" : "under"}</span>`;
-}
-
-/* "took 42m of agent time against an estimate of 30m". Absence is reported, never filled in: a
-   card nobody ever claimed has no agent time to report, and says how long it sat on the board
-   instead — labelled as that, because time on a board and time being worked are different
-   numbers and quietly swapping one for the other is how an estimate stops meaning anything. */
-function timeClause(beat) {
-  if (beat.timing === "lease") {
-    const ms = storyLeases.get(beat.e.seq);
-    return ms ? `<span class="sTime">that run took ${esc(fmtDuration(ms))}</span>` : "";
-  }
-  if (beat.timing !== "spent") return "";
-  const span = spanCache.get(beat.cardId);
-  if (span === undefined) return "";                    // not fetched yet; the repaint fills it in
-  const card = (feedCard(beat.cardId) || {}).card;
-  const { totalMin, remainingMin, chainMin } = estimateEffort(((card || {}).ext || {}).work_report
-    ? (card.ext.work_report || {}).estimate : null);
-  const estMin = totalMin != null ? totalMin : remainingMin != null ? remainingMin : chainMin;
-  if (span && span.runCount) {
-    const est = estMin != null ? ` against an estimate of ${esc(fmtMinutes(estMin))}` : "";
-    return `<span class="sTime">took ${span.maybeTruncated ? "at least " : ""}${esc(fmtDuration(span.wallMs))}
-      of agent time${est}${est ? estDelta(span.wallMs, estMin) : ""}</span>`;
-  }
-  const born = card && card.created_at;
-  return born
-    ? `<span class="sTime sTail">no run was recorded on it — it sat on the board ${esc(fmtDuration(new Date(beat.e.ts) - new Date(born)))}</span>`
-    : "";
-}
-
-let storyLeases = new Map();
-
-//: the card, as a clickable line — the story leads with WHICH work, then says what happened to it
-function storyRef(id) {
-  const hit = feedCard(id) || {};
-  const title = hit.card ? hit.card.title : shortId(id);
-  return hit.gone
-    ? `<span class="sRef gone" title="not on this board — the change-log spans the whole profile">${esc(title)}</span>`
-    : `<span class="sRef" onclick="$('dashDlg').close();openCard('${esc(id)}')" title="${esc(id)}">${esc(title)}</span>`;
-}
-
-/* One beat, as a sentence: who, what they did, and the tail that makes it worth reading. */
-function storySay(b) {
-  const trail = b.trail
-    ? ` <span class="sTail">through ${b.trail.slice(0, -1).map(esc).join(" → ")} → </span><b>${esc(b.lane)}</b>${
-        b.forced ? ` <span class="sTail">(${b.forcedBy === "finish_card" ? "forced by finish_card" : "forced"})</span>` : ""}`
-    : (b.tail || "");
-  return `<div class="sSay" style="--s-h:${b.hue};--w-h:${agentHue(b.who)}">
-      <span class="sWho">${esc(b.who)}</span> <span class="sVerb">${esc(b.verb)}</span>${trail}
-      ${timeClause(b)}</div>`;
-}
-
-/* Consecutive beats about the SAME card become one paragraph under one title. Three things
-   happening to a card inside a minute — moved, blocked, run ended — is one event in the story
-   Jan reads, and printing the (long) title above each of them was most of what made the column
-   hard to scan. Bounded by GROUP_MS so yesterday's block never joins today's finish. */
-const GROUP_MS = 15 * 60000;
-function groupByCard(beats) {
-  const out = [];
-  for (const b of beats) {
-    const g = out[out.length - 1];
-    const near = g && Math.abs(new Date(g.beats[0].e.ts) - new Date(b.e.ts)) < GROUP_MS;
-    if (g && near && !g.batch && !b.cards && g.cardId === b.cardId) { g.beats.push(b); continue; }
-    out.push({ cardId: b.cardId, batch: (b.cards || []).length > 1, beats: [b] });
-  }
-  return out;
-}
-
-function renderStory() {
-  const host = $("dashStory");
-  storyLeases = leaseDurations(feedEvents);
-  const beats = foldBeats(feedEvents.map(storyBeat).filter(Boolean)).reverse();   // newest first
-  let seenDay = null;
-  const rows = groupByCard(beats).map(g => {
-    const lead = g.beats[0];                       // the newest beat stamps the group
-    const d = day(lead.e.ts);
-    const sep = d === seenDay ? "" : `<div class="storyDay">${esc(d)}</div>`;
-    seenDay = d;
-    // a folded batch of `created` is about N cards, so the headline counts them and the cards
-    // themselves become the body — every one still named, none swallowed by the count
-    const head = g.batch
-      ? `<div class="sCard sCount">${lead.cards.length} new cards</div>`
-      : `<div class="sCard">${storyRef(g.cardId)}</div>`;
-    const body = g.batch
-      ? `<div class="sSay" style="--s-h:${lead.hue};--w-h:${agentHue(lead.who)}">
-           <span class="sWho">${esc(lead.who)}</span> <span class="sVerb">created them</span></div>
-         <div class="sList">${lead.cards.map(id => storyRef(id)).join("")}</div>`
-      : g.beats.map(storySay).join("");
-    return `${sep}<div class="storyRow">
-      <span class="t" title="${esc(fmtDateTime(lead.e.ts))}">${clock(lead.e.ts)}</span>
-      ${head}<div class="sBody">${body}</div></div>`;
-  }).join("");
-  host.innerHTML = rows || `<div class="emptyPane"><div class="glyph">□</div>
-    <div class="lead">Nothing to tell yet</div>
-    <div class="sub">No card has been created, moved, blocked or finished in the last
-      ${FEED_WINDOW} changes.</div></div>`;
-}
-
-/* One fetch feeds both panes: paint with what we already hold, then resolve the three things that
-   need a second call — off-board titles, comment bodies, per-card wall-clock — and repaint ONCE.
-   The enrich* helpers all return false when they learned nothing, which is what terminates it. */
-async function loadFeed() {
-  // `since` is a CURSOR, not an offset: since=0 replays from the dawn of the board and the "live"
-  // feed rendered the oldest events ever recorded. Wind back from the current cursor.
-  try { feedEvents = await api(`/api/changes?since=${Math.max(0, cursor - FEED_WINDOW)}&limit=${FEED_WINDOW}`); }
-  catch { return; }
-  renderUpdates();
-  renderStory();
-  const ids = [...new Set(feedEvents.map(e => (e.data || {}).card_id || e.entity_id).filter(Boolean))];
-  const [titles, bodies, spans] = await Promise.all([
-    enrichOffBoard(ids.filter(id => !dashCards.some(c => c.id === id))),
-    enrichComments(feedEvents),
-    enrichSpans(feedEvents.map(storyBeat).filter(b => b && b.timing === "spent").map(b => b.cardId)),
-  ]);
-  if ((titles || bodies || spans) && $("dashDlg").open) { renderUpdates(); renderStory(); }
-}
-
 //: how much of a lease is left — "8m", or "expired" once it has run out. `age()` is
 //: relative-to-NOW in the past tense and reports a future stamp as a negative, which is why
 //: this is its own line rather than a call to it.
@@ -7888,54 +7443,105 @@ function leaseLeft(expiresAt) {
   return ms <= 0 ? "expired" : fmtDuration(ms);
 }
 
-/* Every agent holding a live lease, in ONE row, each animated in its own hue. `_claim` is the
-   only honest source: an assignee says who SHOULD work the card, a claim says who IS. */
-async function renderActiveRuns() {
-  const running = dashCards.filter(c => (c.ext || {})._claim);
+/* Every agent holding a live lease, grouped by board. `_claim` is the only honest source: an
+   assignee says who SHOULD work the card, a claim says who IS. */
+function runTileHtml(c) {
+  const owner = String(c.ext._claim.owner);
+  const who = owner.split(":").pop();
+  const run = sessionRun(c.ext, who), where = runWhere(run);
+  // straight into the running agent's SESSION LOG — the tile answers "what is it doing right now"
+  return `<div class="runTile" style="--chip-h:${agentHue(who)}"
+               title="${esc(who)}${run.model ? ` · ${esc(run.model)}${where ? ` (${esc(where)})` : ""}` : ""} — lease until ${new Date(c.ext._claim.expires_at).toLocaleTimeString()}"
+               onclick="$('dashDlg').close();openCard('${esc(c.id)}',{tab:'session',role:'worker'})">
+    <span class="agentAnim" data-actor="${esc(owner)}" hidden></span>
+    <div class="rtBody">
+      <div class="rtWho">${esc(who)}${run.model ? ` <span class="runModel">${esc(run.model)}</span>` : ""} <span class="rtVerb" data-actor="${esc(owner)}"></span></div>
+      <div class="rtTitle">${esc(c.title)}</div>
+      <div class="rtLease">lease ${esc(leaseLeft(c.ext._claim.expires_at))}</div>
+    </div>
+  </div>`;
+}
+
+function renderActiveRuns() {
+  const running = fleet.running;
   const host = $("dashRuns");
   $("dashRunsCount").innerHTML = running.length
     ? `<span class="cdot pulse"></span>${running.length} running`
     : "";
+  // stop the rotation timers of the tiles we're about to replace — setInterval on a detached node
+  // fires forever otherwise, and this section re-renders on every feed tick
+  for (const el of host.querySelectorAll(".rtVerb")) el._verbTimer && clearInterval(el._verbTimer);
   if (!running.length) {
-    host.innerHTML = `<div class="emptyRuns">Nothing running — no worker holds a lease.</div>`;
+    host.innerHTML = `<div class="emptyRuns">Nothing running. No worker holds a lease on the boards shown here.</div>`;
     return;
   }
-  const rows = running.map(c => {
-    const owner = String(c.ext._claim.owner);
-    const who = owner.split(":").pop();
-    // the MODEL this run is on, when the dispatcher stamped one — "prepare" names the role,
-    // and "which model is actually working" was unanswerable from the whole page
-    const run = sessionRun(c.ext, who), where = runWhere(run);
-    // straight into the running agent's SESSION LOG — the tile exists to answer "what is it doing
-    // right now", and the report tab (the default) cannot answer that. `worker` is the claim
-    // holder's own transcript; a bound engineer session is a different role, reachable from the tab.
-    return `<div class="runTile" style="--chip-h:${agentHue(who)}"
-                 title="${esc(who)}${run.model ? ` · ${esc(run.model)}${where ? ` (${esc(where)})` : ""}` : ""} — lease until ${new Date(c.ext._claim.expires_at).toLocaleTimeString()}"
-                 onclick="$('dashDlg').close();openCard('${esc(c.id)}',{tab:'session',role:'worker'})">
-      <span class="agentAnim" data-actor="${esc(owner)}" hidden></span>
-      <div class="rtBody">
-        <div class="rtWho">${esc(who)}${run.model ? ` <span class="runModel">${esc(run.model)}</span>` : ""} <span class="rtVerb" data-actor="${esc(owner)}"></span></div>
-        <div class="rtTitle">${esc(c.title)}</div>
-        <div class="rtLease">lease ${esc(leaseLeft(c.ext._claim.expires_at))}</div>
+  const order = new Map(allBoards.map((b, i) => [b.id, i]));
+  const groups = new Map();
+  for (const c of running) {
+    const b = c.ext._board || { id: "", name: "?" };
+    if (!groups.has(b.id)) groups.set(b.id, { board: b, cards: [] });
+    groups.get(b.id).cards.push(c);
+  }
+  host.innerHTML = [...groups.values()]
+    .sort((x, y) => (order.get(x.board.id) ?? 1e9) - (order.get(y.board.id) ?? 1e9))
+    .map(g => `<div class="runGroup">
+      <div class="runGroupHead">
+        <button type="button" class="runGroupName" data-board="${esc(g.board.id)}" title="open this board">${esc(g.board.name)}</button>
+        <span class="dashColNote">${g.cards.length} running</span>
       </div>
-    </div>`;
-  }).join("");
-  // stop the rotation timers of the tiles we're about to replace — setInterval on a detached node
-  // fires forever otherwise, and this row re-renders on every feed tick
-  for (const el of host.querySelectorAll(".rtVerb")) el._verbTimer && clearInterval(el._verbTimer);
-  host.innerHTML = rows;
-  // the SVGs are fetched (and cached), so paint them after the row exists
+      <div class="runGrid">${g.cards.map(runTileHtml).join("")}</div>
+    </div>`).join("");
+  for (const el of host.querySelectorAll(".runGroupName")) {
+    el.onclick = () => { $("dashDlg").close(); selectBoard(el.dataset.board); };
+  }
+  // the SVGs are fetched (and cached), so paint them after the tiles exist
   for (const el of host.querySelectorAll(".agentAnim")) {
     paintAgentAnim(el, el.dataset.actor, el.closest(".runTile").title);
   }
   for (const el of host.querySelectorAll(".rtVerb")) paintAgentVerb(el, el.dataset.actor);
 }
 
+/* Which boards the dashboard covers. An unticked board leaves RUNNING, NEEDS YOU and the header
+   counts alike, so the badge never counts something the dashboard will not show. */
+function renderDashScope() {
+  const skip = dashExcluded();
+  const shown = allBoards.filter(b => !skip.has(b.id)).length;
+  $("dashScope").textContent = shown === allBoards.length
+    ? "every board" : `${shown} of ${allBoards.length} boards`;
+  let html = "";
+  for (const g of BOARD_GROUPS) {
+    const mine = allBoards.filter(b => boardKind(b).group === g);
+    if (!mine.length) continue;
+    html += `<div class="bmGroup">${g}</div>` + mine.map(b => `<label>
+      <input type="checkbox" data-board="${esc(b.id)}"${skip.has(b.id) ? "" : " checked"}>
+      <span>${esc(b.name)}</span>${boardSite(boardKind(b))}</label>`).join("");
+  }
+  const menu = $("dashBoardsMenu");
+  menu.innerHTML = html;
+  for (const el of menu.querySelectorAll("input")) {
+    el.onchange = () => {
+      const next = dashExcluded();
+      el.checked ? next.delete(el.dataset.board) : next.add(el.dataset.board);
+      prefSet(DASH_EXCLUDE_KEY, [...next]);
+      renderDashScope();
+      loadFleet();
+    };
+  }
+}
+function toggleDashBoards(open) {
+  $("dashBoardsMenu").hidden = !open;
+  $("dashBoardsBtn").setAttribute("aria-expanded", String(open));
+}
+$("dashBoardsBtn").onclick = () => toggleDashBoards($("dashBoardsMenu").hidden);
+$("dashDlg").addEventListener("click", ev => {
+  if (!ev.target.closest(".dashBoards")) toggleDashBoards(false);
+});
+
 function renderDash() {
+  renderDashScope();
   renderActiveRuns();
   renderAttnRail();
-  if (feedEvents.length) { renderUpdates(); renderStory(); }   // no blank flash on reopen
-  loadFeed();
+  loadFleet();
 }
 $("dashBtn").onclick = () => { renderDash(); $("dashDlg").showModal(); writeRoute(); };
 $("dashClose").onclick = () => { $("dashDlg").close(); writeRoute(); };
@@ -11136,6 +10742,7 @@ function spWireResize(situation) {
     await loadMeta();
     await loadBoards();
     await refresh();
+    loadFleet();
     await applyRoute();   // reopen the card / tab / session you were on before the refresh
   }
   catch (e) { toast(e.message); }
