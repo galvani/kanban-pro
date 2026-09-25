@@ -156,3 +156,35 @@ def test_a_need_closed_only_in_prose_is_refused(text: str) -> None:
         assert {n["id"]: n["status"] for n in _rows(card, "needs")}["q"] == "known"
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["none — all declared checks passed; no open questions.", "nothing", "None.", "n/a",
+     "no needs", "nothing needed from anyone — the contract is complete"],
+)
+def test_a_need_that_says_there_is_none_is_stored_none(text: str) -> None:
+    """An agent filling the section wrote these as rows; stored open, each one sat on Jan's
+    desk as a blank ask with a Resolve button."""
+    async def run() -> None:
+        backend = _stack()
+        card = await _card(backend)
+        card = await record_work_report(backend, card.id, "needs", {"id": "n1", "text": text})
+        assert _rows(card, "needs")[0]["status"] == "none"
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["None of the fixtures load; seed the brands table", "Nothing renders on /admin until the "
+     "API is up", "no-reply address for the mailer", "n/a-rated stock images"],
+)
+def test_a_real_need_that_starts_with_none_stays_open(text: str) -> None:
+    async def run() -> None:
+        backend = _stack()
+        card = await _card(backend)
+        card = await record_work_report(backend, card.id, "needs", {"id": "n1", "text": text})
+        assert _rows(card, "needs")[0].get("status", "open") == "open"
+
+    asyncio.run(run())

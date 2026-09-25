@@ -4207,7 +4207,7 @@ function taskVerdict(card) {
   const wr = ext.work_report || {};
   const settled = ((wr.questions || []).length || (wr.needs || []).length)
     && !(wr.questions || []).some(isOpenQuestion) && !(wr.needs || []).some(isOpenNeed);
-  if (gate && !ext._claim && settled)
+  if (gate && !ext._claim && settled && /answer|question/i.test(String(gate)))
     return { rank: 2, label: "answered", group: "stuck", h: 60, act: false, quiet: false,
              text: "Answered — nothing is open on this card and nothing moved it out of "
                    + `${col.name || "this lane"}.`,
@@ -5128,9 +5128,12 @@ const isOpenQuestion = q => !!q && !q.answer
    "Waiting on you — your answer" on the one question he had already answered. */
 /* Needs close on the plan vocabulary too; "known" is a need anyone can meet, not one only a human can. */
 const NEED_CLOSED = new Set([...QUESTION_CLOSED, "done", "closed", "satisfied", "known"]);
+// a need whose text says there is none is a filled-in section, not an ask — mirrors
+// _NOTHING_NEEDED in core/work_report.py, which stores new ones as status none
+const NOTHING_NEEDED = /^\W*(none|nothing|n\/a|no (open )?needs?|nothing (is )?needed)(\W*$|\s*[—–:;.,(]|\s+-|\s+needed\b)/i;
 const isOpenNeed = n => !!n && !n.answer
   && !NEED_CLOSED.has(String(n.status || "").toLowerCase())
-  && !!(n.need || n.text);
+  && !!(n.need || n.text) && !NOTHING_NEEDED.test(String(n.need || n.text));
 /* Who a need waits on. Unnamed means a human, the same reading a question gets. */
 const needActor = n => String((n && (n.for_actor || n.needed_from)) || "");
 /* WHO an ask is on. Unnamed, `human`, or anything naming Jan is his; `human:adam`, `human:ivo`

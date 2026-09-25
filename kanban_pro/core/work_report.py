@@ -336,6 +336,13 @@ NEED_STATUSES = frozenset({"open"}) | NEED_CLOSED
 # A need that opens with a closed word but carries no closed status is closed only in prose;
 # the board reads the status and would page a human for it.
 _PROSE_CLOSED = re.compile(r"^\W*(resolved|satisfied|done|closed)\b", re.IGNORECASE)
+# A need that says there is none — "none — all checks passed", "nothing", "n/a" — is an agent
+# filling the section, not an ask; stored open, it put a blank item on Jan's desk.
+# Mirrors NOTHING_NEEDED in api/board.html.
+_NOTHING_NEEDED = re.compile(
+    r"^\W*(none|nothing|n/a|no (open )?needs?|nothing (is )?needed)(\W*$|\s*[—–:;.,(]|\s+-|\s+needed\b)",
+    re.IGNORECASE,
+)
 
 
 def _status_of(row: Mapping[str, object]) -> str:
@@ -378,6 +385,8 @@ def _canonical_row(section: str, old: Mapping[str, object], row: dict[str, Any])
             )
         if row.get("resolution") or status in NEED_RESOLVED:
             status = "resolved"
+        elif status in ("", "open") and _NOTHING_NEEDED.match(str(row.get("text") or "")):
+            status = "none"
         elif status in ("", "open") and _PROSE_CLOSED.match(str(row.get("text") or "")):
             raise Conflict(
                 f"need {row.get('id')!r} says it is closed in its text but its status is open; "
