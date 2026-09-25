@@ -100,6 +100,13 @@ class TicketRow(BaseModel):
     not_whitelisted: bool = False
     fully_logged: bool = False
     mirrors: list[str] = Field(default_factory=list)
+    #: Jan's human time on the ticket since tracking began, confirmed or not — what the logged
+    #: total (everyone, all time) is judged against
+    tracked_all_minutes: int | None = None
+    #: ok | under | over, by the proposal rule's own bounds; None while Jira is unread
+    log_verdict: str | None = None
+    log_low_minutes: int | None = None
+    log_high_minutes: int | None = None
 
 
 class WorklogSummary(BaseModel):
@@ -156,6 +163,56 @@ def confirm_day(worklog_url: str, day: str) -> dict[str, Any]:
     with urllib.request.urlopen(req, timeout=5.0) as resp:
         data: dict[str, Any] = json.loads(resp.read().decode())
         return data
+
+
+#: how far back "since tracking began" reaches — the worklog service is younger than this
+ALL_TIME_DAYS = 180
+_ALL_TIME_TTL_S = 300.0
+_all_time_cache: dict[str, tuple[float, dict[str, int]]] = {}
+
+
+async def tracked_all_time(worklog_url: str) -> dict[str, int]:
+    """Jan's tracked minutes per ticket over the last ALL_TIME_DAYS, confirmed or not. Read
+    day by day: the service's per-ticket summary re-derives every day on each call and takes
+    tens of seconds, a day read takes milliseconds."""
+    hit = _all_time_cache.get(worklog_url)
+    if hit and time.monotonic() - hit[0] < _ALL_TIME_TTL_S:
+        return hit[1]
+    dates = window_dates(ALL_TIME_DAYS)
+    days = build_days(dates, await fetch_days(worklog_url, dates))
+    totals = {k: minutes for k, (minutes, _) in tracked_by_ticket(days).items()}
+    _all_time_cache[worklog_url] = (time.monotonic(), totals)
+    return totals
+
+
+#: logged within this many minutes of the rule's bounds still fits — Jira rounds to quarters
+LOG_SLACK_MINUTES = 15
+
+
+def log_verdict(
+    *,
+    jira_estimate: int | None,
+    our_estimate: int | None,
+    tracked: int,
+    logged_total: int | None,
+) -> tuple[str | None, int | None, int | None]:
+    """-> (ok | under | over, low, high): the logged total against the range the proposal rule
+    would have allowed — the estimate when tracked stayed within it, anything from the
+    estimate up to tracked (rounded up) when it ran over, tracked alone with no estimate."""
+    if logged_total is None:
+        return None, None, None
+    base = jira_estimate if jira_estimate else our_estimate
+    if base is None:
+        low = high = round_up_15(tracked)
+    elif tracked <= base:
+        low = high = base
+    else:
+        low, high = base, round_up_15(tracked)
+    if logged_total > high + LOG_SLACK_MINUTES:
+        return "over", low, high
+    if logged_total < low - LOG_SLACK_MINUTES:
+        return "under", low, high
+    return "ok", low, high
 
 
 async def fetch_days(worklog_url: str, days: list[str]) -> dict[str, dict[str, Any] | None]:

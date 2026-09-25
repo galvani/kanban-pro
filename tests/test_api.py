@@ -1255,6 +1255,7 @@ def _stub_worklog_days(monkeypatch, entries_by_date: dict[str, list[dict[str, ob
     from kanban_pro.core import worklog as worklog_core
 
     monkeypatch.setattr(worklog_core.urllib.request, "urlopen", fake_urlopen)
+    worklog_core._all_time_cache.clear()
 
 
 def _stub_codehost_cli(monkeypatch, handler) -> None:  # type: ignore[no-untyped-def]
@@ -1784,8 +1785,11 @@ def test_worklog_confirm_forwards_the_day_and_refuses_the_future(monkeypatch) ->
     from kanban_pro.core import worklog as worklog_core
 
     sent: list[str] = []
-    monkeypatch.setattr(worklog_core, "confirm_day",
-                        lambda url, day: sent.append(day) or {"date": day, "entries": []})
+    monkeypatch.setattr(
+        worklog_core,
+        "confirm_day",
+        lambda url, day: sent.append(day) or {"date": day, "entries": []},
+    )
 
     async def run() -> None:
         async with _client(_stack()) as c:
@@ -1821,7 +1825,91 @@ def test_a_day_the_service_holds_confirmed_is_marked_so() -> None:
 
     days = worklog_core.build_days(
         ["2026-09-24", "2026-09-25"],
-        {"2026-09-24": {"confirmed": True, "entries": []},
-         "2026-09-25": {"confirmed": False, "entries": []}},
+        {
+            "2026-09-24": {"confirmed": True, "entries": []},
+            "2026-09-25": {"confirmed": False, "entries": []},
+        },
     )
     assert [d.confirmed for d in days] == [True, False]
+
+
+def test_log_verdict_judges_the_logged_total_by_the_proposal_rule() -> None:
+    from kanban_pro.core.worklog import log_verdict
+
+    # a wording change estimated at ~2h, 47 min done, 2h45m logged: over
+    assert log_verdict(jira_estimate=0, our_estimate=119, tracked=47, logged_total=165) == (
+        "over",
+        119,
+        119,
+    )
+    # within the estimate the full estimate fits, and so does anything up to the rounded actual
+    assert log_verdict(jira_estimate=180, our_estimate=None, tracked=20, logged_total=180)[0] == (
+        "ok"
+    )
+    assert log_verdict(jira_estimate=180, our_estimate=None, tracked=356, logged_total=300)[0] == (
+        "ok"
+    )
+    assert log_verdict(jira_estimate=180, our_estimate=None, tracked=356, logged_total=120)[0] == (
+        "under"
+    )
+    # no estimate: tracked rounded up to the quarter is the whole range
+    assert log_verdict(jira_estimate=None, our_estimate=None, tracked=50, logged_total=60) == (
+        "ok",
+        60,
+        60,
+    )
+    assert log_verdict(jira_estimate=90, our_estimate=None, tracked=10, logged_total=None) == (
+        None,
+        None,
+        None,
+    )
+
+
+def test_worklog_judges_logged_against_all_time_tracked(monkeypatch) -> None:
+    asyncio.run(_worklog_judges_logged_against_all_time_tracked(monkeypatch))
+
+
+async def _worklog_judges_logged_against_all_time_tracked(monkeypatch) -> None:
+    """20 min tracked in the window, 5h tracked since tracking began, 5h logged, estimate 3h:
+    the window alone would call it over-logged; all time it fits."""
+    from kanban_pro.core import worklog as worklog_core
+
+    backend = _stack()
+    dates = worklog_core.window_dates(3)
+    earlier = worklog_core.window_dates(90)[0]
+    _stub_worklog_days(
+        monkeypatch,
+        {
+            dates[-1]: [{"ticket": "AIR-1", "kind": "ticket", "minutes": 20}],
+            earlier: [{"ticket": "AIR-1", "kind": "ticket", "minutes": 280}],
+        },
+    )
+
+    def cli(args: list[str]) -> tuple[int, str, str]:
+        if args[0] == "my-worklogs":
+            return 0, json.dumps({"rows": [], "tickets": [], "totals_by_day": {}}), ""
+        if args[0] == "ticket-time":
+            return (
+                0,
+                json.dumps(
+                    {
+                        "key": "AIR-1",
+                        "summary": "long one",
+                        "estimate_minutes": 180,
+                        "logged_minutes": 300,
+                        "date": dates[-1],
+                    }
+                ),
+                "",
+            )
+        raise AssertionError(f"unexpected CLI call {args}")
+
+    _stub_codehost_cli(monkeypatch, cli)
+    async with _client(backend) as client:
+        out = (await client.get("/api/worklog?days=3")).json()
+
+    row = next(r for r in out["tickets"] if r["key"] == "AIR-1")
+    assert row["tracked_minutes"] == 20
+    assert row["tracked_all_minutes"] == 300
+    assert row["log_verdict"] == "ok"
+    assert (row["log_low_minutes"], row["log_high_minutes"]) == (180, 300)

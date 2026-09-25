@@ -2182,6 +2182,7 @@ def create_app(
                 if c_cd["estimate"] is None:
                     c_cd["estimate"] = o_cd["estimate"]
         universe = [k for k in universe if k not in pairs]
+        all_time = await worklog_core.tracked_all_time(worklog_url)
 
         rows: list[worklog_core.TicketRow] = []
         for key in universe:
@@ -2255,6 +2256,18 @@ def create_app(
                     fully_logged=fully_logged,
                     mirrors=sorted(mirrors_of.get(key, [])),
                 )
+            )
+        for r in rows:
+            own = all_time.get(r.key)
+            if own is not None:
+                r.tracked_all_minutes = own + sum(all_time.get(m) or 0 for m in r.mirrors)
+            r.log_verdict, r.log_low_minutes, r.log_high_minutes = worklog_core.log_verdict(
+                jira_estimate=r.jira_estimate_minutes,
+                our_estimate=r.our_estimate_minutes,
+                tracked=r.tracked_all_minutes
+                if r.tracked_all_minutes is not None
+                else r.tracked_minutes,
+                logged_total=r.jira_minutes_total,
             )
         rows.sort(
             key=lambda r: (

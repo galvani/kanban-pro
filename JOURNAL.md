@@ -1,5 +1,23 @@
 # kanban-pro — Journal
 
+## 2026-09-25 — worklog: a "Logged vs done" tab that finds over-logged tickets
+
+Jan wanted to see, for the tickets he worked recently, Jira's logged total against the estimate
+and the time really spent, coloured green/blue/red, so he could find worklogs that are out of
+proportion: a wording change logged at hours. The worklog dialog now has a To log | Logged vs
+done switch (per-user pref `worklog_tab`). Each ticket that has time in Jira gets two bars,
+logged and done, over a pale band showing the range the proposal rule would have logged. The
+bar is coloured by `log_verdict` (fits / under-logged / over-logged, 15 min slack), and
+over-logged tickets sort to the top, worst first.
+The verdict lives in `core/worklog.log_verdict`, so it uses the same bounds as the proposal.
+"Done" must be all-time, because Jira's total is: the 14-day window alone called AIR-3106
+over-logged when Jan had tracked 7h on it. The worklog service's `/summary?ticket=` re-derives
+every day on each call and took 43 s per ticket. Firing one per row starved the service, and
+the page's own `/day` reads timed out, which dropped 26 of 29 rows. All-time tracked is
+now summed from `/day` reads over 180 days, cached for 5 minutes.
+Known limit: Jira's total is everyone's, all time, so a team ticket that predates tracking
+(AIR-2609, the Strapi upgrade) reads as over-logged.
+
 ## 2026-09-25 — the worklog view gets its own verde thread, and 1d/7d windows
 
 Jan wanted to talk about the worklog the way he talks from the board and card views: whether

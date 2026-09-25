@@ -2138,6 +2138,36 @@
   .wlLegend span { display: inline-flex; align-items: center; gap: 6px; }
   .wlLegend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
   .wlSplit { flex: 1; min-height: 0; display: flex; }
+  #wlTabSeg { margin-left: auto; }
+  #wlTabSeg + .wlWinSeg { margin-left: 0; }
+  .wlaCounts { display: flex; flex-wrap: wrap; gap: 18px; font-size: 14px; }
+  .wlaCount { display: inline-flex; align-items: center; gap: 7px; }
+  .wlaCount::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--v); }
+  .wlaCount b { font-size: 22px; }
+  .wlSub { margin-top: 8px; font-size: 12px; line-height: 1.5; color: var(--dim); max-width: 110ch; }
+  .wlaList { padding: 6px 22px 26px; }
+  .wlaRow { display: grid; grid-template-columns: minmax(200px, 28%) minmax(0, 1fr) 210px; gap: 8px 22px;
+            align-items: center; padding: 12px 0; border-bottom: 1px solid oklch(0.26 0.01 260); }
+  .wlaKey { font-family: var(--mono); font-size: 12px; font-weight: 700; color: oklch(0.8 0.09 250); }
+  a.wlaKey:hover { color: var(--accent); }
+  .wlaSum { font-size: 12.5px; line-height: 1.35; margin-top: 2px; display: -webkit-box;
+            -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .wlaBars { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .wlaBar { display: grid; grid-template-columns: 46px minmax(0, 1fr) 62px; align-items: center; gap: 8px; }
+  .wlaLbl { font-size: 11px; color: var(--dim); text-align: right; }
+  .wlaVal { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text); }
+  .wlaTrack { position: relative; height: 10px; }
+  .wlaFill { position: absolute; left: 0; top: 1px; bottom: 1px; border-radius: 0 4px 4px 0; min-width: 2px; }
+  .wlaFill.done { background: oklch(0.62 0.02 260); }
+  .wlaBand { position: absolute; top: -2px; bottom: -2px; border-radius: 3px;
+             background: oklch(0.8 0.02 260 / 0.14); border: 1px dashed oklch(0.75 0.02 260 / 0.55); }
+  .wlaVerdict { font-size: 12px; line-height: 1.45; }
+  .wlaPill { display: inline-block; padding: 1px 8px; border-radius: 5px; font-size: 10.5px; font-weight: 800;
+             color: oklch(0.2 0.02 260); background: var(--v); margin-bottom: 3px; }
+  .wlaDim { color: var(--dim); font-size: 11px; }
+  @media (max-width: 760px) {
+    .wlaRow { grid-template-columns: minmax(0, 1fr); }
+  }
   .wlBody { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; }
   .wlChat { flex: none; width: min(480px, 38%); display: flex; flex-direction: column; min-height: 0;
             border-left: 1px solid oklch(0.29 0.012 260); background: oklch(0.195 0.012 260); }
@@ -2331,6 +2361,10 @@
     <div>
       <div class="dashTitle">Worklog</div>
       <div class="dashSub">what you owe Jira, per ticket</div>
+    </div>
+    <div class="wlWinSeg" id="wlTabSeg">
+      <button type="button" data-tab="owe">To log</button>
+      <button type="button" data-tab="audit">Logged vs done</button>
     </div>
     <div class="wlWinSeg" id="wlWinSeg" title="the window this view covers">
       <button type="button" data-days="1">1d</button>
@@ -7598,6 +7632,7 @@ $("dashClose").onclick = () => { $("dashDlg").close(); writeRoute(); };
    whatever he actually has in the box, not the server's original suggestion. */
 let worklogData = null;
 let worklogWindow = prefGet("worklog_window_days", 30);
+let worklogTab = prefGet("worklog_tab", "owe");
 //: key -> {minutes, date} — Jan's own edit, kept across re-renders until Log succeeds or the
 //: dialog reloads. Not sent anywhere until he clicks Log.
 let worklogEdits = {};
@@ -7867,9 +7902,83 @@ function wireWlDayPopovers() {
   });
 }
 
+function wireWlSegs() {
+  $("wlWinSeg").querySelectorAll("button").forEach(b => {
+    b.classList.toggle("on", +b.dataset.days === worklogWindow);
+    b.onclick = () => {
+      worklogWindow = +b.dataset.days;
+      prefSet("worklog_window_days", worklogWindow);
+      loadWorklog();
+    };
+  });
+  $("wlTabSeg").querySelectorAll("button").forEach(b => {
+    b.classList.toggle("on", b.dataset.tab === worklogTab);
+    b.onclick = () => { worklogTab = b.dataset.tab; prefSet("worklog_tab", worklogTab); renderWorklog(); };
+  });
+}
+
+/* Logged vs done: every ticket in the window, the Jira total against the range the proposal rule
+   would have allowed. Over-logged first, the worst at the top — the tab exists to find those. */
+const WL_VERDICT = {
+  over:  { color: "#ef6b61", label: "over-logged" },
+  under: { color: "#6aa8ff", label: "under-logged" },
+  ok:    { color: "#4cc28d", label: "fits" },
+};
+function wlAuditRow(r) {
+  const v = WL_VERDICT[r.log_verdict];
+  const logged = r.jira_minutes_total, done = r.tracked_all_minutes ?? r.tracked_minutes;
+  const low = r.log_low_minutes, high = r.log_high_minutes;
+  const scale = Math.max(1, logged, done, high) * 1.08;
+  const pct = m => `${(100 * m / scale).toFixed(2)}%`;
+  const band = `<div class="wlaBand" style="left:${pct(low)};width:max(2px, ${pct(high - low)})"></div>`;
+  const est = r.jira_estimate_minutes ? `Jira estimate ${wlDur(r.jira_estimate_minutes)}`
+    : r.our_estimate_minutes ? `our estimate ${wlDur(r.our_estimate_minutes)}` : "no estimate";
+  const why = r.log_verdict === "over" ? `${wlDur(logged - high)} past ${wlDur(high)}`
+    : r.log_verdict === "under" ? `${wlDur(low - logged)} short of ${wlDur(low)}`
+    : low === high ? `${wlDur(low)} fits` : `${wlDur(low)}–${wlDur(high)} fits`;
+  const key = r.url ? `<a class="wlaKey" href="${esc(r.url)}" target="_blank" rel="noopener" title="open in Jira to adjust the worklog">${esc(r.key)}</a>`
+    : `<span class="wlaKey">${esc(r.key)}</span>`;
+  return `<div class="wlaRow" style="--v:${v.color}">
+    <div class="wlaWho">${key}<div class="wlaSum">${esc(r.summary || "")}</div></div>
+    <div class="wlaBars">
+      <div class="wlaBar" title="logged in Jira by everyone, all time"><span class="wlaLbl">logged</span>
+        <div class="wlaTrack">${band}<div class="wlaFill" style="width:${pct(logged)};background:var(--v)"></div></div>
+        <span class="wlaVal">${wlDur(logged)}</span></div>
+      <div class="wlaBar" title="your tracked time on this ticket since tracking began"><span class="wlaLbl">done</span>
+        <div class="wlaTrack">${band}<div class="wlaFill done" style="width:${pct(done)}"></div></div>
+        <span class="wlaVal">${wlDur(done)}</span></div>
+    </div>
+    <div class="wlaVerdict">
+      <span class="wlaPill">${v.label}</span>
+      <div>${esc(why)}</div>
+      <div class="wlaDim">${esc(est)}${r.agent_minutes ? ` · agents ${wlDur(r.agent_minutes)}` : ""}</div>
+    </div>
+  </div>`;
+}
+function renderWorklogAudit() {
+  const d = worklogData;
+  const judged = (d.tickets || []).filter(r => r.log_verdict && r.jira_minutes_total > 0);
+  const rank = r => r.log_verdict === "over" ? [0, -(r.jira_minutes_total - r.log_high_minutes)]
+    : r.log_verdict === "under" ? [1, -(r.log_low_minutes - r.jira_minutes_total)] : [2, 0];
+  judged.sort((a, b) => { const x = rank(a), y = rank(b); return x[0] - y[0] || x[1] - y[1] || a.key.localeCompare(b.key); });
+  const n = k => judged.filter(r => r.log_verdict === k).length;
+  const unjudged = (d.tickets || []).length - judged.length;
+  $("wlBody").innerHTML = `<div class="wlHeadline">
+      <div class="wlaCounts">${["over", "under", "ok"].map(k =>
+        `<span class="wlaCount" style="--v:${WL_VERDICT[k].color}"><b>${n(k)}</b> ${WL_VERDICT[k].label}</span>`).join("")}</div>
+      <div class="wlSub">Every ticket you worked in the last ${d.days_requested} days that has time in Jira. <b>logged</b> is Jira's total for the
+        ticket (everyone, all time); <b>done</b> is your tracked time since tracking began; the pale band is what the
+        proposal rule would log. A key opens the ticket in Jira, where the worklog is adjusted.${
+        unjudged ? ` ${unjudged} ticket${unjudged === 1 ? "" : "s"} with nothing in Jira yet ${unjudged === 1 ? "is" : "are"} on To log.` : ""}</div>
+    </div>
+    <div class="wlaList">${judged.map(wlAuditRow).join("") || `<div class="wlDone">nothing logged in Jira for this window</div>`}</div>`;
+}
+
 function renderWorklog() {
   const d = worklogData;
   if (!d) return;
+  wireWlSegs();
+  if (worklogTab === "audit") { renderWorklogAudit(); return; }
   const days = d.days || [];
   const maxTotal = Math.max(1, ...days.map(x => x.ticket_minutes + x.project_minutes + x.unattributed_minutes));
   const maxLogged = Math.max(1, ...days.map(x => x.logged_minutes));
@@ -7918,16 +8027,6 @@ function renderWorklog() {
 
   $("wlBody").innerHTML = `${headline}${strip}<div class="wlTickets">${ticketsHtml}${collapsedHtml}</div>`;
 
-  $("wlWinSeg")
-    .querySelectorAll("button")
-    .forEach(b => {
-      b.classList.toggle("on", +b.dataset.days === worklogWindow);
-      b.onclick = () => {
-        worklogWindow = +b.dataset.days;
-        prefSet("worklog_window_days", worklogWindow);
-        loadWorklog();
-      };
-    });
   const toggle = $("wlCollapsedToggle");
   if (toggle) toggle.onclick = () => { $("wlCollapsedList").hidden = !$("wlCollapsedList").hidden; };
   const filterBtn = $("wlFilterDecisions");
