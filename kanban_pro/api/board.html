@@ -2116,7 +2116,10 @@
   .wlSeg.unattr { background: oklch(0.38 0.01 260); }
   .wlLoggedTick { position: absolute; left: 0; right: 0; height: 2px; background: var(--ok);
                   box-shadow: 0 0 0 1px oklch(0.75 0.14 150 / 0.5); z-index: 2; }
-  .wlDayLbl { font-size: 9px; color: var(--dim); margin-top: 5px; white-space: nowrap; }
+  .wlDayLbl { font-size: 9px; color: var(--dim); margin-top: 5px; white-space: nowrap; text-align: center; line-height: 1.25; }
+  .wlWd { display: block; font-size: 9.5px; font-weight: 700; color: oklch(0.72 0.01 260); }
+  .wlDay.wkend .wlWd { color: oklch(0.72 0.1 30); }
+  .wlDay.wkend .wlBar { opacity: 0.8; }
   .wlDayLbl.wlConfirmed { color: var(--ok); }
   .wlDayLbl.wlConfirmed::after { content: "✓"; margin-left: 1px; }
   .wlConfirmBtn { margin-top: 8px; width: 100%; padding: 5px 10px; border-radius: 7px; cursor: pointer;
@@ -2242,6 +2245,27 @@
                  background: oklch(0.2 0.012 260); font-size: 12.5px; color: var(--dim); cursor: pointer; }
   .wlCollapsed:hover { border-color: var(--border-hi); color: var(--text); }
   .wlCollapsedList { margin-top: 10px; }
+  .wlWork { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 11.5px; }
+  .wlWorkPill { padding: 1px 8px; border-radius: 5px; font-size: 10.5px; font-weight: 800; }
+  .wlWorkPill.fin { background: oklch(0.72 0.14 150); color: oklch(0.2 0.03 150); }
+  .wlWorkPill.open { background: oklch(0.78 0.14 75); color: oklch(0.22 0.04 75); }
+  .wlWorkPill.new { background: oklch(0.4 0.02 260); color: oklch(0.9 0.01 260); }
+  .wlWorkJira { color: oklch(0.8 0.02 260); }
+  .wlCardAt { color: var(--dim); border: 0; background: none; padding: 0; font: inherit; cursor: pointer;
+              text-decoration: underline dotted; text-underline-offset: 3px; }
+  .wlCardAt:hover { color: var(--accent); }
+  .wlaAdjustBtn { margin-top: 6px; }
+  .wlaAdjust { grid-column: 1 / -1; padding: 8px 12px; border-radius: 8px; background: oklch(0.2 0.012 260);
+               border: 1px solid oklch(0.3 0.01 260); display: flex; flex-direction: column; gap: 5px; }
+  .wlaDay { display: grid; grid-template-columns: 110px 64px 120px 64px minmax(0, 1fr); gap: 10px;
+            align-items: center; font-size: 12.5px; }
+  .wlaNow { font-variant-numeric: tabular-nums; }
+  .wlaInput { background: oklch(0.17 0.012 260); color: var(--text); border: 1px solid oklch(0.34 0.01 260);
+              border-radius: 6px; padding: 3px 7px; font: inherit; }
+  .wlaStaged { font-size: 11px; color: oklch(0.8 0.1 250); }
+  .wlaNote { color: var(--dim); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wlCardAt.running { color: oklch(0.82 0.13 150); }
+  .wlaWho .wlWork { margin-top: 4px; }
   .wlOffList { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .wlOffKey { font-size: 12px; color: var(--dim); padding: 2px 10px; border-radius: 20px;
               border: 1px solid oklch(0.32 0.01 260); }
@@ -7701,13 +7725,24 @@ function wlBaseline(row) {
   return { minutes: 0, date: (worklogData || {}).until || "" };
 }
 function wlChosen(row) {
-  return worklogEdits[row.key] || wlDraft()[row.key] || (row.needs_decision ? null : wlBaseline(row));
+  return worklogEdits[row.key] || wlDraftOwe(row.key) || (row.needs_decision ? null : wlBaseline(row));
 }
 
 /* The draft: worklog changes staged per ticket ({key: {minutes, date}}), nothing sent to Jira
    until Publish. A per-user pref, so a half-reviewed batch survives a reload or another machine. */
 const WL_DRAFT_KEY = "worklog_draft";
-const wlDraft = () => prefGet(WL_DRAFT_KEY, {});
+//: id -> {key, date, minutes, src}; id is `${key}@${date}`. An older draft keyed by ticket alone
+//: reads as the To log entry for that ticket.
+function wlDraft() {
+  const out = {};
+  for (const [id, v] of Object.entries(prefGet(WL_DRAFT_KEY, {}))) {
+    const e = v.key ? v : { key: id, date: v.date, minutes: v.minutes, src: "owe" };
+    out[`${e.key}@${e.date}`] = e;
+  }
+  return out;
+}
+//: the To log entry staged for a ticket, whatever day it was put on
+const wlDraftOwe = key => Object.values(wlDraft()).find(e => e.key === key && e.src === "owe");
 function wlDraftSave(next) {
   prefSet(WL_DRAFT_KEY, Object.keys(next).length ? next : null);
   renderWorklog();
@@ -7715,36 +7750,42 @@ function wlDraftSave(next) {
 function wlDraftBar() {
   const items = Object.entries(wlDraft());
   if (!items.length) return "";
-  const total = items.reduce((s, [, v]) => s + v.minutes, 0);
+  const total = items.reduce((s, [, v]) => s + (v.src === "adjust" ? 0 : v.minutes), 0);
   return `<div class="wlDraftBar">
     <div class="wlDraftHead">
-      <b>Draft</b><span>${items.length} change${items.length === 1 ? "" : "s"} · ${wlDur(total)} · nothing sent to Jira yet</span>
+      <b>Draft</b><span>${items.length} change${items.length === 1 ? "" : "s"}${total ? ` · ${wlDur(total)} new` : ""} · nothing sent to Jira yet</span>
       <button type="button" class="cdBtn" id="wlDraftDiscard">Discard all</button>
       <button type="button" class="wlLogBtn" id="wlDraftPublish">Publish ${items.length} to Jira</button>
     </div>
-    <div class="wlDraftItems">${items.map(([key, v]) => `<span class="wlDraftItem">
-      <b>${esc(key)}</b> ${esc(wlDur(v.minutes))} on ${esc(v.date)}
-      <button type="button" class="wlDraftDrop" data-key="${esc(key)}" title="take this one out of the draft">×</button></span>`).join("")}</div>
+    <div class="wlDraftItems">${items.map(([id, v]) => `<span class="wlDraftItem">
+      <b>${esc(v.key)}</b> ${v.src === "adjust" && v.was != null ? `${esc(wlDur(v.was))} → ` : ""}${esc(wlDur(v.minutes))} on ${esc(v.date)}
+      <button type="button" class="wlDraftDrop" data-id="${esc(id)}" title="take this one out of the draft">×</button></span>`).join("")}</div>
   </div>`;
 }
 function wireWlDraftBar() {
   const bar = $("wlBody").querySelector(".wlDraftBar");
   if (!bar) return;
   bar.querySelectorAll(".wlDraftDrop").forEach(b => {
-    b.onclick = () => { const next = { ...wlDraft() }; delete next[b.dataset.key]; delete worklogEdits[b.dataset.key]; wlDraftSave(next); };
+    b.onclick = () => {
+      const next = wlDraft(), gone = next[b.dataset.id];
+      delete next[b.dataset.id];
+      if (gone && gone.src === "owe") delete worklogEdits[gone.key];
+      wlDraftSave(next);
+    };
   });
   $("wlDraftDiscard").onclick = () => {
     if (!confirm("Discard every change in the draft? Nothing was sent to Jira, so nothing there changes.")) return;
-    for (const k of Object.keys(wlDraft())) delete worklogEdits[k];
+    for (const v of Object.values(wlDraft())) delete worklogEdits[v.key];
     wlDraftSave({});
   };
   $("wlDraftPublish").onclick = async ev => {
     const items = Object.entries(wlDraft());
-    const lines = items.map(([k, v]) => `  ${k}: ${wlDur(v.minutes)} on ${v.date}`).join("\n");
+    const lines = items.map(([, v]) => `  ${v.key}: ${v.src === "adjust" && v.was != null ? `${wlDur(v.was)} → ` : ""}${wlDur(v.minutes)} on ${v.date}`).join("\n");
     if (!confirm(`Publish to Jira? Each line sets your worklog on that ticket for that day, replacing the day's value:\n\n${lines}`)) return;
     ev.target.disabled = true;
     const failed = [];
-    for (const [key, v] of items) {
+    for (const [id, v] of items) {
+      const key = v.key;
       try {
         const res = await api("/api/worklog/log", {
           method: "POST",
@@ -7752,7 +7793,7 @@ function wireWlDraftBar() {
           body: JSON.stringify({ key, minutes: v.minutes, date: v.date }),
         });
         if (res.ok === true) {
-          const next = { ...wlDraft() }; delete next[key];
+          const next = wlDraft(); delete next[id];
           prefSet(WL_DRAFT_KEY, Object.keys(next).length ? next : null);
           delete worklogEdits[key];
         } else {
@@ -7776,14 +7817,20 @@ function wlChoiceLabel(kind, total, delta, loggedTotal) {
   return `${kind} ${wlDur(total)} (+${wlDur(delta)})`;
 }
 
+//: only the newest load may render — a slower answer for a window Jan already left must not win
+let worklogLoadSeq = 0;
 async function loadWorklog() {
+  const seq = ++worklogLoadSeq;
   $("wlBody").innerHTML = `<div class="wlHeadline">loading…</div>`;
+  let data;
   try {
-    worklogData = await api(`/api/worklog?days=${worklogWindow}`);
+    data = await api(`/api/worklog?days=${worklogWindow}`);
   } catch (e) {
-    $("wlBody").innerHTML = `<div class="wlHeadline">couldn't load the worklog — ${esc(e.message)}</div>`;
+    if (seq === worklogLoadSeq) $("wlBody").innerHTML = `<div class="wlHeadline">couldn't load the worklog — ${esc(e.message)}</div>`;
     return;
   }
+  if (seq !== worklogLoadSeq) return;
+  worklogData = data;
   renderWorklog();
 }
 
@@ -7803,9 +7850,10 @@ function wlDayCol(day, scaleMax) {
     .join("");
   const tickBottom = Math.min(126, segH(day.logged_minutes));
   const dom = new Date(`${day.date}T00:00:00`);
-  return `<div class="wlDay" data-date="${esc(day.date)}" title="${esc(day.date)}">
+  const wkend = dom.getDay() === 0 || dom.getDay() === 6;
+  return `<div class="wlDay${wkend ? " wkend" : ""}" data-date="${esc(day.date)}" title="${esc(dom.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }))}">
     <div class="wlBar">${segs}${day.logged_minutes ? `<div class="wlLoggedTick" style="bottom:${tickBottom}px"></div>` : ""}</div>
-    <div class="wlDayLbl${day.confirmed ? " wlConfirmed" : ""}" title="${day.confirmed ? "confirmed — counted on the cards' HUMAN clock" : "not confirmed — click the day to confirm it"}">${esc(String(dom.getDate()))}</div>
+    <div class="wlDayLbl${day.confirmed ? " wlConfirmed" : ""}" title="${day.confirmed ? "confirmed — counted on the cards' HUMAN clock" : "not confirmed — click the day to confirm it"}"><span class="wlWd">${esc(dom.toLocaleDateString("en-GB", { weekday: "short" }).slice(0, 2))}</span>${esc(String(dom.getDate()))}</div>
   </div>`;
 }
 
@@ -7828,13 +7876,25 @@ function wlTrackedBreakdown(row) {
   </details>`;
 }
 
+/* Is the work done? Jira's status decides (it is the customer's record); the kanban cards say
+   where the work sits on our boards and whether an agent is on it right now. */
+const wlFinished = row => row.status_category === "done";
+function wlWorkState(row) {
+  const cat = row.status_category;
+  const [cls, label] = cat === "done" ? ["fin", "finished"] : cat === "new" ? ["new", "not started"] : ["open", "not finished"];
+  const seen = new Set();
+  const cards = (row.cards || []).filter(c => { const k = `${c.board}|${c.lane}`; if (seen.has(k)) return false; seen.add(k); return true; });
+  const board = cards.slice(0, 3).map(c =>
+    `<button type="button" class="wlCardAt${c.running ? " running" : ""}" data-card="${esc(c.id)}" title="open the card">${esc(c.lane || "?")} · ${esc(c.board)}${c.running ? " · agent on it" : ""}</button>`).join("");
+  return `<div class="wlWork"><span class="wlWorkPill ${cls}">${label}</span>${
+    row.jira_status || cat ? `<span class="wlWorkJira">Jira: ${esc(row.jira_status || cat)}</span>` : ""}${board}</div>`;
+}
+
 function wlTicketRow(row) {
   const link = row.url
     ? `<a href="${esc(row.url)}" target="_blank" rel="noopener" class="wlKey">${esc(row.key)}</a>`
     : `<span class="wlKey">${esc(row.key)}</span>`;
-  const head = `<div class="wlHead2">${link}<span class="wlSummary">${esc(row.summary || row.key)}</span>${
-    row.status_category ? `<span class="wlStatus">${esc(row.status_category)}</span>` : ""
-  }${(row.mirrors || []).length ? `<span class="wlStatus" title="tracked and agent time on these tickets is counted here; the log goes to ${esc(row.key)}">includes ${esc(row.mirrors.join(", "))}</span>` : ""}</div>`;
+  const head = `<div class="wlHead2">${link}<span class="wlSummary">${esc(row.summary || row.key)}</span>${wlWorkState(row)}${(row.mirrors || []).length ? `<span class="wlStatus" title="tracked and agent time on these tickets is counted here; the log goes to ${esc(row.key)}">includes ${esc(row.mirrors.join(", "))}</span>` : ""}</div>`;
 
   const stats = `
     <div class="wlStat"><div class="wlStatLbl">jira estimate</div><div class="wlStatVal">${wlEst(row.jira_estimate_minutes)}</div></div>
@@ -7846,7 +7906,7 @@ function wlTicketRow(row) {
   let proposeHtml;
   if (row.fully_logged) {
     proposeHtml = `<div class="wlDone">fully logged — nothing owed</div>`;
-  } else if (row.needs_decision && !worklogEdits[row.key] && !wlDraft()[row.key]) {
+  } else if (row.needs_decision && !worklogEdits[row.key] && !wlDraftOwe(row.key)) {
     const dec = row.decision;
     const estLabel = wlChoiceLabel("estimate", dec.estimate_total_minutes, dec.estimate_delta_minutes, dec.logged_total_minutes);
     const actLabel = wlChoiceLabel("actual", dec.actual_total_minutes, dec.actual_delta_minutes, dec.logged_total_minutes);
@@ -7866,13 +7926,13 @@ function wlTicketRow(row) {
       </div>`;
   } else {
     const chosen = wlChosen(row);
-    const drafted = wlDraft()[row.key];
+    const drafted = wlDraftOwe(row.key);
     const same = drafted && drafted.minutes === chosen.minutes && drafted.date === chosen.date;
     const conseq =
       chosen.minutes > 0
         ? same
           ? `in the draft — Publish sets your worklog on ${row.key} for ${chosen.date} to ${wlDur(chosen.minutes)}`
-          : `adds to the draft: ${wlDur(chosen.minutes)} on ${chosen.date} — nothing reaches Jira until you publish`
+          : `adds to the draft: ${wlDur(chosen.minutes)} on ${chosen.date}${wlFinished(row) ? "" : " while the work is not finished"} — nothing reaches Jira until you publish`
         : `nothing to log`;
     proposeHtml = `
       <div class="wlProposeRow">
@@ -7885,7 +7945,7 @@ function wlTicketRow(row) {
   }
 
   const overClass = row.over_estimate ? " wlOver" : "";
-  const decisionClass = row.needs_decision && !worklogEdits[row.key] && !wlDraft()[row.key] ? " wlDecision" : "";
+  const decisionClass = row.needs_decision && !worklogEdits[row.key] && !wlDraftOwe(row.key) ? " wlDecision" : "";
   return `<div class="wlTicket${overClass}${decisionClass}">${head}${stats}
     <div class="wlProposeCol">${proposeHtml}</div>
   </div>`;
@@ -7923,7 +7983,10 @@ function wireWlTicketRows() {
       const chosen = wlChosen(row);
       if (!(chosen.minutes > 0)) return;
       delete worklogEdits[key];
-      wlDraftSave({ ...wlDraft(), [key]: { minutes: chosen.minutes, date: chosen.date } });
+      const next = wlDraft();
+      for (const [id, e] of Object.entries(next)) if (e.key === key && e.src === "owe") delete next[id];
+      next[`${key}@${chosen.date}`] = { key, date: chosen.date, minutes: chosen.minutes, src: "owe" };
+      wlDraftSave(next);
     };
   });
   wireWlDraftBar();
@@ -8021,7 +8084,7 @@ function wlAuditRow(r) {
   const key = r.url ? `<a class="wlaKey" href="${esc(r.url)}" target="_blank" rel="noopener" title="open in Jira to adjust the worklog">${esc(r.key)}</a>`
     : `<span class="wlaKey">${esc(r.key)}</span>`;
   return `<div class="wlaRow" style="--v:${v.color}">
-    <div class="wlaWho">${key}<div class="wlaSum">${esc(r.summary || "")}</div></div>
+    <div class="wlaWho">${key}<div class="wlaSum">${esc(r.summary || "")}</div>${wlWorkState(r)}</div>
     <div class="wlaBars">
       <div class="wlaBar" title="logged in Jira by everyone, all time"><span class="wlaLbl">logged</span>
         <div class="wlaTrack">${band}<div class="wlaFill" style="width:${pct(logged)};background:var(--v)"></div></div>
@@ -8034,9 +8097,56 @@ function wlAuditRow(r) {
       <span class="wlaPill">${v.label}</span>
       <div>${esc(why)}</div>
       <div class="wlaDim">${esc(est)}${r.agent_minutes ? ` · agents ${wlDur(r.agent_minutes)}` : ""}</div>
+      <button type="button" class="cdBtn wlaAdjustBtn" data-key="${esc(r.key)}">${wlAdjustOpen.has(r.key) ? "Close" : "Adjust"}</button>
     </div>
+    ${wlAdjustOpen.has(r.key) ? wlAdjustPanel(r) : ""}
   </div>`;
 }
+//: tickets whose Adjust panel is open — survives re-renders, not reloads
+const wlAdjustOpen = new Set();
+/* Jan's own worklogs on the ticket in this window, one per day, each editable into the draft.
+   log-work sets a day's value and cannot delete one, so the floor is 1 minute; time older than
+   the window or logged by someone else is named, not editable. */
+function wlAdjustPanel(r) {
+  const draft = wlDraft();
+  const mine = r.my_worklogs || [];
+  const mineTotal = mine.reduce((s, w) => s + w.minutes, 0);
+  const rest = Math.max(0, (r.jira_minutes_total || 0) - mineTotal);
+  const rows = mine.map(w => {
+    const staged = draft[`${r.key}@${w.date}`];
+    const d = new Date(`${w.date}T00:00:00`);
+    return `<div class="wlaDay">
+      <span class="wlaDate">${esc(d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }))}</span>
+      <span class="wlaNow">${wlDur(w.minutes)}</span>
+      <input type="text" class="wlaInput" data-key="${esc(r.key)}" data-date="${esc(w.date)}" data-was="${w.minutes}"
+             value="${staged ? esc(wlDur(staged.minutes)) : ""}" placeholder="new, e.g. 30m">
+      ${staged ? `<span class="wlaStaged">in draft</span>` : "<span></span>"}
+      <span class="wlaNote" title="${esc(w.comment)}">${esc(w.comment)}</span>
+    </div>`;
+  }).join("");
+  return `<div class="wlaAdjust">
+    ${rows || `<div class="wlaDim">No worklog of yours on this ticket in the last ${worklogData.days_requested} days — widen the window to reach older ones.</div>`}
+    ${rest ? `<div class="wlaDim">${wlDur(rest)} of the ${wlDur(r.jira_minutes_total)} was logged before this window or by someone else — change that in Jira.</div>` : ""}
+  </div>`;
+}
+function wireWlAudit() {
+  const body = $("wlBody");
+  body.querySelectorAll(".wlaAdjustBtn").forEach(b => {
+    b.onclick = () => { wlAdjustOpen.has(b.dataset.key) ? wlAdjustOpen.delete(b.dataset.key) : wlAdjustOpen.add(b.dataset.key); renderWorklog(); };
+  });
+  body.querySelectorAll(".wlaInput").forEach(inp => {
+    inp.onchange = () => {
+      const next = wlDraft(), id = `${inp.dataset.key}@${inp.dataset.date}`;
+      if (!inp.value.trim()) { delete next[id]; wlDraftSave(next); return; }
+      const minutes = wlParseDur(inp.value);
+      if (minutes == null || minutes < 1) { toast(`"${inp.value}" is not a duration of at least 1m — Jira keeps a worklog, it cannot be set to nothing`); inp.focus(); return; }
+      next[id] = { key: inp.dataset.key, date: inp.dataset.date, minutes, was: +inp.dataset.was, src: "adjust" };
+      wlDraftSave(next);
+    };
+  });
+  wireWlDraftBar();
+}
+
 function renderWorklogAudit() {
   const d = worklogData;
   const judged = (d.tickets || []).filter(r => r.log_verdict && r.jira_minutes_total > 0);
@@ -8045,12 +8155,12 @@ function renderWorklogAudit() {
   judged.sort((a, b) => { const x = rank(a), y = rank(b); return x[0] - y[0] || x[1] - y[1] || a.key.localeCompare(b.key); });
   const n = k => judged.filter(r => r.log_verdict === k).length;
   const unjudged = (d.tickets || []).length - judged.length;
-  $("wlBody").innerHTML = `<div class="wlHeadline">
+  $("wlBody").innerHTML = `${wlDraftBar()}<div class="wlHeadline">
       <div class="wlaCounts">${["over", "under", "ok"].map(k =>
         `<span class="wlaCount" style="--v:${WL_VERDICT[k].color}"><b>${n(k)}</b> ${WL_VERDICT[k].label}</span>`).join("")}</div>
       <div class="wlSub">Every ticket you worked in the last ${d.days_requested} days that has time in Jira. <b>logged</b> is Jira's total for the
         ticket (everyone, all time); <b>done</b> is your tracked time since tracking began; the pale band is what the
-        proposal rule would log. A key opens the ticket in Jira, where the worklog is adjusted.${
+        proposal rule would log. Adjust changes your own worklogs day by day, through the draft.${
         unjudged ? ` ${unjudged} ticket${unjudged === 1 ? "" : "s"} with nothing in Jira yet ${unjudged === 1 ? "is" : "are"} on To log.` : ""}</div>
     </div>
     <div class="wlaList">${judged.map(wlAuditRow).join("") || `<div class="wlDone">nothing logged in Jira for this window</div>`}</div>`;
@@ -8060,7 +8170,7 @@ function renderWorklog() {
   const d = worklogData;
   if (!d) return;
   wireWlSegs();
-  if (worklogTab === "audit") { renderWorklogAudit(); return; }
+  if (worklogTab === "audit") { renderWorklogAudit(); wireWlAudit(); wireWlCardLinks(); return; }
   const days = d.days || [];
   const maxTotal = Math.max(1, ...days.map(x => x.ticket_minutes + x.project_minutes + x.unattributed_minutes));
   const maxLogged = Math.max(1, ...days.map(x => x.logged_minutes));
@@ -8125,6 +8235,11 @@ function renderWorklog() {
   if (filterBtn) filterBtn.onclick = () => { worklogOnlyDecisions = !worklogOnlyDecisions; renderWorklog(); };
   wireWlTicketRows();
   wireWlDayPopovers();
+  wireWlCardLinks();
+}
+//: a card named in a row opens over the worklog, which stays where it was underneath
+function wireWlCardLinks() {
+  $("wlBody").querySelectorAll(".wlCardAt[data-card]").forEach(b => { b.onclick = () => openCard(b.dataset.card); });
 }
 
 //: the worklog chat column is open unless Jan collapsed it — a per-user pref

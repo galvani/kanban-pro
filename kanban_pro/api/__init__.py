@@ -2060,11 +2060,14 @@ def create_app(
         across every card (any board) that carries that key — see AGENTS.md: several cards
         (a ticket card and its [BUILD] child) can share one key."""
         out: dict[str, dict[str, Any]] = {}
+        claims = _claims(be)
+        live = await claims.live() if claims else {}
         for board in await be.list_boards():
             try:
                 cards = await be.list_cards(board.id, include_archived=True)
             except KanbanError:
                 continue
+            lanes = {c.id: c for c in board.columns}
             card_by_id = {c.id: c for c in cards}
             parent_of: dict[str, str] = {}
             try:
@@ -2091,10 +2094,23 @@ def create_app(
                 )
                 estimate = worklog_core.ticket_estimate_minutes(ext, parent_exts)
                 agent_min = worklog_core.agent_minutes_for_sessions(_session_sources(ext))
-                row = out.setdefault(key, {"estimate": None, "agent_minutes": 0})
+                row = out.setdefault(key, {"estimate": None, "agent_minutes": 0, "cards": []})
                 if row["estimate"] is None and estimate is not None:
                     row["estimate"] = estimate
                 row["agent_minutes"] += agent_min
+                if card.archived:
+                    continue
+                place = next((p for p in card.placements if p.board_id == board.id), None)
+                lane = lanes.get(place.column_id) if place else None
+                row["cards"].append(
+                    worklog_core.CardState(
+                        id=card.id,
+                        board=board.name,
+                        lane=lane.name if lane else "",
+                        category=lane.category.value if lane else "",
+                        running=card.id in live,
+                    )
+                )
         return out
 
     @app.get("/api/worklog")
@@ -2130,11 +2146,16 @@ def create_app(
         #: Jan's own minutes IN THIS WINDOW — display only ("N you"), and the fallback for the
         #: proposal subtraction when Jira carries no ticket-wide total at all.
         window_logged_by_key: dict[str, int] = {}
+        #: key -> date -> (minutes, comment): Jan's own worklogs, one per day as log-work sets them
+        my_days: dict[str, dict[str, tuple[int, str]]] = {}
         for row in my_worklogs.get("rows") or []:
             key = row.get("key")
             minutes = row.get("minutes")
             if key and isinstance(minutes, (int, float)) and not isinstance(minutes, bool):
                 window_logged_by_key[key] = window_logged_by_key.get(key, 0) + int(minutes)
+                day = str(row.get("date") or "")
+                prev, note = my_days.setdefault(key, {}).get(day, (0, ""))
+                my_days[key][day] = (prev + int(minutes), note or str(row.get("comment") or ""))
 
         universe = sorted(set(tracked) | set(jira_tickets))
         missing = [k for k in universe if k not in jira_tickets]
@@ -2181,12 +2202,26 @@ def create_app(
                 tracked[copy] = (c_min + o_min, max(c_last, o_last) or dates[-1])
             o_cd = ticket_data.pop(orig, None)
             if o_cd:
-                c_cd = ticket_data.setdefault(copy, {"estimate": None, "agent_minutes": 0})
+                c_cd = ticket_data.setdefault(
+                    copy, {"estimate": None, "agent_minutes": 0, "cards": []}
+                )
                 c_cd["agent_minutes"] += o_cd["agent_minutes"]
+                c_cd["cards"] = c_cd.get("cards", []) + o_cd.get("cards", [])
                 if c_cd["estimate"] is None:
                     c_cd["estimate"] = o_cd["estimate"]
         universe = [k for k in universe if k not in pairs]
         all_time = await worklog_core.tracked_all_time(worklog_url)
+
+        async def _status(key: str) -> tuple[str, tuple[str | None, str | None]]:
+            """key -> (status name, status category) from Jira; (None, None) when unread."""
+            code, out, _ = await worklog_core.cached_codehost_cli(["get-ticket", key])
+            try:
+                data = (json.loads(out) or {}) if code == 0 else {}
+            except ValueError:
+                data = {}
+            return key, (data.get("status"), data.get("category"))
+
+        jira_status = dict(await asyncio.gather(*(_status(k) for k in universe)))
 
         rows: list[worklog_core.TicketRow] = []
         for key in universe:
@@ -2265,6 +2300,13 @@ def create_app(
                 )
             )
         for r in rows:
+            r.jira_status, category = jira_status.get(r.key, (None, None))
+            r.status_category = r.status_category or category
+            r.my_worklogs = [
+                worklog_core.MyWorklog(date=day, minutes=m, comment=c)
+                for day, (m, c) in sorted(my_days.get(r.key, {}).items())
+            ]
+            r.cards = ticket_data.get(r.key, {}).get("cards", [])
             own = all_time.get(r.key)
             if own is not None:
                 r.tracked_all_minutes = own + sum(all_time.get(m) or 0 for m in r.mirrors)

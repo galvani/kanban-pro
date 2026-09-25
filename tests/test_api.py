@@ -1258,11 +1258,18 @@ def _stub_worklog_days(monkeypatch, entries_by_date: dict[str, list[dict[str, ob
     worklog_core._all_time_cache.clear()
 
 
-def _stub_codehost_cli(monkeypatch, handler) -> None:  # type: ignore[no-untyped-def]
-    """`handler(args) -> (code, stdout, stderr)`, sync — wrapped async for the module."""
+def _stub_codehost_cli(monkeypatch, handler, statuses=None) -> None:  # type: ignore[no-untyped-def]
+    """`handler(args) -> (code, stdout, stderr)`, sync — wrapped async for the module.
+    `get-ticket` is answered from `statuses` (key -> Jira status name), not_found otherwise."""
     from kanban_pro.core import worklog as worklog_core
 
     async def fake_run(args: list[str]) -> tuple[int, str, str]:
+        if args[0] == "get-ticket":
+            status = (statuses or {}).get(args[1])
+            if status is None:
+                return 1, "", json.dumps({"reason": "not_found"})
+            category = "done" if status == "Done" else "indeterminate"
+            return 0, json.dumps({"key": args[1], "status": status, "category": category}), ""
         return handler(args)
 
     monkeypatch.setattr(worklog_core, "run_codehost_cli", fake_run)
@@ -1946,3 +1953,81 @@ async def _worklog_never_proposes_for_unknown_key(monkeypatch) -> None:
     assert row["jira_unread"] == "not_found"
     assert row["proposal"] is None and row["decision"] is None
     assert out["owed_minutes"] == 0
+
+
+def test_worklog_row_says_whether_the_work_is_finished(monkeypatch) -> None:
+    asyncio.run(_worklog_row_says_whether_the_work_is_finished(monkeypatch))
+
+
+async def _worklog_row_says_whether_the_work_is_finished(monkeypatch) -> None:
+    """A proposed ticket carries Jira's status name and where its card sits on the board, so
+    an unfinished ticket is visible as unfinished next to the time it proposes."""
+    from kanban_pro.core import worklog as worklog_core
+
+    backend = _stack()
+    board, card = await _seed(backend)
+    await backend.update_card(card.id, CardPatch(title="[AIR-1] redesign"))
+    await backend.move_card(card.id, board.id, board.columns[1].id, 0)
+    await backend.claim_card(card.id, ttl_seconds=3600, owner="agent:worker")
+    dates = worklog_core.window_dates(3)
+    _stub_worklog_days(
+        monkeypatch,
+        {dates[-1]: [{"ticket": "AIR-1", "kind": "ticket", "minutes": 20}]},
+    )
+
+    def cli(args: list[str]) -> tuple[int, str, str]:
+        if args[0] == "my-worklogs":
+            return 0, json.dumps({"rows": [], "tickets": [], "totals_by_day": {}}), ""
+        if args[0] == "ticket-time":
+            return (
+                0,
+                json.dumps({"key": "AIR-1", "estimate_minutes": 180, "logged_minutes": 0}),
+                "",
+            )
+        raise AssertionError(f"unexpected CLI call {args}")
+
+    _stub_codehost_cli(monkeypatch, cli, statuses={"AIR-1": "In Progress"})
+    async with _client(backend) as client:
+        out = (await client.get("/api/worklog?days=3")).json()
+
+    row = next(r for r in out["tickets"] if r["key"] == "AIR-1")
+    assert row["jira_status"] == "In Progress"
+    assert row["status_category"] == "indeterminate"
+    assert row["cards"] == [
+        {"id": card.id, "board": "B", "lane": "doing", "category": "unstarted", "running": True}
+    ]
+
+
+def test_worklog_row_carries_jans_own_worklogs_per_day(monkeypatch) -> None:
+    asyncio.run(_worklog_row_carries_jans_own_worklogs_per_day(monkeypatch))
+
+
+async def _worklog_row_carries_jans_own_worklogs_per_day(monkeypatch) -> None:
+    """Two worklogs of Jan's on one day read as that day's one value — the unit log-work sets,
+    and so the unit an adjustment edits."""
+    from kanban_pro.core import worklog as worklog_core
+
+    backend = _stack()
+    dates = worklog_core.window_dates(3)
+    _stub_worklog_days(monkeypatch, {})
+    rows = [
+        {"key": "AIR-1", "date": dates[0], "minutes": 30, "comment": "first"},
+        {"key": "AIR-1", "date": dates[0], "minutes": 15, "comment": "second"},
+        {"key": "AIR-1", "date": dates[-1], "minutes": 60, "comment": ""},
+    ]
+    ticket = {"key": "AIR-1", "estimate_minutes": 60, "logged_minutes": 105}
+
+    def cli(args: list[str]) -> tuple[int, str, str]:
+        if args[0] == "my-worklogs":
+            return 0, json.dumps({"rows": rows, "tickets": [ticket], "totals_by_day": {}}), ""
+        raise AssertionError(f"unexpected CLI call {args}")
+
+    _stub_codehost_cli(monkeypatch, cli)
+    async with _client(backend) as client:
+        out = (await client.get("/api/worklog?days=3")).json()
+
+    row = next(r for r in out["tickets"] if r["key"] == "AIR-1")
+    assert row["my_worklogs"] == [
+        {"date": dates[0], "minutes": 45, "comment": "first"},
+        {"date": dates[-1], "minutes": 60, "comment": ""},
+    ]

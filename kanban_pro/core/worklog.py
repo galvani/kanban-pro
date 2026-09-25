@@ -76,6 +76,26 @@ class DecisionOptions(BaseModel):
     date: str
 
 
+class CardState(BaseModel):
+    """A kanban card carrying the ticket's key: where its work stands on the board."""
+
+    id: str
+    board: str
+    lane: str
+    #: the lane's category (unstarted | started | done | canceled | ...)
+    category: str
+    #: an agent holds the card's lease right now
+    running: bool = False
+
+
+class MyWorklog(BaseModel):
+    """One day of Jan's own worklog on a ticket, as Jira holds it."""
+
+    date: str
+    minutes: int
+    comment: str = ""
+
+
 class TicketProposal(BaseModel):
     minutes: int
     date: str
@@ -100,6 +120,11 @@ class TicketRow(BaseModel):
     not_whitelisted: bool = False
     #: Jira returned nothing for a whitelisted key (not_found, unavailable, ...): not loggable
     jira_unread: str | None = None
+    #: Jira's status name ("In Progress", "Test DEV"); `status_category` is its bucket
+    jira_status: str | None = None
+    cards: list[CardState] = Field(default_factory=list)
+    #: Jan's worklogs on this ticket inside the window, one per day — what an adjustment edits
+    my_worklogs: list[MyWorklog] = Field(default_factory=list)
     fully_logged: bool = False
     mirrors: list[str] = Field(default_factory=list)
     #: Jan's human time on the ticket since tracking began, confirmed or not — what the logged
@@ -449,9 +474,13 @@ def chat_note(summary: WorklogSummary) -> str:
             state = f"proposed {t.proposal.minutes}m on {t.proposal.date}"
         else:
             state = "nothing proposed"
+        board = "; ".join(
+            f"{c.board}:{c.lane}{' (agent on it)' if c.running else ''}" for c in t.cards
+        )
         lines.append(
             f"- {t.key}{f' [{t.site}]' if t.site else ''} {t.summary[:80]!r}"
-            f" status={t.status_category or '?'}"
+            f" jira_status={t.jira_status or '?'} ({t.status_category or '?'})"
+            f"{f' cards={board}' if board else ''}"
             f" tracked={t.tracked_minutes}m agent={t.agent_minutes}m"
             f" jira_estimate={_m(t.jira_estimate_minutes)}"
             f" our_estimate={_m(t.our_estimate_minutes)}"

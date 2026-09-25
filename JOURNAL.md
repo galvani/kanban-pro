@@ -1,5 +1,22 @@
 # kanban-pro — Journal
 
+## 2026-09-25 — worklog rows say whether the work is finished, link their cards, and adjust per day
+
+Jan: AIR-2940 was proposed for logging with nothing saying it was unfinished, and Logged vs done
+had no link to the local cards and no way to adjust, only a Jira link. Each row now carries
+Jira's status name (`get-ticket`, which also supplies the status category that `ticket-time`
+lacks; without it, rows read "not finished" beside "Jira: Done"). It also lists the kanban cards
+bearing the key: lane, board, and whether an agent holds the lease. The row shows a finished /
+not finished / not started pill decided by Jira's category, and each card is a link that opens
+over the worklog. Logged vs done gained Adjust: Jan's own worklogs on the ticket in the window,
+one per day, each editable into the draft. The draft is now keyed `key@date` with a source (a
+new log, or an adjustment that remembers the old value), so one ticket can carry several days,
+and Publish shows "1h30m → 30m on 2026-09-07". `log-work` sets a day's value and cannot delete
+one, so the floor is 1 minute. Time logged before the window or by someone else is named and
+left to Jira. The day strip names weekdays and marks weekends. Two worklog loads racing (the one
+the page opened with, and a window Jan picked) could let the older answer win; only the newest
+load renders now.
+
 ## 2026-09-25 — the worklog proposes only for tickets Jira actually returns
 
 Jan saw proposed worklogs on keys that have nothing to do with customer work. Eleven keys with
