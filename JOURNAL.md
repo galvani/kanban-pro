@@ -1,5 +1,15 @@
 # kanban-pro — Journal
 
+## 2026-09-25 — worklog fills the window, one line per ticket, time in hours and minutes
+
+Jan: the worklog left space unused, each ticket took too much height, and the time to log was
+proposed as "2h30m" but typed as "275" minutes, which he had to divide in his head. The dialog now covers
+the whole window. A ticket row puts its title, the five numbers and the log controls on one line
+when the list is wide enough, and two lines when the chat is open (a container query on the
+list, not the viewport). The time box reads and accepts `4h35m`, `2:30` or `2.5h` (a bare
+number is still minutes), and the Log confirmation names the time the same way. The chat
+column starts collapsed below 900 px.
+
 ## 2026-09-25 — worklog: a "Logged vs done" tab that finds over-logged tickets
 
 Jan wanted to see, for the tickets he worked recently, Jira's logged total against the estimate
