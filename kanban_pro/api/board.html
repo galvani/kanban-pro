@@ -1949,6 +1949,58 @@
     font-size: 12.5px; margin: 0; }
   .sp-refs dt { font-family: var(--mono); font-size: 11.5px; color: oklch(0.75 0.1 45); white-space: nowrap; }
   .sp-refs dd { margin: 0; color: var(--dim); }
+  .attBox { margin-top: 22px; border: 1px solid var(--border); border-radius: 10px;
+            background: oklch(0.215 0.012 260); padding: 12px 14px 14px; transition: border-color .12s; }
+  .attBox.attDrop { border-color: var(--accent); background: oklch(0.23 0.03 250); }
+  .sp-links .attBox { margin-top: 16px; }
+  .attHead { display: flex; align-items: baseline; gap: 10px; margin: 0 0 10px; }
+  .attHead h5 { font-size: 10px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase;
+                color: oklch(0.58 0.01 260); margin: 0; }
+  .attHead .attHint { font-size: 11.5px; color: var(--dim); }
+  .attList { list-style: none; margin: 0 0 12px; padding: 0; display: grid;
+             grid-template-columns: max-content minmax(0, 1fr) max-content max-content; gap: 0 12px; }
+  .attRow { display: contents; }
+  .attRow > * { padding: 7px 0; border-top: 1px solid oklch(0.27 0.01 260); align-self: stretch;
+                display: flex; align-items: center; min-width: 0; }
+  .attRow:first-child > * { border-top: 0; }
+  .attKind { font-family: var(--mono); font-size: 10.5px; font-weight: 700; color: oklch(0.75 0.1 45);
+             text-transform: lowercase; }
+  .attKind.link { color: oklch(0.7 0.08 250); }
+  .attMain { gap: 10px; }
+  .attMain a { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .attMeta { font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden;
+             text-overflow: ellipsis; }
+  .attActs { gap: 6px; justify-content: flex-end; }
+  .attBtn { font: inherit; font-size: 10.5px; padding: 1px 7px; border-radius: 6px; cursor: pointer;
+            color: oklch(0.7 0.02 260); background: oklch(0.26 0.012 260);
+            border: 1px solid oklch(0.34 0.01 260); text-decoration: none; white-space: nowrap; }
+  .attBtn:hover { color: var(--text); border-color: oklch(0.45 0.02 260); text-decoration: none; }
+  .attBtn.attSure { color: #fff; background: var(--danger); border-color: var(--danger); }
+  .attEmpty { font-size: 12.5px; color: var(--dim); margin: 0 0 12px; }
+  .attAdd { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .attAdd input[type=url] { flex: 1 1 260px; min-width: 0; font: inherit; font-size: 12.5px;
+    padding: 6px 9px; border-radius: 8px; border: 1px solid var(--border-hi);
+    background: oklch(0.19 0.01 260); color: var(--text); }
+  .attAdd input[type=url]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .attAdd button, .attAdd .attUp { flex: none; font: inherit; font-size: 12px; font-weight: 700;
+    padding: 6px 12px; border-radius: 8px; cursor: pointer; border: 1px solid var(--border-hi);
+    background: oklch(0.26 0.012 260); color: var(--text); }
+  .attAdd button[type=submit] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .attAdd .attUp:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .attAdd .attUp input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .attBusy { font-size: 12px; color: var(--dim); }
+  @media (max-width: 560px) {
+    .attList { display: block; }
+    .attRow { display: grid; grid-template-columns: 2.6em minmax(0, 1fr) max-content;
+              grid-template-areas: "kind main acts" ". meta meta"; column-gap: 10px;
+              padding: 7px 0; border-top: 1px solid oklch(0.27 0.01 260); }
+    .attRow:first-child { border-top: 0; }
+    .attRow > * { padding: 0; border-top: 0; }
+    .attKind { grid-area: kind; } .attMain { grid-area: main; }
+    .attActs { grid-area: acts; } .attMeta { grid-area: meta; padding-top: 2px; }
+    .attRow > .attMeta:empty { display: none; }
+    .attAdd button, .attAdd .attUp { flex: 1 1 0; text-align: center; }
+  }
   .sp-linkList { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 14px;
                  margin: 0; align-items: baseline; }
   .sp-linkList dt { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
@@ -2515,6 +2567,7 @@
         <span class="edHint">markdown · ⌘/Ctrl+Enter to save · Esc to cancel</span>
       </div>
     </div>
+    <div id="dlgAttachments"></div>
   </div>
   <div class="tabPane" id="paneSession" hidden>
     <div id="dlgSessionMeta"></div>
@@ -2928,7 +2981,7 @@ const api = async (path, opts) => {
   const res = await fetch(path, opts);
   if (!res.ok) {
     let msg = res.statusText;
-    try { msg = (await res.json()).message || msg; } catch {}
+    try { const j = await res.json(); msg = j.message || (typeof j.detail === "string" ? j.detail : "") || msg; } catch {}
     throw new Error(msg);
   }
   return res.json();
@@ -6966,6 +7019,8 @@ async function openCard(id, opts = {}) {
   const desc = card.description || "";
   const rendered = desc.trim().startsWith("```json") ? "" : md(desc);
   $("dlgDesc").innerHTML = rendered;
+  $("dlgAttachments").innerHTML = attachmentsHtml(card);
+  wireAttachments($("dlgAttachments"), () => openCard(id));
   $("dlgDesc").style.display = rendered ? "" : "none";
   $("dlgSpecEmpty").hidden = !!rendered;
   $("dlgSpecEditor").hidden = true;
@@ -7022,7 +7077,8 @@ async function openCard(id, opts = {}) {
       sec => !((ext.work_report || {})[sec]))),
     report: !!(ext.work_report && Object.keys(ext.work_report).length)
             || !!(Array.isArray(card.checks) && card.checks.length),
-    spec: !!$("dlgDesc").innerHTML,
+    spec: !!$("dlgDesc").innerHTML || !!(card.attachments || []).length,
+    attachments: (card.attachments || []).length,
     /* Ask the RESOLVER what sessions exist, not `ext` directly. The server resolves them from two
        places — the worker's `ext.session`/`ext.work`, and the role-bound `ext["kanban_pro.sessions"]`
        an engineer called in on a flag is registered under (see _session_sources). Reading only the
@@ -8246,7 +8302,8 @@ function renderTabs(cardId, has) {
      when you wanted to be watching it. Once you have picked a tab for this card, it is yours. */
   if (tabFor !== cardId && !has[activeTab]) activeTab = "report";
   for (const t of TABS) {
-    const count = t.id === "comments" ? has.comments : t.id === "activity" ? has.activity : 0;
+    const count = t.id === "comments" ? has.comments : t.id === "activity" ? has.activity
+      : t.id === "spec" ? has.attachments : 0;
     const b = document.createElement("button");
     b.type = "button";
     b.dataset.tab = t.id;
@@ -10467,6 +10524,114 @@ function spAskLink(card, ext, wr) {
   return null;
 }
 
+/* Links and stored files are one list on the card. A file entry's url is the server's own
+   download route; `file.text` means an agent can read it through read_attachment. */
+function fmtBytes(n) {
+  if (!(n >= 0)) return "";
+  if (n < 1024) return `${n} B`;
+  const u = ["KB", "MB", "GB"];
+  let v = n / 1024, i = 0;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${u[i]}`;
+}
+function attKind(a) {
+  if (!a.file) return "link";
+  const ext = (String(a.file.name).match(/\.([a-z0-9]{1,5})$/i) || [])[1];
+  return ext ? ext.toLowerCase() : "file";
+}
+function attMeta(a) {
+  if (!a.file) {
+    try { const u = new URL(a.url, location.href); return u.host + (a.title ? u.pathname.replace(/\/$/, "") : ""); }
+    catch { return ""; }
+  }
+  const text = a.file.text ? "readable by agents"
+    : a.file.extractor === "none" ? "no text found" : "";
+  return [fmtBytes(a.file.size), text].filter(Boolean).join(", ");
+}
+function attachmentsHtml(card) {
+  const atts = Array.isArray(card.attachments) ? card.attachments : [];
+  const rows = atts.map(a => {
+    const label = a.title || (a.file ? a.file.name : String(a.url).replace(/^https?:\/\//, ""));
+    const textUrl = a.file && a.file.text ? `${a.url}/text` : "";
+    return `<li class="attRow">
+      <span class="attKind${a.file ? "" : " link"}">${esc(attKind(a))}</span>
+      <span class="attMain"><a href="${esc(a.url)}" target="_blank" rel="noopener" title="${esc(a.file ? a.file.name : a.url)}">${esc(label)}</a></span>
+      <span class="attMeta">${esc(attMeta(a))}</span>
+      <span class="attActs">${textUrl ? `<a class="attBtn" href="${esc(textUrl)}" target="_blank" rel="noopener" title="the text an agent reads">text</a>` : ""}<button type="button" class="attBtn" data-att-rm="${esc(a.id)}" title="remove from this card">remove</button></span>
+    </li>`;
+  }).join("");
+  return `<section class="attBox" data-att-card="${esc(card.id)}">
+    <div class="attHead"><h5>Attachments</h5><span class="attHint">drop files here to upload</span></div>
+    ${rows ? `<ul class="attList">${rows}</ul>` : `<p class="attEmpty">Nothing attached. Paste a link or upload a file.</p>`}
+    <form class="attAdd">
+      <input type="url" name="url" placeholder="Paste a link" aria-label="link to attach" required>
+      <button type="submit">Add link</button>
+      <label class="attUp">Upload file<input type="file" multiple></label>
+      <span class="attBusy" hidden></span>
+    </form>
+  </section>`;
+}
+function wireAttachments(root, onChange) {
+  const box = root && root.querySelector(".attBox");
+  if (!box) return;
+  const cardId = box.dataset.attCard;
+  const base = `/api/cards/${encodeURIComponent(cardId)}/attachments`;
+  const busy = box.querySelector(".attBusy");
+  const setBusy = msg => { busy.hidden = !msg; busy.textContent = msg || ""; };
+  const upload = async files => {
+    for (const f of files) {
+      setBusy(`uploading ${f.name}…`);
+      const body = new FormData();
+      body.append("file", f, f.name);
+      try { await api(`${base}/upload`, { method: "POST", body }); toast(`attached ${f.name}`); }
+      catch (e) { toast(`${f.name}: ${e.message}`); }
+    }
+    setBusy("");
+    onChange();
+  };
+  box.querySelector(".attAdd").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const input = box.querySelector("input[type=url]");
+    const url = input.value.trim();
+    if (!url) return;
+    try {
+      await api(base, { method: "POST", headers: { "content-type": "application/json" },
+                        body: JSON.stringify({ url }) });
+      input.value = "";
+      toast("link attached");
+      onChange();
+    } catch (e) { toast(e.message); }
+  });
+  box.querySelector(".attUp input").addEventListener("change", ev => {
+    const files = [...ev.target.files];
+    ev.target.value = "";
+    if (files.length) upload(files);
+  });
+  for (const b of box.querySelectorAll("[data-att-rm]")) {
+    b.addEventListener("click", async () => {
+      if (!b.classList.contains("attSure")) {
+        b.classList.add("attSure"); b.textContent = "remove?";
+        setTimeout(() => { b.classList.remove("attSure"); b.textContent = "remove"; }, 3000);
+        return;
+      }
+      try {
+        await api(`${base}/${encodeURIComponent(b.dataset.attRm)}`, { method: "DELETE" });
+        toast("attachment removed");
+        onChange();
+      } catch (e) { toast(e.message); }
+    });
+  }
+  const hasFiles = ev => [...(ev.dataTransfer || {}).types || []].includes("Files");
+  box.addEventListener("dragover", ev => { if (hasFiles(ev)) { ev.preventDefault(); box.classList.add("attDrop"); } });
+  box.addEventListener("dragleave", ev => { if (!box.contains(ev.relatedTarget)) box.classList.remove("attDrop"); });
+  box.addEventListener("drop", ev => {
+    if (!hasFiles(ev)) return;
+    ev.preventDefault();
+    box.classList.remove("attDrop");
+    upload([...ev.dataTransfer.files]);
+  });
+}
+
 function spLinks(ctx) {
   const { card, ext, wr, family } = ctx;
   const rows = [];
@@ -10509,13 +10674,8 @@ function spLinks(ctx) {
   }
   rows.push({ what: "Card", url: `${location.origin}/#board=${encodeURIComponent(boardId)}&card=${encodeURIComponent(card.id)}`,
               label: card.id.slice(0, 12), meta: "this card, by address" });
-  for (const a of atts) {
-    const url = String(a.url || "");
-    if (!url || url === ticketUrl || url === mrLink) continue;
-    rows.push({ what: "Also", url, label: a.title || url.replace(/^https?:\/\//, ""), meta: "" });
-  }
   return `<div class="sp-block sp-links">
-    ${spHeader("links", "Links", "the ticket, the ask, the MR, this card")}
+    ${spHeader("links", "Links", "the ticket, the ask, the MR, this card, and what is attached")}
     <dl class="sp-linkList">${rows.map(r => `
       <dt>${esc(r.what)}</dt>
       <dd>${r.url
@@ -10524,6 +10684,7 @@ function spLinks(ctx) {
         r.meta ? `<span class="sp-linkMeta">${esc(r.meta)}</span>` : ""}${
         r.url ? `<button type="button" class="sp-linkCopy" data-url="${esc(r.url)}" title="copy the address">copy</button>` : ""}</dd>`).join("")}
     </dl>
+    ${attachmentsHtml(card)}
   </div>`;
 }
 
@@ -10717,6 +10878,7 @@ function spWireBlockActions(ctx) {
   document.querySelectorAll("#spBlocks .sp-linkCopy").forEach(b => {
     b.onclick = ev => { ev.stopPropagation(); navigator.clipboard.writeText(b.dataset.url).then(() => toast("copied")); };
   });
+  wireAttachments($("spBlocks"), spRefresh);
   document.querySelectorAll("#spBlocks .sp-answerBtn").forEach(b => {
     b.onclick = () => {
       const ta = $("spAns-" + b.dataset.qid);

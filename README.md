@@ -241,6 +241,8 @@ the [configuration guide](docs/configuration.md) covers each in full.
 | Who is writing | `--actor <kind:name>` / `KANBAN_PRO_ACTOR` | none — **required for writes** (per-board opt-out: `ext["anonymous_writes"] = "allow"`) |
 | Where the board lives | `KANBAN_PRO_DB` | `~/.local/share/kanban-pro/kanban.db` |
 | Where the board UI answers | `KANBAN_PRO_UI_URL` | unset — cards carry no link |
+| Where `add_attachment(file_path=…)` may read | `KANBAN_PRO_ATTACHMENT_ROOTS` (`:`-separated) | unset — only UI/REST uploads |
+| Attachment size / text caps | `KANBAN_PRO_ATTACHMENT_MAX_BYTES` / `KANBAN_PRO_ATTACHMENT_TEXT_MAX` | 25 MiB / 100 000 chars |
 | What a card id looks like | `board.id_scheme` (per board) | `short:6` — 6 readable chars |
 | Which moves are legal | `set_flow` / `set_transitions` (per board) | none — free movement |
 | Who may connect at all | `--keys [file]` / `KANBAN_PRO_KEYS` (HTTP only) | off — no authentication |

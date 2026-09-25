@@ -15,6 +15,22 @@ you need stability.
 
 ## [Unreleased]
 
+### Added
+- **Attachments: links and files in one list.** `add_attachment(card_id, url=… | file_path=…, title?)`,
+  `remove_attachment(card_id, attachment_id)` and `read_attachment(card_id, attachment_id, max_chars?)`
+  over MCP; `POST /api/cards/{id}/attachments` (link), `POST …/attachments/upload` (multipart file),
+  `DELETE …/attachments/{att}`, `GET …/attachments/{att}` (download) and `GET …/attachments/{att}/text`
+  over REST. A stored file keeps a `url` to its download route, so existing link entries and file
+  entries read the same way; `file` carries name, size, content type, sha256 and whether a text
+  rendition exists. PDFs (`pdftotext`, falling back to `pypdf`), plain text and Markdown get one,
+  cut at 100 000 characters by default (`KANBAN_PRO_ATTACHMENT_TEXT_MAX`). Uploads are capped at
+  25 MiB (`KANBAN_PRO_ATTACHMENT_MAX_BYTES`). `file_path` reads only under
+  `KANBAN_PRO_ATTACHMENT_ROOTS`. Files live in `kanban-attachments/` beside the db. New capability
+  `ATTACHMENTS_FILES`; new events `attachment.added` / `attachment.removed`. The board's card
+  dialog (Spec tab) and situation page (Links block) list, add, upload (button or drop) and remove
+  both kinds. `create_card` accepts link entries only; files are added after. `copy_card` shares
+  a stored file with the copy.
+
 ### Fixed
 - Model prices carry their own cache read and cache write rates per model, instead of deriving both from the input rate at a fixed 10% / 125%. Those factors are right for Opus 5, Sonnet 5 and Haiku and wrong for the models whose cache reads are cheaper than a tenth of input, so Claude Opus 5.5 and Claude Fable were being overcharged in every report. `KANBAN_MODEL_PRICES` accepts `[substring, input, output, cache_read, cache_write]`; a legacy 3-element entry keeps the old derived rates.
 - Claude Opus 5.5 is priced as itself rather than falling through the `opus` substring into Opus 5's rates, which overstated it by about 39%.

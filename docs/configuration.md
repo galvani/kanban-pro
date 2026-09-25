@@ -22,6 +22,9 @@ Every setting has a flag, an env var, or both. Flags win over env vars.
 | Where the board lives | — | `KANBAN_PRO_DB` | `~/.local/share/kanban-pro/kanban.db` |
 | API keys (HTTP only) | `--keys [file]` | `KANBAN_PRO_KEYS` | off — no authentication |
 | Where the board UI answers | — | `KANBAN_PRO_UI_URL` | unset — cards carry no link |
+| Largest file attachment | — | `KANBAN_PRO_ATTACHMENT_MAX_BYTES` | 26214400 (25 MiB) |
+| Longest text `read_attachment` returns | — | `KANBAN_PRO_ATTACHMENT_TEXT_MAX` | 100000 characters |
+| Where `add_attachment(file_path=…)` may read | — | `KANBAN_PRO_ATTACHMENT_ROOTS` | unset — off; `:`-separated dirs |
 | Boards this connection may reach | `--board` / `--board-ro` | — | all of them |
 
 `~/.local/share` follows `XDG_DATA_HOME`, and `~/.config` follows `XDG_CONFIG_HOME`, if
