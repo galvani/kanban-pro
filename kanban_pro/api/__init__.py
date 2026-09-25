@@ -686,6 +686,10 @@ class WorklogLogRequest(BaseModel):
     comment: str | None = None
 
 
+class WorklogConfirmRequest(BaseModel):
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
 _ACTION_REQUEST_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _PUBLISH_SOURCES = {"as-is", "edited", "drop"}
 _CHAT_PREFIXES = (
@@ -2283,6 +2287,19 @@ def create_app(
         except ValueError:
             reason = {"error": "unavailable", "reason": (err or out or "").strip()[:500]}
         return {"ok": False, **(reason if isinstance(reason, dict) else {})}
+
+    @app.post("/api/worklog/confirm")
+    async def worklog_confirm(body: WorklogConfirmRequest) -> dict[str, object]:
+        """Approve one day's derived tiling on Jan's click — what the HUMAN clock counts.
+        Confirming a day again replaces the earlier approval; a future day is refused."""
+        if body.date > datetime.now().date().isoformat():
+            return {"ok": False, "reason": f"{body.date} has not happened yet"}
+        worklog_url = os.environ.get(worklog_core.WORKLOG_URL_ENV, worklog_core.WORKLOG_URL_DEFAULT)
+        try:
+            data = await asyncio.to_thread(worklog_core.confirm_day, worklog_url, body.date)
+        except Exception as exc:  # noqa: BLE001 — the reason goes back to the page
+            return {"ok": False, "reason": f"the worklog service refused or is down: {exc}"}
+        return {"ok": True, **(data if isinstance(data, dict) else {})}
 
     # --- change feed: pull + SSE push ---
 

@@ -2116,9 +2116,18 @@
   .wlLoggedTick { position: absolute; left: 0; right: 0; height: 2px; background: var(--ok);
                   box-shadow: 0 0 0 1px oklch(0.75 0.14 150 / 0.5); z-index: 2; }
   .wlDayLbl { font-size: 9px; color: var(--dim); margin-top: 5px; white-space: nowrap; }
+  .wlDayLbl.wlConfirmed { color: var(--ok); }
+  .wlDayLbl.wlConfirmed::after { content: "✓"; margin-left: 1px; }
+  .wlConfirmBtn { margin-top: 8px; width: 100%; padding: 5px 10px; border-radius: 7px; cursor: pointer;
+    border: 1px solid var(--border-hi); background: var(--panel); color: var(--text); font: inherit; font-weight: 600; }
+  .wlConfirmBtn:hover { border-color: var(--ok); }
+  .wlConfirmBtn:disabled { opacity: .5; cursor: default; }
+  .wlPopConfirmed { margin-top: 8px; color: var(--ok); font-size: 12px; }
+  .wlUnconfirmedNote { color: oklch(0.78 0.14 70); }
   .wlDay:hover .wlBar, .wlDay.pinned .wlBar { outline: 1px solid var(--border-hi); }
-  .wlPop { position: absolute; z-index: 50; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%);
-           min-width: 190px; padding: 10px 12px; border-radius: 9px; background: var(--panel);
+  /* fixed, placed by wireWlDayPopovers: the strip scrolls sideways, and a scroll box clips
+     anything positioned inside it — the popover was cut off above the bars */
+  .wlPop { position: fixed; z-index: 50; width: 240px; padding: 10px 12px; border-radius: 9px; background: var(--panel);
            border: 1px solid var(--border-hi); box-shadow: 0 14px 34px oklch(0.1 0.01 260 / 0.6);
            font-size: 12px; text-align: left; white-space: normal; }
   .wlPop .wlPopDate { font-weight: 700; margin-bottom: 6px; }
@@ -7622,9 +7631,13 @@ function wlDayCol(day, scaleMax) {
   const dom = new Date(`${day.date}T00:00:00`);
   return `<div class="wlDay" data-date="${esc(day.date)}" title="${esc(day.date)}">
     <div class="wlBar">${segs}${day.logged_minutes ? `<div class="wlLoggedTick" style="bottom:${tickBottom}px"></div>` : ""}</div>
-    <div class="wlDayLbl">${esc(String(dom.getDate()))}</div>
+    <div class="wlDayLbl${day.confirmed ? " wlConfirmed" : ""}" title="${day.confirmed ? "confirmed — counted on the cards' HUMAN clock" : "not confirmed — click the day to confirm it"}">${esc(String(dom.getDate()))}</div>
   </div>`;
 }
+
+/* a day with time on it that nobody has approved: the cards' HUMAN clock counts only confirmed days */
+const wlUnconfirmed = day => !day.confirmed
+  && (day.ticket_minutes + day.project_minutes + day.unattributed_minutes) > 0;
 
 function wlTrackedBreakdown(row) {
   const keys = [row.key, ...(row.mirrors || [])];
@@ -7784,10 +7797,36 @@ function wireWlDayPopovers() {
           ? `<div class="wlPopRow"><span>unattributed</span><b>${wlDur(day.unattributed_minutes)}</b></div>`
           : "") +
         `<div class="wlPopRow"><span>logged to Jira</span><b>${wlAmt(day.logged_minutes)}</b></div>`;
+      const conseq = "approves this day's time as shown — the cards' HUMAN clock counts it; confirming again replaces it · nothing goes to Jira";
+      const confirmHtml = day.confirmed
+        ? `<div class="wlPopConfirmed">confirmed — counted on the cards</div>`
+        : wlUnconfirmed(day)
+          ? `<button type="button" class="wlConfirmBtn" data-date="${esc(day.date)}">Confirm this day</button>${spConseq(conseq)}`
+          : "";
       col.insertAdjacentHTML(
         "beforeend",
-        `<div class="wlPop"><div class="wlPopDate">${esc(day.date)}</div>${rows || `<div class="wlPopRow">no time recorded</div>`}</div>`
+        `<div class="wlPop"><div class="wlPopDate">${esc(day.date)}</div>${rows || `<div class="wlPopRow">no time recorded</div>`}${confirmHtml}</div>`
       );
+      const pop = col.querySelector(".wlPop"), r = col.getBoundingClientRect();
+      pop.style.left = `${Math.max(8, Math.min(r.left + r.width / 2 - 120, innerWidth - 248))}px`;
+      const below = r.bottom + 6;
+      pop.style.top = `${below + pop.offsetHeight > innerHeight - 8 ? Math.max(8, r.top - pop.offsetHeight - 6) : below}px`;
+      const btn = col.querySelector(".wlConfirmBtn");
+      if (btn) btn.onclick = async ev => {
+        ev.stopPropagation();
+        btn.disabled = true;
+        try {
+          const res = await api("/api/worklog/confirm", {
+            method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ date: btn.dataset.date }),
+          });
+          if (res.ok) { toast(`confirmed ${btn.dataset.date}`); await loadWorklog(); }
+          else toast(`${btn.dataset.date} not confirmed: ${res.reason || "unknown reason"}`);
+        } catch (e) {
+          toast(`couldn't confirm ${btn.dataset.date}: ${e.message}`);
+          btn.disabled = false;
+        }
+      };
     };
   });
 }
@@ -7819,6 +7858,8 @@ function renderWorklog() {
           : ""
       }</div>
       <div class="wlSecondary">tracked on tickets this window: <b>${wlDur(d.tracked_ticket_minutes || 0)}</b> &middot; logged to Jira: <b>${wlDur(d.logged_minutes || 0)}</b></div>
+      ${(() => { const n = days.filter(wlUnconfirmed).length;
+        return n ? `<div class="wlSecondary wlUnconfirmedNote">${n} day${n === 1 ? "" : "s"} with time not confirmed — the cards' HUMAN clock counts only confirmed days. Click a day to confirm it.</div>` : ""; })()}
       ${d.jira_error ? `<div class="wlJiraErr">Jira data unavailable — ${esc(d.jira_error)}</div>` : ""}
     </div>`;
 
@@ -9743,7 +9784,12 @@ function spOverallStatus(ctx) {
   }
   if (desk.length) return { ...SP_STATE.needs, reason: spDeskGist(desk[0]) };
   const nodes = ((family && family.tree) || {}).nodes || [];
-  const worst = nodes.filter(n => !n.card.archived || n.card.id === card.id).map(n => ({ n, st: spNodeState(n, family.tree) })).sort((a, b) => a.st.sev - b.st.sev)[0];
+  // a member held on THIS card is waiting for it, not blocking it — as the headline it read
+  // "blocked: held on <this card>" on this card's own page
+  const heldOnMe = new Set((((family && family.tree) || {}).related || [])
+    .filter(r => (r.kind === "blocked_by" && r.from_here === false) || (r.kind === "blocks" && r.from_here === true))
+    .map(r => r.card.id));
+  const worst = nodes.filter(n => (!n.card.archived || n.card.id === card.id) && !heldOnMe.has(n.card.id)).map(n => ({ n, st: spNodeState(n, family.tree) })).sort((a, b) => a.st.sev - b.st.sev)[0];
   if (worst && worst.st.sev < SP_STATE.dropped.sev) {
     // the member named FIRST: the tile clamps its reason, and a question that says "this card"
     // about another card reads as this one's when its name is cut off at the end

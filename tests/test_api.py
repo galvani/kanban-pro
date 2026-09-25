@@ -1776,3 +1776,52 @@ async def _dashboard_spans_boards_and_honours_exclude() -> None:
         dash = (await client.get(f"/api/dashboard?exclude={first.id}")).json()
         assert dash["running"] == []
         assert [c["id"] for c in dash["attention"]] == [flagged.id]
+
+
+def test_worklog_confirm_forwards_the_day_and_refuses_the_future(monkeypatch) -> None:
+    """The cards' HUMAN clock counts confirmed days only, and nothing had confirmed one for a
+    month; the Worklog page's button is the one path, a future day is refused before it."""
+    from kanban_pro.core import worklog as worklog_core
+
+    sent: list[str] = []
+    monkeypatch.setattr(worklog_core, "confirm_day",
+                        lambda url, day: sent.append(day) or {"date": day, "entries": []})
+
+    async def run() -> None:
+        async with _client(_stack()) as c:
+            ok = (await c.post("/api/worklog/confirm", json={"date": "2026-09-24"})).json()
+            assert ok["ok"] is True and sent == ["2026-09-24"]
+            future = (await c.post("/api/worklog/confirm", json={"date": "2999-01-01"})).json()
+            assert future["ok"] is False and "not happened" in future["reason"]
+            bad = await c.post("/api/worklog/confirm", json={"date": "yesterday"})
+            assert bad.status_code == 422
+        assert sent == ["2026-09-24"]
+
+    asyncio.run(run())
+
+
+def test_worklog_confirm_says_why_when_the_service_is_down(monkeypatch) -> None:
+    from kanban_pro.core import worklog as worklog_core
+
+    def down(url: str, day: str) -> dict[str, object]:
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(worklog_core, "confirm_day", down)
+
+    async def run() -> None:
+        async with _client(_stack()) as c:
+            got = (await c.post("/api/worklog/confirm", json={"date": "2026-09-24"})).json()
+            assert got["ok"] is False and "connection refused" in got["reason"]
+
+    asyncio.run(run())
+
+
+def test_a_day_the_service_holds_confirmed_is_marked_so() -> None:
+    from kanban_pro.core import worklog as worklog_core
+
+    days = worklog_core.build_days(
+        ["2026-09-24", "2026-09-25"],
+        {"2026-09-24": {"confirmed": True, "entries": []},
+         "2026-09-25": {"confirmed": False, "entries": []}},
+    )
+    assert [d.confirmed for d in days] == [True, False]

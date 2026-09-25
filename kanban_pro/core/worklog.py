@@ -53,6 +53,9 @@ class DayBucket(BaseModel):
     project_minutes: int = 0
     unattributed_minutes: int = 0
     logged_minutes: int = 0
+    #: the worklog service holds an approval of this day's tiling — what the board's HUMAN
+    #: clock counts; an unconfirmed day shows here and nowhere else
+    confirmed: bool = False
     tickets: dict[str, int] = Field(default_factory=dict)
     projects: dict[str, int] = Field(default_factory=dict)
 
@@ -140,6 +143,17 @@ def _fetch_day(worklog_url: str, day: str) -> dict[str, Any] | None:
             return data
     except (urllib.error.URLError, TimeoutError, OSError, ValueError):
         return None
+
+
+def confirm_day(worklog_url: str, day: str) -> dict[str, Any]:
+    """Approve `day`'s derived tiling on the worklog service. Raises on any failure."""
+    req = urllib.request.Request(
+        f"{worklog_url}/confirm", data=json.dumps({"date": day}).encode(),
+        headers={"content-type": "application/json"}, method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=5.0) as resp:
+        data: dict[str, Any] = json.loads(resp.read().decode())
+        return data
 
 
 async def fetch_days(worklog_url: str, days: list[str]) -> dict[str, dict[str, Any] | None]:
@@ -234,7 +248,7 @@ def build_days(dates: list[str], raw_days: Mapping[str, dict[str, Any] | None]) 
     out: list[DayBucket] = []
     for d in dates:
         raw = raw_days.get(d)
-        bucket = DayBucket(date=d)
+        bucket = DayBucket(date=d, confirmed=bool(isinstance(raw, dict) and raw.get("confirmed")))
         for entry in (raw or {}).get("entries", []) if isinstance(raw, dict) else []:
             kind = entry.get("kind")
             minutes = entry.get("minutes")
