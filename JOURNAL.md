@@ -1,5 +1,18 @@
 # kanban-pro — Journal
 
+## 2026-09-25 — the worklog proposes only for tickets Jira actually returns
+
+Jan saw proposed worklogs on keys that have nothing to do with customer work. Eleven keys with
+tracked time are not loggable: kanban boards' own keys (KPRO-1/2/4, DISCUSSION-1, VLMADM-4),
+projects outside the whitelist (SOC, USERBOX, UPVLM, UPAIR), `UTF-8`, which the time tracker
+took for a ticket key, and VLM-998, which Jira does not have. VLM-998 was actually proposed
+(15m): a key whose `ticket-time` failed for any reason other than not_whitelisted fell through
+to the proposal with no Jira data at all. Such a row now carries `jira_unread` with the reason
+and is never proposed. The To log tab moves every non-loggable key out of the list into one
+collapsed line (keys and tracked time, "nothing to log"). The worklog chat note says the same.
+The `UTF-8` and `UPAIR-2528` keys come from verde's tracker, which reads ticket-like text as
+keys; that is upstream in verde's worklog.
+
 ## 2026-09-25 — worklog changes go through a draft; Publish sends them to Jira
 
 Jan wanted to stage worklog changes and send them only once he was happy with them, so a mistake

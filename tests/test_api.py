@@ -1913,3 +1913,36 @@ async def _worklog_judges_logged_against_all_time_tracked(monkeypatch) -> None:
     assert row["tracked_all_minutes"] == 300
     assert row["log_verdict"] == "ok"
     assert (row["log_low_minutes"], row["log_high_minutes"]) == (180, 300)
+
+
+def test_worklog_never_proposes_for_a_key_jira_does_not_return(monkeypatch) -> None:
+    asyncio.run(_worklog_never_proposes_for_unknown_key(monkeypatch))
+
+
+async def _worklog_never_proposes_for_unknown_key(monkeypatch) -> None:
+    """Tracked time on a key Jira has no ticket for (a board's own key, or text the tracker
+    took for one) is shown as not loggable and never proposed."""
+    from kanban_pro.core import worklog as worklog_core
+
+    backend = _stack()
+    dates = worklog_core.window_dates(3)
+    _stub_worklog_days(
+        monkeypatch,
+        {dates[-1]: [{"ticket": "UTF-8", "kind": "ticket", "minutes": 14}]},
+    )
+
+    def cli(args: list[str]) -> tuple[int, str, str]:
+        if args[0] == "my-worklogs":
+            return 0, json.dumps({"rows": [], "tickets": [], "totals_by_day": {}}), ""
+        if args[0] == "ticket-time":
+            return 1, "", json.dumps({"reason": "not_found"})
+        raise AssertionError(f"unexpected CLI call {args}")
+
+    _stub_codehost_cli(monkeypatch, cli)
+    async with _client(backend) as client:
+        out = (await client.get("/api/worklog?days=3")).json()
+
+    row = next(r for r in out["tickets"] if r["key"] == "UTF-8")
+    assert row["jira_unread"] == "not_found"
+    assert row["proposal"] is None and row["decision"] is None
+    assert out["owed_minutes"] == 0

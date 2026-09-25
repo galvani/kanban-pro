@@ -2145,6 +2145,8 @@ def create_app(
         ticket_time_results = await asyncio.gather(*(_ticket_time(k) for k in missing))
         ticket_time_by_key: dict[str, dict[str, Any]] = {}
         not_whitelisted: set[str] = set()
+        #: key -> why Jira returned nothing for it; such a key is never proposed
+        jira_unread: dict[str, str] = {}
         for key, tcode, tout, terr in ticket_time_results:
             if tcode != 0:
                 try:
@@ -2153,6 +2155,8 @@ def create_app(
                     reason = None
                 if reason == "not_whitelisted":
                     not_whitelisted.add(key)
+                else:
+                    jira_unread[key] = str(reason or "unavailable")
                 continue
             try:
                 data = json.loads(tout)
@@ -2190,14 +2194,17 @@ def create_app(
             jt = jira_tickets.get(key)
             tt = ticket_time_by_key.get(key)
             cd = ticket_data.get(key, {"estimate": None, "agent_minutes": 0})
-            if key in not_whitelisted:
+            if key in not_whitelisted or (jt is None and tt is None):
                 rows.append(
                     worklog_core.TicketRow(
                         key=key,
                         tracked_minutes=tracked_min,
                         our_estimate_minutes=cd["estimate"],
                         agent_minutes=cd["agent_minutes"],
-                        not_whitelisted=True,
+                        not_whitelisted=key in not_whitelisted,
+                        jira_unread=None
+                        if key in not_whitelisted
+                        else jira_unread.get(key, "unavailable"),
                     )
                 )
                 continue

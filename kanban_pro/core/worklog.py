@@ -98,6 +98,8 @@ class TicketRow(BaseModel):
     decision: DecisionOptions | None = None
     needs_decision: bool = False
     not_whitelisted: bool = False
+    #: Jira returned nothing for a whitelisted key (not_found, unavailable, ...): not loggable
+    jira_unread: str | None = None
     fully_logged: bool = False
     mirrors: list[str] = Field(default_factory=list)
     #: Jan's human time on the ticket since tracking began, confirmed or not — what the logged
@@ -432,6 +434,8 @@ def chat_note(summary: WorklogSummary) -> str:
     for t in summary.tickets:
         if t.not_whitelisted:
             state = "not whitelisted in codehost-pro, Jira unread"
+        elif t.jira_unread:
+            state = f"Jira returned nothing for this key ({t.jira_unread}), not loggable"
         elif t.fully_logged:
             state = "fully logged, nothing owed"
         elif t.decision:
