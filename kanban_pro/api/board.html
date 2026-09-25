@@ -7047,10 +7047,13 @@ const openQuestionOn = card =>
    is the single thing on this board that nobody else can unstick. */
 function attentionCards() {
   return fleet.attention
-    // machinery flags are verde's own plumbing, not something waiting on Jan — never on his rail
+    // machinery flags are verde's plumbing, and a flag addressed to someone else (verde, an agent,
+    // another person) waits on them — the same askOnJan rule the board's own lanes use
     .filter(c => {
       const a = (c.ext || {})["kanban_pro.attention"];
-      return a && a.kind !== "machinery";
+      if (!a || a.kind === "machinery") return false;
+      const q = openQuestionOn(c);
+      return askOnJan((q && (q.for_actor || q.needed_from)) || a.for);
     })
     .sort((a, b) => {
       const asked = c => (openQuestionOn(c) ? 0 : 1);
