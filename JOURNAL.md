@@ -1,5 +1,18 @@
 # kanban-pro — Journal
 
+## 2026-09-25 — worklog changes go through a draft; Publish sends them to Jira
+
+Jan wanted to stage worklog changes and send them only once he was happy with them, so a mistake
+can be taken back before it reaches Jira. The row button is now "Add to draft" (it was "Log"):
+it stores `{minutes, date}` for the ticket in the per-user pref `worklog_draft`, so a draft
+survives a reload. A pinned bar at the top of the To log tab lists every change with its own ×,
+Discard all, and "Publish N to Jira", which confirms the list and then sends each line through
+the existing `/api/worklog/log`. A line that fails, or whose outcome is unknown, stays in the
+draft and is named in the toast. A drafted ticket shows its draft value, and a drafted
+decision row stops asking for a pick. Undoing a change after it is published is not covered:
+that would mean setting the day's worklog back to its earlier value, which the view does not
+keep.
+
 ## 2026-09-25 — worklog fills the window, one line per ticket, time in hours and minutes
 
 Jan: the worklog left space unused, each ticket took too much height, and the time to log was
