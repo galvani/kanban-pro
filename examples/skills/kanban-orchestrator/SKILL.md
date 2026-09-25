@@ -135,6 +135,7 @@ You administer it — workers only follow it.
 
 <!-- generated:tool-reference — regenerate: uv run python -m tests.toolref --write -->
 
+- `add_attachment(card_id, url?, file_path?, title?)` — Attach a link (`url`) or a file (`file_path`) to a card — exactly one of the two.
 - `add_comment(card_id?, body?, author?, comment?, idempotency_key?)` — Add a comment to a card: pass `card_id` and `body`. `author` (a User id) defaults
 - `add_placement(card_id, placement)` — Put a card on an additional board (one placement per board; errors if already on it).
 - `add_relation(relation, idempotency_key?)` — Link two cards with a typed relation. Subtask = kind 'child' from parent card.
@@ -173,9 +174,11 @@ You administer it — workers only follow it.
 - `list_work(assignee?, include_unassigned?, board_id?)` — What should I work on? Workable cards for `assignee` (default: YOU, this
 - `move_card(card_id, to_board_id, to_column_id, position?, force?)` — Move a card within a board it's already on (re-column / re-position).
 - `raise_attention(card_id, reason, for_actor?, severity?)` — Flag a card as needing a decision or input (e.g. a question only a human or a
+- `read_attachment(card_id, attachment_id, max_chars?)` — The text of a stored file attachment (a PDF's extracted text, a Markdown or text file).
 - `record_check_result(card_id, key, status, evidence, idempotency_key?)` — Record what happened when you ran a declared check. `status` + `evidence`, against a `key`.
 - `record_work_report(card_id, section, item, op?, idempotency_key?)` — Update a work_report section/item; return the updated section.
 - `release_claim(card_id, owner?)` — Release your lease (done or giving up). `owner` overrides the actor
+- `remove_attachment(card_id, attachment_id)` — Detach one attachment (link or file) from a card by its id. Returns the removed entry.
 - `remove_placement(card_id, board_id)` — Take a card off one board (its other placements stay). The last placement can't
 - `retract_check(card_id, key, reason)` — Remove a declared check from a card. Requires a reason; permanently audited.
 - `set_check_gate(board_id, column_ids)` — Turn the verification gate ON (or off) for a live board — which lanes refuse an

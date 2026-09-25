@@ -4,7 +4,7 @@ Every operation exists once in `core/` over the `KanbanBackend` port and is proj
 three surfaces (SPEC decision 5 + "Consuming kanban-pro"):
 
 - **MCP tools** (primary) — one tool per operation, schema generated from the domain
-  models. **51 tools + 9 resources today.**
+  models. **55 tools + 9 resources today.**
 - **CLI** (primary) — `kanban-pro <resource> <verb> [flags]`. _(planned — no `cli/` yet)_
 - **HTTP** (secondary) — `kanban_pro/api/` exists but serves the **web UI** (board
   snapshot, SSE, card detail, move/comment/answer/retry), not the full canonical
@@ -85,9 +85,10 @@ Subtasks = child cards via `PARENT`/`CHILD` relations (`SUBTASKS`).
 
 ### Not yet in the port _(planned expansion)_
 
-- Label-registry ops, assignee attach/detach, checklist item add/toggle, attachment
-  add/remove — currently these ride on `Card`/`Board` at **create time only**
-  (`CardPatch` doesn't cover them); dedicated ops land in the next port expansion.
+- Label-registry ops, assignee attach/detach, checklist item add/toggle — currently these
+  ride on `Card`/`Board` at **create time only** (`CardPatch` doesn't cover them); dedicated
+  ops land in the next port expansion. (Attachments have theirs: `add_attachment`,
+  `remove_attachment`, `read_attachment` — core ops over `update_card`, not port methods.)
 
   **Checklists are therefore write-once — and they gate NOTHING.** `Card.checklists[]`
   (`{title, items: [{text, done, order}]}`) is accepted at `create_card`, is persisted, and
@@ -440,7 +441,7 @@ everything at connect time — no per-backend code.
 
 ### Tools (one per operation)
 
-Snake-case names matching the operations above — **51 tools**, the live surface:
+Snake-case names matching the operations above — **55 tools**, the live surface:
 
 ```
 list_boards, get_board, create_board, update_board, delete_board,
@@ -451,6 +452,7 @@ record_work_report, answer_work_report_question, finish_card,
 move_card, list_transitions, list_flows,
 set_flow, set_transitions, clear_flow, init_board, set_check_gate,
 add_placement, copy_card, remove_placement, archive_card, archive_stale, unarchive_card, delete_card,
+add_attachment, remove_attachment, read_attachment,
 list_comments, add_comment, delete_comment,
 list_relations, add_relation, delete_relation,
 list_work, claim_card, heartbeat_claim, release_claim,
@@ -478,7 +480,7 @@ change here, or `tests/test_toolref.py` fails.
       "labels": ["labelId"], "assignees": ["userId"],
       "start_date": "iso8601|null", "due_date": "iso8601|null",
       "checklists": [{"title": "…", "items": [{"text": "…", "done": false}]}],
-      "attachments": [{"url": "https://…", "title": "…"}],
+      "attachments": [{"url": "https://…", "title": "…"}],  // links only; files via add_attachment
       "ext": {}                     // backend-specific passthrough
     }
   }

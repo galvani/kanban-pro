@@ -173,12 +173,32 @@ class Checklist(BaseModel):
     items: list[ChecklistItem] = Field(default_factory=list)
 
 
+class AttachmentFile(BaseModel):
+    """The stored-file half of an Attachment. The bytes live in kanban-pro's blob store under
+    `sha256`; `text`/`extractor` say whether a readable text rendition exists beside them."""
+
+    name: str
+    size: int
+    content_type: str | None = None
+    sha256: str
+    #: a text rendition exists and `read_attachment` returns it
+    text: bool = False
+    #: what produced the rendition (`pdftotext`, `pypdf`, `plain`), `none` when extraction ran
+    #: and found no text, None when the type is not one text is extracted from
+    extractor: str | None = None
+
+
 class Attachment(BaseModel):
-    """Link-only reference on a Card (PR/doc/image URL). No file storage in v1 (SPEC Q5)."""
+    """A link or a stored file on a Card — one list, one shape.
+
+    `url` is always set: a link's target, or for a file the server's own download route, so a
+    consumer that only knows `url` handles both. `file` is present only on a stored file.
+    """
 
     id: str = Field(default_factory=_new_id)
     url: str
     title: str | None = None
+    file: AttachmentFile | None = None
 
 
 class Placement(BaseModel):
@@ -382,6 +402,9 @@ class CardPatch(BaseModel):
     #: refuses this field (same reasoning as the ext.work_report guard). Use declare_checks /
     #: record_check_result, which read-modify-write and emit their own audit events.
     checks: list[Check] | None = None
+    #: Whole-list REPLACE, and the persistence path for core/attachments.py alone — refused from
+    #: every other caller (core/protected.py), so a stale list can never drop a stored file.
+    attachments: list[Attachment] | None = None
     ext: dict[str, Any] | None = None
 
 
@@ -395,6 +418,7 @@ __all__ = [
     "ChecklistItem",
     "Checklist",
     "Attachment",
+    "AttachmentFile",
     "Placement",
     "Column",
     "Card",

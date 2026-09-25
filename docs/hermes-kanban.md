@@ -39,7 +39,7 @@ ints. Timestamps: unix epoch seconds (int).
 | `priority` | `ext` (core candidate) | Jira+Hermes both have it → qualifies for core |
 | `created_by` | (actor identity) | validates the actor-on-ops design |
 | `idempotency_key` | decision 8 | first surveyed backend with NATIVE idempotency! |
-| `task_attachments` (real files) | deferred | ours is link-only v1; files reachable via dashboard `GET /attachments/{id}` |
+| `task_attachments` (real files) | not mapped | kanban-pro stores files itself (`ATTACHMENTS_FILES`, native store); the hermes adapter declares neither attachment capability — hermes files stay reachable via its dashboard `GET /attachments/{id}` |
 | workspace/branch/skills/goal_mode | `ext` | harness concerns |
 
 Lane → `ColumnCategory`: triage→TRIAGE · todo,scheduled→BACKLOG (waiting on

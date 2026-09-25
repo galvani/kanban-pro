@@ -573,7 +573,7 @@ suite (native, memory, hermes, and a Jira adapter, whitelisted per project, writ
 nothing but a comment or a new issue and only where a route allows it),
 per-board routing so several of them share one process and one change-log, per-operation
 ACL on top of board scope, the augmenting layer (WIP enforcement, comments/relations
-polyfill, honest capability reporting), the MCP server (51 tools + 9 resources), actor
+polyfill, honest capability reporting), the MCP server (55 tools + 9 resources), actor
 identity + the append-only change-log with both the `list_changes` pull feed and the
 `wait_changes` long-poll, the state machine engine (per-board transitions, inline
 per-card machines, free-roam, audited force), structured work reports with

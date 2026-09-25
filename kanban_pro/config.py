@@ -28,6 +28,7 @@ from kanban_pro.auth import Principal
 from kanban_pro.core import (
     ActorPolicyBackend,
     AugmentingBackend,
+    BlobStore,
     BoardScopeBackend,
     CardLinks,
     ChangeLog,
@@ -112,6 +113,15 @@ def poll_state_path(profile: str) -> Path | None:
     if profile == "memory":
         return None
     return default_db_path().parent / f"poll-{profile}.json"
+
+
+def attachments_dir(profile: str) -> Path | None:
+    """Stored-file attachments, beside the native db (`kanban.db` -> `kanban-attachments/`);
+    None = in-memory (memory profile)."""
+    if profile == "memory":
+        return None
+    db = default_db_path()
+    return db.with_name(f"{db.stem}-attachments")
 
 
 def ext_path(profile: str) -> Path | None:
@@ -263,6 +273,7 @@ class BackendStack:
     dedupe: DedupeStore
     #: the routed backends (`routes.toml`), for the poller; empty without a routes file
     routes: list[Route] = field(default_factory=list)
+    blobs: BlobStore = field(default_factory=BlobStore)
 
     def for_principal(
         self,
@@ -298,7 +309,7 @@ class BackendStack:
             # see ScopedChangeLog's own docstring on why board-less events matter here).
             changelog = ScopedChangeLog(changelog, readable, self.inner.get_card)
         recording = RecordingBackend(
-            self.inner, changelog, actor, claims=self.claims, dedupe=self.dedupe
+            self.inner, changelog, actor, claims=self.claims, dedupe=self.dedupe, blobs=self.blobs
         )
         # an unidentified connection may read, but its writes would land in the log as
         # `actor: unknown` — audited-looking and unattributable. Refused unless a board opts in.
@@ -355,6 +366,7 @@ async def open_stack(profile: str | None = None) -> BackendStack:
         claims=ClaimStore(claims_path(name)),
         dedupe=DedupeStore(dedupe_path(name)),
         routes=routes,
+        blobs=BlobStore(attachments_dir(name)),
     )
 
 

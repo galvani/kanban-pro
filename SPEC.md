@@ -173,10 +173,40 @@ The minimum a kanban needs, kept deliberately small and backend-neutral:
   backends without native checklists.
   *(Subtasks — child **cards** — are modeled separately as `PARENT`/`CHILD` relations,
   not checklists.)*
-- **Attachment** (nested on Card) — `id`, `url`, `title`. **Link-only** for v1 (a
-  reference: PR, doc, image URL) — no file storage. File uploads are deferred behind a
-  future `ATTACHMENTS_FILES` capability; the proxy does not own blob storage in v1.
-  Gated by the `ATTACHMENTS` capability; polyfills via write-through.
+- **Attachment** (nested on Card) — `id`, `url`, `title`, `file?`. **One list, two shapes:**
+  a *link* (a reference — PR, doc, Jira issue) has no `file`; a *stored file* has
+  `file: {name, size, content_type, sha256, text, extractor}` and a `url` pointing at the
+  server's own download route (`/api/cards/{card_id}/attachments/{id}`), so anything that
+  reads only `url` handles both without a special case. Links are gated by the `ATTACHMENTS`
+  capability, files by **`ATTACHMENTS_FILES`** (native and memory adapters declare it).
+  - **Writes** go only through `add_attachment` / `remove_attachment` (MCP) or the REST
+    attachment routes; `update_card` refuses `attachments` and `create_card` refuses a
+    stored-file entry, both in `core/protected.py`, so a stale whole-list write can never
+    drop a file and a file entry cannot be forged. Links may still be supplied at create.
+    Each write is stamped with the actor and logged as `attachment.added` /
+    `attachment.removed`; confinement (`--board`, keyed scopes) applies as to any write.
+  - **Storage.** kanban-pro owns the bytes: a content-addressed blob store (by sha256)
+    beside the native db — `kanban.db` → `kanban-attachments/` (follows `$KANBAN_PRO_DB`);
+    in memory for the memory profile. Uploads are capped at 25 MiB
+    (`$KANBAN_PRO_ATTACHMENT_MAX_BYTES`). Removing an entry detaches it and leaves the blob:
+    blobs are shared by copies and identical uploads, and nothing reclaims them yet.
+  - **Copy.** `copy_card` shares a stored file — the copy's entry names the same blob (a
+    blob never changes) under a fresh attachment id and a url on the copy.
+  - **Text rendition.** A PDF is extracted with `pdftotext -layout` (falling back to
+    `pypdf` when the binary is absent or fails); plain-text and Markdown uploads are their
+    own rendition. `file.text` says whether one exists and `file.extractor` what produced
+    it (`pdftotext` / `pypdf` / `plain`), or `none` when extraction ran and found no text
+    (a scanned PDF). `read_attachment` (MCP) and `GET …/attachments/{id}/text` return it,
+    cut at 100 000 characters (`$KANBAN_PRO_ATTACHMENT_TEXT_MAX`) with a line saying how
+    much was cut. The rendition is **best-effort extracted text and never a substitute for
+    the file**: layout, images and scanned pages are not in it.
+  - **Files by path over MCP.** `add_attachment(file_path=…)` has the *server* read the
+    file, so it is refused unless the path resolves (symlinks followed) under a directory
+    listed in `$KANBAN_PRO_ATTACHMENT_ROOTS` (`:`-separated; unset = off). Without that
+    fence any agent could read any file the server's user can.
+  - **Downloads** carry `Content-Security-Policy: sandbox` and `nosniff`; only PDFs, raster
+    images and plain text are served inline, so a stored HTML or SVG never runs in the
+    board's origin.
 - **Label** — `id`, `name`, `color`.
 - **Comment** — `id`, `card_id`, `author` (User id), `body`, `created_at`.
 - **User** — `id`, `display_name`, `ext`. Deliberately minimal; referenced by
