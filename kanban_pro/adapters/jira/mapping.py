@@ -73,7 +73,9 @@ def board(project_key: str, statuses: list[dict[str, Any]]) -> Board:
     )
     return Board(
         id=project_key,
-        name=project_key,
+        # the tracker says so in the name: a native board may carry the same key (`vlm`
+        # beside the VLM Jira project), and two boards both reading "VLM" were taken for one
+        name=f"{project_key} (Jira)",
         columns=[column(s, i) for i, (_, s) in enumerate(ordered)],
     )
 

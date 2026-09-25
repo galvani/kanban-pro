@@ -980,3 +980,11 @@ def test_route_refuses_the_comments_key_and_names_writes(jira_site: JiraSite) ->
     spec = {"base_url": jira_site.base_url, "project_keys": ["vlm"], "comments": "jira"}
     with pytest.raises(ValueError, match="VLM.*writes"):
         _build_jira_route("VLM", spec, MemoryBackend(), ExtStore())
+
+
+def test_a_jira_board_says_it_is_jira_in_its_name() -> None:
+    """`vlm` (native) and `VLM` (the Jira project) both read "VLM" in the board picker."""
+    from kanban_pro.adapters.jira import mapping
+
+    board = mapping.board("VLM", [])
+    assert (board.id, board.name) == ("VLM", "VLM (Jira)")
