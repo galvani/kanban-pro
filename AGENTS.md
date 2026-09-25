@@ -143,3 +143,8 @@ Record notable decisions in [JOURNAL.md](JOURNAL.md) (newest-first, what + why).
 - **The dispatcher's cycle cap counts `ext.work.dispatches`, not `ext.work.attempts`** — two
   different counters. Anything that "resets" a stuck card must clear both, or the dispatcher
   re-blocks it on the very next tick (this is what made the UI's Retry button a placebo).
+- **`Card`'s `extra="allow"` does not reach NESTED models.** A process predating `Attachment.file`
+  parses a card's attachments with the old nested class and writes them back without `file`, which
+  turns a stored file into a dead link. `Attachment` and `AttachmentFile` now allow extras too; any
+  new nested model on `Card` needs the same, and every long-lived server must restart before the
+  first file is uploaded.

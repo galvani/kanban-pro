@@ -177,6 +177,8 @@ class AttachmentFile(BaseModel):
     """The stored-file half of an Attachment. The bytes live in kanban-pro's blob store under
     `sha256`; `text`/`extractor` say whether a readable text rendition exists beside them."""
 
+    model_config = ConfigDict(extra="allow")
+
     name: str
     size: int
     content_type: str | None = None
@@ -193,7 +195,12 @@ class Attachment(BaseModel):
 
     `url` is always set: a link's target, or for a file the server's own download route, so a
     consumer that only knows `url` handles both. `file` is present only on a stored file.
+
+    Extras are kept for the same reason as on `Card`: a process predating a field must carry it
+    through a card write, not drop it.
     """
+
+    model_config = ConfigDict(extra="allow")
 
     id: str = Field(default_factory=_new_id)
     url: str

@@ -91,6 +91,8 @@ def test_attachment_shape_keeps_link_entries_and_adds_files() -> None:
     )
     again = Attachment.model_validate_json(stored.model_dump_json())
     assert again.file is not None and again.file.extractor == "pdftotext"
+    future = Attachment.model_validate({"url": JIRA, "preview": {"w": 1}})
+    assert future.model_dump()["preview"] == {"w": 1}
 
 
 def test_links_add_idempotently_and_remove_with_events() -> None:
