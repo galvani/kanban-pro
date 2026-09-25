@@ -90,7 +90,8 @@ WORK_REPORT_SCHEMA: dict[str, object] = {
             "follow-up is a NEW question with a new id. "
             "`options`: list of choices when the question is a choice — notifiers render them "
             "numbered, so an answer may name one by number. Each entry is EITHER a plain str "
-            "label, OR an object {label: str, then?: str, action?: str} — `then` is one plain-words line of "
+            "label, OR an object {label: str, then?: str, action?: str} — `then` is one "
+            "plain-words line of "
             'what picking that option sets in motion (e.g. "prepare re-runs and creates the '
             'build card; the estimate approval is your next ask"). Use the object form whenever '
             "an option has a consequence worth naming; a bare label otherwise. Mixed lists (some "
@@ -340,7 +341,8 @@ _PROSE_CLOSED = re.compile(r"^\W*(resolved|satisfied|done|closed)\b", re.IGNOREC
 # filling the section, not an ask; stored open, it put a blank item on Jan's desk.
 # Mirrors NOTHING_NEEDED in api/board.html.
 _NOTHING_NEEDED = re.compile(
-    r"^\W*(none|nothing|n/a|no (open )?needs?|nothing (is )?needed)(\W*$|\s*[—–:;.,(]|\s+-|\s+needed\b)",
+    r"^\W*(none|nothing|n/a|no (open )?needs?|nothing (is )?needed)"
+    r"(\W*$|\s*[—–:;.,(]|\s+-|\s+needed\b)",
     re.IGNORECASE,
 )
 
