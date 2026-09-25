@@ -522,6 +522,35 @@ async def cancel_work_report_question(
     )
 
 
+async def _resolve_needs_naming(
+    backend: KanbanBackend, card: Card, question_id: str, answer: str, actor: str
+) -> Card:
+    """An open need on a person that names the question just answered is that answer."""
+    report = (card.ext or {}).get(WORK_REPORT_EXT_KEY) or {}
+    needs = report.get("needs") if isinstance(report, dict) else None
+    pattern = re.compile(rf"(?<![\w-]){re.escape(question_id)}(?![\w-])")
+    for need in needs or []:
+        if not isinstance(need, dict) or str(need.get("status") or "open") != "open":
+            continue
+        who = str(need.get("needed_from") or "")
+        if who and not who.startswith("human:"):
+            continue
+        if not pattern.search(str(need.get("text") or "")):
+            continue
+        card = await record_work_report(
+            backend,
+            card.id,
+            "needs",
+            {
+                **need,
+                "status": "resolved",
+                "resolution": f"answered on {question_id} by {actor}: {answer}",
+            },
+            op="upsert",
+        )
+    return card
+
+
 async def answer_work_report_question(
     backend: KanbanBackend,
     card_id: str,
@@ -583,6 +612,8 @@ async def answer_work_report_question(
     # decided. LETU-348 had bounced into that lane four times carrying an attention whose
     # own text ended "No response needed.")
     #
+    card = await _resolve_needs_naming(backend, card, question_id, answer, actor)
+
     # Only a flag WAITING ON A PERSON is retracted. One addressed to another agent means
     # something else went wrong — a stalled run, a dead environment — and answering a
     # question does not resolve it.

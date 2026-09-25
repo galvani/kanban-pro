@@ -351,3 +351,56 @@ async def _answer_leaves_an_agent_flag_alone() -> None:
 
 def test_answering_a_question_leaves_another_agents_flag_standing() -> None:
     asyncio.run(_answer_leaves_an_agent_flag_alone())
+
+
+async def _answer_resolves_the_need_naming_it() -> None:
+    be, _ = _stack()
+    board = await _seed(be)
+    running = (await be.update_board(board.id, BoardPatch())).columns[0].id
+    needs = [
+        {
+            "id": "n1",
+            "text": "Jan's answer to q-download-500 (fix here or split)",
+            "needed_from": "human:jan",
+            "status": "open",
+        },
+        {
+            "id": "n2",
+            "text": "Jan's answer to q-download-5000",
+            "needed_from": "human:jan",
+            "status": "open",
+        },
+        {
+            "id": "n3",
+            "text": "verde re-runs after q-download-500",
+            "needed_from": "agent:verde",
+            "status": "open",
+        },
+    ]
+    card = await be.create_card(
+        Card(
+            title="T",
+            ext={
+                "work_report": {
+                    "_v": 1,
+                    "needs": needs,
+                    "questions": [{"id": "q-download-500", "text": "fix here?"}],
+                }
+            },
+            placements=[Placement(board_id=board.id, column_id=running)],
+        )
+    )
+
+    answered = await answer_work_report_question(
+        be, card.id, "q-download-500", "fix it here", author="human:jan"
+    )
+
+    by_id = {n["id"]: n for n in answered.ext["work_report"]["needs"]}
+    assert by_id["n1"]["status"] == "resolved"
+    assert "fix it here" in by_id["n1"]["resolution"]
+    assert by_id["n2"]["status"] == "open", "a longer id is another question"
+    assert by_id["n3"]["status"] == "open", "a need on an agent is not the person's answer"
+
+
+def test_answering_a_question_resolves_the_open_need_that_names_it() -> None:
+    asyncio.run(_answer_resolves_the_need_naming_it())

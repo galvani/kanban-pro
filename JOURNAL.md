@@ -1,5 +1,15 @@
 # kanban-pro — Journal
 
+## 2026-09-25 — answering a question closes the need that waits on it
+
+A card showed Jan "needs you: Jan's answer to q-download-500" a week after he had answered
+that question with a Slack click. The answer was filed on the question; the need naming it
+was a separate row nothing closed. `answer_work_report_question` now resolves every open need
+on a person whose text names the answered question's id, with the answer as its resolution.
+The match is on the whole id, so `q-download-5000` is another question, and a need on an
+agent stays open. The why line's owner label for verde's own machinery now reads "verde's
+maintainer — not yours".
+
 ## 2026-09-25 — a flag says whose it is: `work` or `machinery`
 
 Two blocked cards sat in Jan's "needs you" lane over a wrong worktree and a lane the board
