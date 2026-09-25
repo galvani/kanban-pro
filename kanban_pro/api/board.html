@@ -9464,6 +9464,23 @@ function spStall(ctx) {
   </div>`;
 }
 
+/* The cards this one is blocked by that have not finished — read off the relation and the
+   blocker's own lane, so a hold says where the blocker is now, not where it was when the
+   flag's prose was written. */
+function spHeldOn(ctx) {
+  const t = (ctx.family || {}).tree || {};
+  const done = new Set(["waiting-for-mr", "staging", "done", "wont-do"]);
+  const seen = new Set();
+  return (t.related || []).filter(r => {
+    const blocks = (r.kind === "blocked_by" && r.from_here !== false) || (r.kind === "blocks" && r.from_here === false);
+    if (!blocks || r.card.archived || seen.has(r.card.id)) return false;
+    seen.add(r.card.id);
+    const lane = r.lane || {};
+    const key = String(lane.id || lane.column_id || "").split(":").pop() || String(lane.name || "").toLowerCase();
+    return !done.has(key) && lane.category !== "done" && lane.category !== "canceled";
+  });
+}
+
 function spBlocker(ctx) {
   const { card, ext, wr, claim, situation } = ctx;
   const att = ext["kanban_pro.attention"];
@@ -9474,7 +9491,11 @@ function spBlocker(ctx) {
   // that was true when it was raised and may no longer be. Lead with the synthesized conclusion
   // (statusLine's own "waits in staging for…" style sentence), not the raw flag, when that's true.
   const hasOpenQ = (wr.questions || []).some(isOpenQuestion);
-  const stale = !hasOpenQ;
+  const holds = spHeldOn(ctx);
+  const stale = !hasOpenQ && !holds.length;
+  const heldLine = holds.length
+    ? `<div class="sp-conclusion">Held until ${holds.map(h => `<a href="#board=${encodeURIComponent(boardId)}&page=${encodeURIComponent(h.card.id)}">${esc(h.card.id)}</a> (${esc(h.card.title.slice(0, 60))}) lands; it is in ${esc((h.lane || {}).name || "?")} now`).join(", and ")}. The flag's words below date from when it was raised.</div>`
+    : "";
   const sl = statusLine(card, ext, claim, []);
   const conclusion = stale
     ? `<div class="sp-conclusion">${esc(sl.text)}${sl.next ? ` <b>→ ${esc(sl.next)}</b>` : ""}</div>`
@@ -9495,12 +9516,13 @@ function spBlocker(ctx) {
   const retryConseq = `cancels open questions, clears the flag, resets retry attempts, moves to ready — a dispatcher may then pick it up`;
 
   return `<div class="sp-block sp-lead sp-blocker">
-    ${spHeader("blocker", stale ? "Flag — possibly stale" : `Blocked — ${esc(sev)}`,
+    ${spHeader("blocker", stale ? "Flag — possibly stale" : holds.length ? "Held on another card" : `Blocked — ${esc(sev)}`,
       stale ? "the question it raised is settled"
+        : holds.length ? "nothing is needed from you until it lands"
         : att && att.kind === "machinery" ? "waiting on verde's maintainer"
         : (att && att.for ? `waiting on ${esc(String(att.for).split(":").pop())}` : ""))}
     <div class="sp-cols">
-      <div>${conclusion}${reason}${spContextPanel(ctx)}${needsHtml}</div>
+      <div>${heldLine}${conclusion}${reason}${spContextPanel(ctx)}${needsHtml}</div>
       <div class="sp-side">
         <div class="sp-actionGroup"><button type="button" class="sp-sideBtn" id="spResolveFlag" data-conseq="${esc(resolveConseq)}">Resolve flag</button>${spConseq(resolveConseq)}</div>
         <div class="sp-actionGroup"><button type="button" class="sp-sideBtn" id="spRetryBtn" data-conseq="${esc(retryConseq)}">Retry (→ ready)</button>${spConseq(retryConseq)}</div>
@@ -10213,6 +10235,7 @@ function spTreeRow(node, ctx, o) {
     o.origin ? `<span class="sp-treeTag" style="--tag-h:150" title="the origin: it closes last, once everything under it is closed">origin · closes last</span>` : "",
     o.again ? `<span class="sp-treeTag" title="this card has more than one parent; its own subcards are drawn where it first appears">also here ↑</span>` : "",
     o.rel ? `<span class="sp-treeTag">${esc(o.rel)}</span>` : "",
+    o.relTag ? `<span class="sp-treeTag">${esc(o.relTag)}</span>` : "",
   ].join("");
   return `<div class="sp-treeRow${cur ? " sp-treeCur" : ""}${o.rel ? " sp-treeRel" : ""}" style="--st-h:${st.hue}"
       ${cur ? "" : `data-id="${esc(card.id)}" tabindex="0" role="button"`} title="${esc(card.title)}">
@@ -10240,6 +10263,14 @@ function spFamilyStripHtml(ctx) {
   const roots = t.nodes.map(n => n.card.id).filter(id => !hasParent.has(id))
     .sort((a, b) => reaches(b) - reaches(a));
   const rows = [], drawn = new Set();
+  // one entry per related card, its relation kinds joined; a card already in the hierarchy
+  // carries them as a tag on its tree row instead of a second row below
+  const relKinds = new Map(), relFirst = new Map();
+  for (const r of t.related) {
+    if (r.card.archived) continue;
+    if (!relKinds.has(r.card.id)) { relKinds.set(r.card.id, []); relFirst.set(r.card.id, r); }
+    if (!relKinds.get(r.card.id).includes(r.kind)) relKinds.get(r.card.id).push(r.kind);
+  }
   const walk = (id, prefix, last, depth) => {
     const node = byId.get(id);
     if (!node) return;
@@ -10247,6 +10278,7 @@ function spFamilyStripHtml(ctx) {
     drawn.add(id);
     if (node.card.archived && node.card.id !== ctx.card.id) return;
     rows.push(spTreeRow(node, ctx, {
+      relTag: again ? "" : (relKinds.get(id) || []).join(" · "),
       guide: depth ? [...prefix, last ? "elbow" : "tee"] : [],
       origin: !depth && t.nodes.length > 1 && (node.lane || {}).category !== "canceled", again,
     }));
@@ -10255,8 +10287,9 @@ function spFamilyStripHtml(ctx) {
     ch.forEach((k, i) => walk(k, depth ? [...prefix, last ? "blank" : "pipe"] : [], i === ch.length - 1, depth + 1));
   };
   roots.forEach(r => walk(r, [], true, 0));
-  const rel = t.related.length
-    ? `<div class="sp-treeSep">related, outside the hierarchy</div>` + t.related.filter(r => !r.card.archived).map(r => spTreeRow(r, ctx, { rel: r.kind })).join("")
+  const outside = [...relFirst.keys()].filter(id => !byId.has(id));
+  const rel = outside.length
+    ? `<div class="sp-treeSep">related, outside the hierarchy</div>` + outside.map(id => spTreeRow(relFirst.get(id), ctx, { rel: relKinds.get(id).join(" · ") })).join("")
     : "";
   return `<div class="sp-famStrip" id="spFamStrip">
     ${spOverallTileHtml(ctx)}
@@ -10350,7 +10383,7 @@ function spMasthead(ctx) {
       ${ticketKey ? (jira && jira.url ? `<a href="${esc(jira.url)}" target="_blank" rel="noopener" class="sp-ticket">${esc(ticketKey)}</a>` : `<span class="sp-ticket">${esc(ticketKey)}</span>`) : ""}
       <button type="button" class="sp-idCopy" id="spIdCopy" title="copy the card id">⎘ ${esc(card.id.length > 12 ? card.id.slice(0, 12) : card.id)}</button>
       <span class="lanePill" style="--lane-h:${laneHue(col)}">${esc(col.name || "?")}</span>
-      <span class="sp-verdict" style="--v-h:${card.archived ? 25 : v.h}">${esc(card.archived ? "archived" : v.label)}</span>
+      ${!card.archived && String(v.label).toLowerCase() === String(col.name || "").toLowerCase() ? "" : `<span class="sp-verdict" style="--v-h:${card.archived ? 25 : v.h}">${esc(card.archived ? "archived" : v.label)}</span>`}
       ${payChip(card)}
       ${card.priority != null && card.priority !== 0 ? `<span class="chip" style="--chip-h:${card.priority >= 7 ? 25 : 250}">p${esc(card.priority)}</span>` : ""}
       <span class="sp-mastSpacer"></span>

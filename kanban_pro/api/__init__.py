@@ -1442,7 +1442,8 @@ def create_app(
                         other = rel.to_card if rel.from_card == cid else rel.from_card
                         rel_node = await _node(other)
                         if rel_node is not None:
-                            related.append({**rel_node, "kind": rel.kind.value})
+                            related.append({**rel_node, "kind": rel.kind.value,
+                                            "from_here": rel.from_card == cid})
                     continue
                 edges.add((parent, child))
                 queue.append(child if parent == cid else parent)
