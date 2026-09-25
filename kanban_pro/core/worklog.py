@@ -136,6 +136,13 @@ class TicketRow(BaseModel):
     log_high_minutes: int | None = None
 
 
+class OverdueDay(BaseModel):
+    """A day whose ticket time is still not in Jira past Jan's logging deadline."""
+
+    date: str
+    minutes: int
+
+
 class WorklogSummary(BaseModel):
     days_requested: int
     since: str
@@ -149,6 +156,9 @@ class WorklogSummary(BaseModel):
     #: set when codehost-pro's `my-worklogs` itself refused (not_whitelisted | invalid_window |
     #: unavailable) — every ticket row still degrades gracefully, this is only for a banner.
     jira_error: str | None = None
+    #: the deadline these were judged by (days after the work); 0 = no deadline set
+    due_days: int = 0
+    overdue: list[OverdueDay] = Field(default_factory=list)
 
 
 _MIRROR_RE = re.compile(r"^\s*\[([A-Z][A-Z0-9]+-\d+)\]")
@@ -491,3 +501,21 @@ def chat_note(summary: WorklogSummary) -> str:
         lines.append("- (no rows)")
     lines.append("]")
     return "\n".join(lines)
+
+
+def overdue_days(
+    days: Sequence[DayBucket], loggable: set[str], due_days: int, today: date
+) -> list[OverdueDay]:
+    """Days older than `due_days` whose time on loggable tickets exceeds what Jira holds for that
+    day by more than the slack. Keys Jira cannot log against never make a day overdue."""
+    if due_days <= 0:
+        return []
+    out: list[OverdueDay] = []
+    for bucket in days:
+        if (today - date.fromisoformat(bucket.date)).days <= due_days:
+            continue
+        worked = sum(m for key, m in bucket.tickets.items() if key in loggable)
+        missing = worked - bucket.logged_minutes
+        if missing > LOG_SLACK_MINUTES:
+            out.append(OverdueDay(date=bucket.date, minutes=missing))
+    return out

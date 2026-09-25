@@ -2120,6 +2120,11 @@
   .wlWd { display: block; font-size: 9.5px; font-weight: 700; color: oklch(0.72 0.01 260); }
   .wlDay.wkend .wlWd { color: oklch(0.72 0.1 30); }
   .wlDay.wkend .wlBar { opacity: 0.8; }
+  .wlDay.overdue .wlDayLbl { color: oklch(0.75 0.17 25); font-weight: 700; }
+  .wlDay.overdue .wlBar { box-shadow: 0 3px 0 oklch(0.68 0.19 25); }
+  .wlDueSet { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); }
+  .wlDueSet select { background: oklch(0.2 0.012 260); color: var(--text); border: 1px solid oklch(0.34 0.01 260);
+                     border-radius: 6px; padding: 3px 6px; font: inherit; }
   .wlDayLbl.wlConfirmed { color: var(--ok); }
   .wlDayLbl.wlConfirmed::after { content: "✓"; margin-left: 1px; }
   .wlConfirmBtn { margin-top: 8px; width: 100%; padding: 5px 10px; border-radius: 7px; cursor: pointer;
@@ -2224,6 +2229,7 @@
               color: oklch(0.86 0.13 150); }
   .wlLogBtn:hover:not(:disabled) { background: oklch(0.34 0.12 150 / 0.35); }
   .wlLogBtn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .wlOverdueNote { color: oklch(0.78 0.15 25); }
   .wlLogBtn.drafted:disabled { opacity: 1; cursor: default; border-style: dashed; background: none; }
   .wlDraftBar { position: sticky; top: 0; z-index: 3; padding: 10px 22px; background: oklch(0.25 0.05 250);
                 border-bottom: 1px solid oklch(0.45 0.1 250 / 0.6); }
@@ -2316,7 +2322,7 @@
       <span class="cdot"></span>Dashboard<span class="attnCount" id="hdrAttn" hidden>0</span><span class="runCount" id="hdrRunning" hidden>0</span>
     </button>
     <button type="button" id="worklogBtn" class="dashBtn" title="what you owe Jira, per ticket">
-      <span class="cdot" style="background: oklch(0.78 0.16 70)"></span>Worklog
+      <span class="cdot" style="background: oklch(0.78 0.16 70)"></span>Worklog<span class="attnCount" id="hdrWlDue" hidden>0</span>
     </button>
     <div class="filters">
       <label title="hide lanes with no visible cards"><input type="checkbox" id="fEmpty"> empty</label>
@@ -2423,6 +2429,16 @@
       <button type="button" data-days="30">30d</button>
       <button type="button" data-days="60">60d</button>
     </div>
+    <label class="wlDueSet" title="how soon after the work its time must be in Jira — older unlogged days count on the Worklog button">log within
+      <select id="wlDueSel">
+        <option value="0">no limit</option>
+        <option value="1">1 day</option>
+        <option value="2">2 days</option>
+        <option value="3">3 days</option>
+        <option value="5">5 days</option>
+        <option value="7">7 days</option>
+      </select>
+    </label>
     <button type="button" class="cdBtn" id="wlChatToggle" title="talk to verde about this worklog">chat</button>
     <button type="button" class="xbtn" id="worklogClose">✕</button>
   </div>
@@ -7807,8 +7823,33 @@ function wireWlDraftBar() {
       ? `published ${items.length - failed.length} of ${items.length}; still in the draft — ${failed.join("; ")}`
       : `published ${items.length} to Jira`);
     await loadWorklog();
+    loadWlDue(true);
   };
 }
+
+/* The logging deadline: time on a customer ticket must be in Jira within N days of the work
+   (a per-user pref; 1 unless Jan set otherwise). Days past it count on the Worklog button. */
+const wlDueDays = () => +prefGet("worklog_due_days", 1);
+async function loadWlDue(fresh = false) {
+  const n = wlDueDays(), badge = $("hdrWlDue");
+  if (!n) { badge.hidden = true; return; }
+  let res;
+  try { res = await api(`/api/worklog/overdue?due_days=${n}${fresh ? "&fresh=true" : ""}`); }
+  catch { return; }
+  const days = res.days || [];
+  badge.hidden = !days.length;
+  badge.textContent = days.length;
+  const total = days.reduce((s, d) => s + d.minutes, 0);
+  $("worklogBtn").title = days.length
+    ? `${days.length} day${days.length === 1 ? "" : "s"} with ${wlDur(total)} not in Jira past your ${n}-day limit`
+    : "what you owe Jira, per ticket";
+}
+$("wlDueSel").onchange = () => {
+  prefSet("worklog_due_days", +$("wlDueSel").value);
+  loadWlDue(true);
+  loadWorklog();
+};
+setInterval(() => loadWlDue(), 10 * 60 * 1000);
 //: "keep 2h30m (already logged)" when a choice would add nothing; otherwise the ticket
 //: TOTAL that choice targets plus the delta it would actually add on top of what's already
 //: logged (Jan, reviewing the first cut: "estimate <1m" said nothing about WHY it was tiny).
@@ -7824,7 +7865,7 @@ async function loadWorklog() {
   $("wlBody").innerHTML = `<div class="wlHeadline">loading…</div>`;
   let data;
   try {
-    data = await api(`/api/worklog?days=${worklogWindow}`);
+    data = await api(`/api/worklog?days=${worklogWindow}&due_days=${wlDueDays()}`);
   } catch (e) {
     if (seq === worklogLoadSeq) $("wlBody").innerHTML = `<div class="wlHeadline">couldn't load the worklog — ${esc(e.message)}</div>`;
     return;
@@ -7851,9 +7892,10 @@ function wlDayCol(day, scaleMax) {
   const tickBottom = Math.min(126, segH(day.logged_minutes));
   const dom = new Date(`${day.date}T00:00:00`);
   const wkend = dom.getDay() === 0 || dom.getDay() === 6;
-  return `<div class="wlDay${wkend ? " wkend" : ""}" data-date="${esc(day.date)}" title="${esc(dom.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }))}">
+  const late = ((worklogData || {}).overdue || []).find(o => o.date === day.date);
+  return `<div class="wlDay${wkend ? " wkend" : ""}${late ? " overdue" : ""}" data-date="${esc(day.date)}" title="${esc(dom.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }))}">
     <div class="wlBar">${segs}${day.logged_minutes ? `<div class="wlLoggedTick" style="bottom:${tickBottom}px"></div>` : ""}</div>
-    <div class="wlDayLbl${day.confirmed ? " wlConfirmed" : ""}" title="${day.confirmed ? "confirmed — counted on the cards' HUMAN clock" : "not confirmed — click the day to confirm it"}"><span class="wlWd">${esc(dom.toLocaleDateString("en-GB", { weekday: "short" }).slice(0, 2))}</span>${esc(String(dom.getDate()))}</div>
+    <div class="wlDayLbl${day.confirmed ? " wlConfirmed" : ""}" title="${day.confirmed ? "confirmed — counted on the cards' HUMAN clock" : "not confirmed — click the day to confirm it"}${late ? ` · ${wlDur(late.minutes)} not in Jira past your limit` : ""}"><span class="wlWd">${esc(dom.toLocaleDateString("en-GB", { weekday: "short" }).slice(0, 2))}</span>${esc(String(dom.getDate()))}</div>
   </div>`;
 }
 
@@ -8199,6 +8241,7 @@ function renderWorklog() {
       <div class="wlSecondary">tracked on tickets this window: <b>${wlDur(d.tracked_ticket_minutes || 0)}</b> &middot; logged to Jira: <b>${wlDur(d.logged_minutes || 0)}</b></div>
       ${(() => { const n = days.filter(wlUnconfirmed).length;
         return n ? `<div class="wlSecondary wlUnconfirmedNote">${n} day${n === 1 ? "" : "s"} with time not confirmed — the cards' HUMAN clock counts only confirmed days. Click a day to confirm it.</div>` : ""; })()}
+      ${(d.overdue || []).length ? `<div class="wlSecondary wlOverdueNote">${d.overdue.length} day${d.overdue.length === 1 ? "" : "s"} past your ${d.due_days}-day limit with ${wlDur(d.overdue.reduce((s, o) => s + o.minutes, 0))} not in Jira — marked red on the strip.</div>` : ""}
       ${d.jira_error ? `<div class="wlJiraErr">Jira data unavailable — ${esc(d.jira_error)}</div>` : ""}
     </div>`;
 
@@ -8256,7 +8299,7 @@ for (const b of $("wlChatAsks").querySelectorAll("button")) {
   b.onclick = () => { const dc = $("wlChatHost").querySelector("deep-chat"); if (dc && dc.submitUserMessage) dc.submitUserMessage({ text: b.dataset.ask }); };
 }
 
-$("worklogBtn").onclick = () => { $("worklogDlg").showModal(); writeRoute(); loadWorklog(); syncWorklogChat(true); };
+$("worklogBtn").onclick = () => { $("wlDueSel").value = String(wlDueDays()); $("worklogDlg").showModal(); writeRoute(); loadWorklog(); syncWorklogChat(true); };
 $("worklogClose").onclick = () => { $("worklogDlg").close(); writeRoute(); };
 
 /* --- the detail tabs -----------------------------------------------------------------
@@ -11145,6 +11188,8 @@ function spWireResize(situation) {
     await loadBoards();
     await refresh();
     loadFleet();
+    loadWlDue();
+    $("wlDueSel").value = String(wlDueDays());
     await applyRoute();   // reopen the card / tab / session you were on before the refresh
   }
   catch (e) { toast(e.message); }

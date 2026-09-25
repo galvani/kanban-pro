@@ -21,6 +21,21 @@
   carry a ✓, the headline counts the rest. The popover is fixed-positioned — the strip's
   horizontal scroll box had always clipped it.
 
+## 2026-09-25 — a logging deadline: "log within N days", counted on the Worklog button
+
+Jan asked for a required logging frequency ("i need to log everyday"), unsure what use it would
+be. His answer to the proposal was "build". The per-user pref `worklog_due_days` (default 1, 0 =
+no limit) is set from "log within" in the worklog header. A day older than N days is overdue
+when its time on loggable tickets exceeds what Jira holds for that day by more than the 15 min
+slack (`core/worklog.overdue_days`). Keys Jira cannot log against (board keys, other projects)
+never make a day overdue. The Worklog button shows the count of overdue days in red, and its
+tooltip names the hours. The strip marks those days red, and the headline says it in a sentence.
+The button reads `/api/worklog/overdue`, which caches its answer for 10 min, because a full
+worklog read takes ~13 s. Publish and changing the deadline both force a fresh read. On live
+data, with a 1-day limit: 6 days, 23h29m. The per-day comparison assumes a worklog lands on the
+day the work was done. Logging a whole ticket on one date leaves the other days of that work
+reading as unlogged.
+
 ## 2026-09-25 — worklog rows say whether the work is finished, link their cards, and adjust per day
 
 Jan: AIR-2940 was proposed for logging with nothing saying it was unfinished, and Logged vs done

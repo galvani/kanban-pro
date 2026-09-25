@@ -19,6 +19,7 @@ import os
 import re
 import sqlite3
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
@@ -2114,7 +2115,7 @@ def create_app(
         return out
 
     @app.get("/api/worklog")
-    async def worklog_summary(days: int = 30) -> worklog_core.WorklogSummary:
+    async def worklog_summary(days: int = 30, due_days: int = 0) -> worklog_core.WorklogSummary:
         """The worklog view's one call: the 30-day strip, and one row per ticket that has
         tracked time or a Jira worklog in the window. See `core/worklog.py` for the rules."""
         be = await _backend()
@@ -2337,8 +2338,33 @@ def create_app(
             days=day_buckets,
             tickets=rows,
             jira_error=jira_error,
+            due_days=due_days,
+        )
+        loggable = {r.key for r in rows if not r.not_whitelisted and not r.jira_unread}
+        for r in rows:
+            loggable.update(r.mirrors if r.key in loggable else [])
+        summary_out.overdue = worklog_core.overdue_days(
+            day_buckets, loggable, due_days, datetime.now().date()
         )
         return summary_out
+
+    #: due_days -> (monotonic time, overdue days): the header badge reads this, never a live walk
+    overdue_cache: dict[int, tuple[float, list[worklog_core.OverdueDay]]] = {}
+    overdue_lock = asyncio.Lock()
+
+    @app.get("/api/worklog/overdue")
+    async def worklog_overdue(due_days: int = 1, fresh: bool = False) -> dict[str, object]:
+        """Days past Jan's logging deadline, for the Worklog button. A full worklog read takes
+        seconds, so the answer is cached for ten minutes; `fresh` forces a new read."""
+        if due_days <= 0:
+            return {"due_days": 0, "days": []}
+        async with overdue_lock:
+            hit = overdue_cache.get(due_days)
+            if fresh or hit is None or time.monotonic() - hit[0] > 600:
+                summary = await worklog_summary(days=max(14, due_days + 7), due_days=due_days)
+                hit = (time.monotonic(), summary.overdue)
+                overdue_cache[due_days] = hit
+        return {"due_days": due_days, "days": [d.model_dump() for d in hit[1]]}
 
     @app.post("/api/worklog/log")
     async def worklog_log(body: WorklogLogRequest) -> dict[str, object]:

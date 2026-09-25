@@ -2031,3 +2031,58 @@ async def _worklog_row_carries_jans_own_worklogs_per_day(monkeypatch) -> None:
         {"date": dates[0], "minutes": 45, "comment": "first"},
         {"date": dates[-1], "minutes": 60, "comment": ""},
     ]
+
+
+def test_overdue_days_count_only_loggable_time_past_the_deadline() -> None:
+    from datetime import date
+
+    from kanban_pro.core.worklog import DayBucket, overdue_days
+
+    today = date(2026, 9, 25)
+    days = [
+        DayBucket(date="2026-09-22", tickets={"AIR-1": 120, "KPRO-1": 300}, logged_minutes=60),
+        DayBucket(date="2026-09-23", tickets={"AIR-1": 70}, logged_minutes=60),
+        DayBucket(date="2026-09-24", tickets={"AIR-1": 200}, logged_minutes=0),
+        DayBucket(date="2026-09-21", tickets={"KPRO-1": 300}, logged_minutes=0),
+    ]
+    # 22nd: 1h short on AIR-1 (KPRO-1 is not a Jira ticket); 23rd: within the slack;
+    # 24th: still inside a 1-day deadline; 21st: only non-Jira time
+    got = overdue_days(days, {"AIR-1"}, 1, today)
+    assert [(d.date, d.minutes) for d in got] == [("2026-09-22", 60)]
+    assert overdue_days(days, {"AIR-1"}, 0, today) == []
+    assert [d.date for d in overdue_days(days, {"AIR-1"}, 3, today)] == []
+
+
+def test_worklog_overdue_endpoint_reads_the_summary(monkeypatch) -> None:
+    asyncio.run(_worklog_overdue_endpoint(monkeypatch))
+
+
+async def _worklog_overdue_endpoint(monkeypatch) -> None:
+    from kanban_pro.core import worklog as worklog_core
+
+    backend = _stack()
+    dates = worklog_core.window_dates(14)
+    _stub_worklog_days(
+        monkeypatch,
+        {
+            dates[-5]: [{"ticket": "AIR-1", "kind": "ticket", "minutes": 90}],
+            dates[-5 + 1]: [{"ticket": "UTF-8", "kind": "ticket", "minutes": 90}],
+        },
+    )
+
+    def cli(args: list[str]) -> tuple[int, str, str]:
+        if args[0] == "my-worklogs":
+            return 0, json.dumps({"rows": [], "tickets": [], "totals_by_day": {}}), ""
+        if args[0] == "ticket-time" and args[1] == "AIR-1":
+            return 0, json.dumps({"key": "AIR-1", "estimate_minutes": 90, "logged_minutes": 0}), ""
+        if args[0] == "ticket-time":
+            return 1, "", json.dumps({"reason": "not_whitelisted"})
+        raise AssertionError(f"unexpected CLI call {args}")
+
+    _stub_codehost_cli(monkeypatch, cli)
+    async with _client(backend) as client:
+        out = (await client.get("/api/worklog/overdue?due_days=1")).json()
+        off = (await client.get("/api/worklog/overdue?due_days=0")).json()
+
+    assert out == {"due_days": 1, "days": [{"date": dates[-5], "minutes": 90}]}
+    assert off == {"due_days": 0, "days": []}
