@@ -9481,6 +9481,13 @@ function spHeldOn(ctx) {
   });
 }
 
+/* The open question a card puts to Jan, or "" — what a hold on that card is really waiting for. */
+function spAskOnJan(c) {
+  const q = ((((c || {}).ext || {}).work_report || {}).questions || [])
+    .find(q => isOpenQuestion(q) && askOnJan(q.for_actor || q.needed_from));
+  return q ? String(q.question || q.text || "") : "";
+}
+
 function spBlocker(ctx) {
   const { card, ext, wr, claim, situation } = ctx;
   const att = ext["kanban_pro.attention"];
@@ -9493,8 +9500,12 @@ function spBlocker(ctx) {
   const hasOpenQ = (wr.questions || []).some(isOpenQuestion);
   const holds = spHeldOn(ctx);
   const stale = !hasOpenQ && !holds.length;
+  const heldLink = h => `<a href="#board=${encodeURIComponent((h.lane || {}).board_id || boardId)}&page=${encodeURIComponent(h.card.id)}">${esc(h.card.id)}</a>`;
+  const onJan = holds.find(h => spAskOnJan(h.card));
   const heldLine = holds.length
-    ? `<div class="sp-conclusion">Held until ${holds.map(h => `<a href="#board=${encodeURIComponent(boardId)}&page=${encodeURIComponent(h.card.id)}">${esc(h.card.id)}</a> (${esc(h.card.title.slice(0, 60))}) lands; it is in ${esc((h.lane || {}).name || "?")} now`).join(", and ")}. The flag's words below date from when it was raised.</div>`
+    ? `<div class="sp-conclusion">Held until ${holds.map(h => `${heldLink(h)} (${esc(h.card.title.slice(0, 60))}) lands; it is in ${esc((h.lane || {}).name || "?")} now`).join(", and ")}.${onJan
+      ? ` <b>${heldLink(onJan)} waits for your answer:</b> ${esc(stripMd(spAskOnJan(onJan.card)))} <b>→ ${heldLink(onJan)}</b>`
+      : ""} The flag's words below date from when it was raised.</div>`
     : "";
   const sl = statusLine(card, ext, claim, []);
   const conclusion = stale
@@ -9518,6 +9529,7 @@ function spBlocker(ctx) {
   return `<div class="sp-block sp-lead sp-blocker">
     ${spHeader("blocker", stale ? "Flag — possibly stale" : holds.length ? "Held on another card" : `Blocked — ${esc(sev)}`,
       stale ? "the question it raised is settled"
+        : onJan ? `it waits on your answer on ${esc(onJan.card.id)}`
         : holds.length ? "nothing is needed from you until it lands"
         : att && att.kind === "machinery" ? "waiting on verde's maintainer"
         : (att && att.for ? `waiting on ${esc(String(att.for).split(":").pop())}` : ""))}
@@ -10124,8 +10136,10 @@ function spOverallStatus(ctx) {
   const nodes = ((family && family.tree) || {}).nodes || [];
   const worst = nodes.filter(n => !n.card.archived || n.card.id === card.id).map(n => ({ n, st: spNodeState(n, family.tree) })).sort((a, b) => a.st.sev - b.st.sev)[0];
   if (worst && worst.st.sev < SP_STATE.dropped.sev) {
-    const where = worst.n.card.id === card.id ? "" : ` — ${spFamMemberLabel(worst.n.card, card, family)}`;
-    return { ...worst.st, reason: (worst.st.says || worst.st.label) + where };
+    // the member named FIRST: the tile clamps its reason, and a question that says "this card"
+    // about another card reads as this one's when its name is cut off at the end
+    const where = worst.n.card.id === card.id ? "" : `on ${spFamMemberLabel(worst.n.card, card, family)}: `;
+    return { ...worst.st, reason: where + (worst.st.says || worst.st.label) };
   }
   const impl = spImplementedInfo(ctx);
   const jira = (card.ext || {}).jira || {};
