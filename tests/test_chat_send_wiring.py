@@ -165,3 +165,37 @@ def test_history_shows_jan_his_own_words_not_the_note(opencode) -> None:
     assert [m["at"] for m in messages] == [
         datetime.fromtimestamp(STAMP_MS / 1000, UTC).isoformat()
     ] * 2
+
+
+def test_the_worklog_thread_hands_verde_the_rows_and_the_rule(
+    opencode, tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setenv("KANBAN_WORKLOG_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("KANBAN_CODEHOST_CLI", "/bin/false")
+    (tmp_path / "kanban-pro").mkdir()
+    (tmp_path / "kanban-pro" / "verde-worklog-chat.json").write_text('{"session": "ses_stub"}')
+    backend = RecordingBackend(AugmentingBackend(MemoryBackend()), ChangeLog(), "human:jan")
+
+    async def go():
+        app = create_app(backend=backend, profile="memory", actor="human:jan")
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
+            r = await client.post(
+                "/api/verde/chat/worklog", json={"text": "why this much?", "worklog_days": 7}
+            )
+            assert r.status_code == 200, r.text
+            for _ in range(100):
+                if DELIVERED:
+                    break
+                await asyncio.sleep(0.02)
+            history = (await client.get("/api/verde/chat/worklog")).json()["messages"]
+        return DELIVERED[-1], history
+
+    body, history = asyncio.run(go())
+    assert body.startswith("[worklog view, ")
+    assert "(7d)" in body
+    assert "Proposal rule" in body, "the rule the proposal follows rides along"
+    assert body.rstrip().endswith("why this much?"), "Jan's own words stay last"
+    assert (tmp_path / "kanban-pro" / "verde-board-chat.json").exists() is False
+    assert history[-1]["text"] == "why this much?", "the note is verde's, not re-shown to Jan"

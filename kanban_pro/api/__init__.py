@@ -657,6 +657,8 @@ class ChatSendRequest(BaseModel):
     text: str
     board: str | None = None
     about: list[str] = []
+    #: the worklog thread: the window Jan is looking at, so the rows verde reads match his
+    worklog_days: int | None = None
 
 
 class AnswerQuestionRequest(BaseModel):
@@ -696,6 +698,7 @@ _CHAT_PREFIXES = (
     "[this chat is pinned to kanban card ",
     "[card ",
     "[you are on board ",
+    "[worklog view, ",
     "[about card ",
 )
 
@@ -1699,6 +1702,11 @@ def create_app(
         / "kanban-pro"
         / "verde-board-chat.json"
     )
+    #: threads that belong to a view rather than a card: key -> where its session id is kept
+    view_chat_files = {
+        "board": board_chat_file,
+        "worklog": board_chat_file.with_name("verde-worklog-chat.json"),
+    }
 
     def _verde_raw(path: str, data: dict[str, Any] | None = None, timeout: int = 300) -> Any:
         body = json.dumps(data).encode() if data is not None else None
@@ -1730,12 +1738,13 @@ def create_app(
         return "\n\n".join(t for t in texts if t).strip()
 
     async def _chat_session(key: str, create: bool) -> tuple[str | None, Card | None, bool]:
-        """Resolve (session_id, card, freshly_minted) for `key` — a card id, or 'board'."""
+        """Resolve (session_id, card, freshly_minted) for `key` — a card id, or a view thread."""
         card: Card | None = None
         sid: str | None = None
-        if key == "board":
+        view_file = view_chat_files.get(key)
+        if view_file is not None:
             try:
-                sid = json.loads(board_chat_file.read_text()).get("session")
+                sid = json.loads(view_file.read_text()).get("session")
             except Exception:
                 sid = None
         else:
@@ -1756,12 +1765,12 @@ def create_app(
                     raise
         if sid or not create:
             return sid, card, False
-        title = "kanban board chat" if card is None else f"kanban {key} — {card.title[:60]}"
+        title = f"kanban {key} chat" if card is None else f"kanban {key} — {card.title[:60]}"
         made = await _verde("/session", {"agent": verde_agent, "title": title}, timeout=15)
         sid = made["id"]
-        if card is None:
-            board_chat_file.parent.mkdir(parents=True, exist_ok=True)
-            board_chat_file.write_text(json.dumps({"session": sid}) + "\n")
+        if view_file is not None:
+            view_file.parent.mkdir(parents=True, exist_ok=True)
+            view_file.write_text(json.dumps({"session": sid}) + "\n")
         else:
             be = await _backend()
             await be.update_card(key, CardPatch(ext={"verde.chat": {"session": sid}}))
@@ -1889,8 +1898,14 @@ def create_app(
         # THE BOARD THREAD LEARNS WHERE JAN IS: which board he is looking at, and the cards he
         # tagged for this message — each with its lane, so verde need not look them up first.
         lead: list[str] = []
-        if card is None and body.board:
+        if key == "board" and body.board:
             lead.append(f"[you are on board {body.board}]")
+        if key == "worklog":
+            try:
+                summary = await worklog_summary(body.worklog_days or 30)
+                lead.append(worklog_core.chat_note(summary))
+            except Exception as e:
+                lead.append(f"[worklog view: the rows could not be read here ({e})]")
         be = await _backend()
         for about in body.about[:8]:
             try:

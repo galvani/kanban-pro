@@ -2137,7 +2137,19 @@
               color: var(--dim); flex: none; }
   .wlLegend span { display: inline-flex; align-items: center; gap: 6px; }
   .wlLegend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
-  .wlBody { flex: 1; min-height: 0; overflow-y: auto; }
+  .wlSplit { flex: 1; min-height: 0; display: flex; }
+  .wlBody { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; }
+  .wlChat { flex: none; width: min(480px, 38%); display: flex; flex-direction: column; min-height: 0;
+            border-left: 1px solid oklch(0.29 0.012 260); background: oklch(0.195 0.012 260); }
+  .wlChat[hidden] { display: none; }
+  .wlChat .cdHead .cdBtn { margin-left: auto; }
+  #wlChatHost { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 6px; }
+  #wlChatHost deep-chat { flex: 1; min-height: 0; }
+  #wlChatToggle[aria-pressed="true"] { border-color: oklch(0.6 0.1 150); color: oklch(0.85 0.1 150); }
+  @media (max-width: 900px) {
+    .wlSplit { flex-direction: column; }
+    .wlChat { width: auto; height: 55%; border-left: 0; border-top: 1px solid oklch(0.29 0.012 260); }
+  }
   .wlTickets { padding: 4px 22px 26px; }
   /* five EVENLY-SPACED stat columns (jira estimate, our estimate, tracked, agent, jira has),
      then a fixed right rail for the decision/log panel — a lone `1fr` first column let that
@@ -2321,13 +2333,30 @@
       <div class="dashSub">what you owe Jira, per ticket</div>
     </div>
     <div class="wlWinSeg" id="wlWinSeg" title="the window this view covers">
+      <button type="button" data-days="1">1d</button>
+      <button type="button" data-days="7">7d</button>
       <button type="button" data-days="14">14d</button>
       <button type="button" data-days="30">30d</button>
       <button type="button" data-days="60">60d</button>
     </div>
+    <button type="button" class="cdBtn" id="wlChatToggle" title="talk to verde about this worklog">chat</button>
     <button type="button" class="xbtn" id="worklogClose">✕</button>
   </div>
-  <div class="wlBody" id="wlBody">loading…</div>
+  <div class="wlSplit">
+    <div class="wlBody" id="wlBody">loading…</div>
+    <!-- verde's worklog thread: every message carries the rows on screen and the proposal rule -->
+    <aside class="wlChat" id="wlChat" hidden>
+      <div class="cdHead">
+        <span class="cdTitle">verde · worklog</span>
+        <button type="button" class="cdBtn" id="wlChatHide" title="collapse the chat">›</button>
+      </div>
+      <div class="cdAsks" id="wlChatAsks">
+        <button type="button" data-ask="How was each proposal on this worklog decided? Go ticket by ticket.">how was this decided?</button>
+        <button type="button" data-ask="Which of my Jira tickets in Test DEV are not on this worklog, and why?">what's missing?</button>
+      </div>
+      <div id="wlChatHost"></div>
+    </aside>
+  </div>
 </dialog>
 
 <dialog id="cardDlg" tabindex="-1" autofocus><div class="body">
@@ -4346,9 +4375,11 @@ function chatElement(key, recover) {
          server says the turn is over, then show what verde added after our message. */
       await api(url, {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text, board: key === "board" ? boardId : undefined, about: chatMentions.map(c => c.id) }),
+        body: JSON.stringify({ text, board: key === "board" ? boardId : undefined,
+          about: key === "worklog" ? [] : chatMentions.map(c => c.id),
+          worklog_days: key === "worklog" ? worklogWindow : undefined }),
       });
-      setChatMentions([]);
+      if (key !== "worklog") setChatMentions([]);
       const deadline = Date.now() + 30 * 60 * 1000;
       let h;
       for (;;) {
@@ -4391,6 +4422,8 @@ function chatElement(key, recover) {
   };
   dc.introMessage = { text: key === "board"
     ? "Board-wide thread with verde — it stays."
+    : key === "worklog"
+    ? "Worklog thread with verde — it sees the rows on your screen and the rule that proposed them."
     : "This thread is pinned to this card and stays with it." };
   return dc;
 }
@@ -6370,7 +6403,7 @@ async function applyRoute() {
   routing = true;
   try {
     if (p.get("view") === "dash" && !card) { renderDash(); if (!$("dashDlg").open) $("dashDlg").showModal(); }
-    if (p.get("view") === "worklog" && !card && !$("worklogDlg").open) { $("worklogDlg").showModal(); loadWorklog(); }
+    if (p.get("view") === "worklog" && !card && !$("worklogDlg").open) { $("worklogDlg").showModal(); loadWorklog(); syncWorklogChat(true); }
     // a shared #view=tasks link lands on the tasks layout; the stored preference otherwise wins
     if (p.get("view") === "tasks" && viewMode !== "tasks") setViewMode("tasks");
     if (card && card !== openCardId) {
@@ -7903,7 +7936,21 @@ function renderWorklog() {
   wireWlDayPopovers();
 }
 
-$("worklogBtn").onclick = () => { $("worklogDlg").showModal(); writeRoute(); loadWorklog(); };
+//: the worklog chat column is open unless Jan collapsed it — a per-user pref
+function syncWorklogChat(mount) {
+  const open = prefGet("worklog_chat_open", true);
+  $("wlChat").hidden = !open;
+  $("wlChatToggle").setAttribute("aria-pressed", String(open));
+  if (open && mount && $("wlChatHost").dataset.chatKey !== "worklog") mountChat($("wlChatHost"), "worklog");
+}
+function setWorklogChat(open) { prefSet("worklog_chat_open", open); syncWorklogChat(true); }
+$("wlChatToggle").onclick = () => setWorklogChat(!prefGet("worklog_chat_open", true));
+$("wlChatHide").onclick = () => setWorklogChat(false);
+for (const b of $("wlChatAsks").querySelectorAll("button")) {
+  b.onclick = () => { const dc = $("wlChatHost").querySelector("deep-chat"); if (dc && dc.submitUserMessage) dc.submitUserMessage({ text: b.dataset.ask }); };
+}
+
+$("worklogBtn").onclick = () => { $("worklogDlg").showModal(); writeRoute(); loadWorklog(); syncWorklogChat(true); };
 $("worklogClose").onclick = () => { $("worklogDlg").close(); writeRoute(); };
 
 /* --- the detail tabs -----------------------------------------------------------------

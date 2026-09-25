@@ -148,8 +148,10 @@ def _fetch_day(worklog_url: str, day: str) -> dict[str, Any] | None:
 def confirm_day(worklog_url: str, day: str) -> dict[str, Any]:
     """Approve `day`'s derived tiling on the worklog service. Raises on any failure."""
     req = urllib.request.Request(
-        f"{worklog_url}/confirm", data=json.dumps({"date": day}).encode(),
-        headers={"content-type": "application/json"}, method="POST",
+        f"{worklog_url}/confirm",
+        data=json.dumps({"date": day}).encode(),
+        headers={"content-type": "application/json"},
+        method="POST",
     )
     with urllib.request.urlopen(req, timeout=5.0) as resp:
         data: dict[str, Any] = json.loads(resp.read().decode())
@@ -347,3 +349,55 @@ def build_proposal(
     if owed <= 0:
         return None, None, True
     return TicketProposal(minutes=owed, date=last_date), None, False
+
+
+def _m(minutes: int | None) -> str:
+    return "none" if minutes is None else f"{minutes}m"
+
+
+def chat_note(summary: WorklogSummary) -> str:
+    """The worklog view as verde's worklog thread reads it: the rule, the window, one line per
+    row with every number the proposal was built from. Rides every message, so the answer is
+    about the rows on Jan's screen now, not the ones from the first message."""
+    rule = (__doc__ or "").strip()
+    lines = [
+        f"[worklog view, {summary.since}..{summary.until} ({summary.days_requested}d): "
+        f"owed {summary.owed_minutes}m, {summary.needs_decision_count} need a decision, "
+        f"tracked on tickets {summary.tracked_ticket_minutes}m, logged {summary.logged_minutes}m"
+        + (f"; Jira read failed: {summary.jira_error}" if summary.jira_error else ""),
+        "",
+        rule,
+        "",
+        "A ticket is listed only if Jan tracked human time on it in the window or Jira has a "
+        "worklog of his on it in the window. Rows (tracked = Jan's human time from worklog-pro; "
+        "jira = logged by everyone, all time; agent time is shown but never owed):",
+    ]
+    for t in summary.tickets:
+        if t.not_whitelisted:
+            state = "not whitelisted in codehost-pro, Jira unread"
+        elif t.fully_logged:
+            state = "fully logged, nothing owed"
+        elif t.decision:
+            d = t.decision
+            state = (
+                f"needs Jan's pick: estimate {d.estimate_total_minutes}m "
+                f"(+{d.estimate_delta_minutes}m) or actual {d.actual_total_minutes}m "
+                f"(+{d.actual_delta_minutes}m), on {d.date}"
+            )
+        elif t.proposal:
+            state = f"proposed {t.proposal.minutes}m on {t.proposal.date}"
+        else:
+            state = "nothing proposed"
+        lines.append(
+            f"- {t.key}{f' [{t.site}]' if t.site else ''} {t.summary[:80]!r}"
+            f" status={t.status_category or '?'}"
+            f" tracked={t.tracked_minutes}m agent={t.agent_minutes}m"
+            f" jira_estimate={_m(t.jira_estimate_minutes)}"
+            f" our_estimate={_m(t.our_estimate_minutes)}"
+            f" jira_logged_total={_m(t.jira_minutes_total)} jan_in_window={t.jira_minutes_window}m"
+            f"{f' mirrors={t.mirrors}' if t.mirrors else ''} -> {state}"
+        )
+    if not summary.tickets:
+        lines.append("- (no rows)")
+    lines.append("]")
+    return "\n".join(lines)

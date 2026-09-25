@@ -1,5 +1,18 @@
 # kanban-pro — Journal
 
+## 2026-09-25 — the worklog view gets its own verde thread, and 1d/7d windows
+
+Jan wanted to talk about the worklog the way he talks from the board and card views: whether
+tickets in Test DEV show up, and how the proposal decided what to log. The worklog dialog now
+carries a chat column (collapsible, per-user pref `worklog_chat_open`) on its own thread, key
+`worklog`, whose session id is kept beside the board thread's. Every message on that thread
+reaches verde with the worklog rows for the window Jan is looking at: per ticket the tracked,
+agent, estimate and logged numbers and the outcome, plus the proposal rule, read from
+`core/worklog.py`'s docstring so the rule stays in one place. The rows are recomputed on each
+send, so verde never answers about stale rows. The note also says what gets a ticket on the list
+at all (tracked human time or a Jira worklog of Jan's in the window), which is the usual
+reason something expected is missing. The window picker gained 1d and 7d.
+
 ## 2026-09-25 — the dashboard spans every board and shows only runs and what needs you
 
 Jan kept only the running processes from the dashboard, wanted it across all boards rather
