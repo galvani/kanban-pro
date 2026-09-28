@@ -1258,22 +1258,64 @@ def _stub_worklog_days(monkeypatch, entries_by_date: dict[str, list[dict[str, ob
     worklog_core._all_time_cache.clear()
 
 
-def _stub_codehost_cli(monkeypatch, handler, statuses=None) -> None:  # type: ignore[no-untyped-def]
-    """`handler(args) -> (code, stdout, stderr)`, sync — wrapped async for the module.
-    `get-ticket` is answered from `statuses` (key -> Jira status name), not_found otherwise."""
-    from kanban_pro.core import worklog as worklog_core
+def _stub_jira_reads(  # type: ignore[no-untyped-def]
+    monkeypatch,
+    *,
+    my_worklogs: dict[str, object] | None = None,
+    tickets: dict[str, dict[str, object]] | None = None,
+    not_whitelisted: frozenset = frozenset(),  # type: ignore[type-arg]
+    not_found: frozenset = frozenset(),  # type: ignore[type-arg]
+    error: str | None = None,
+    ticket_errors: dict[str, str] | None = None,
+):
+    """Stubs kanban-pro's own Jira read layer (`core/worklog_jira.py`) — no CLI, no HTTP.
 
-    async def fake_run(args: list[str]) -> tuple[int, str, str]:
-        if args[0] == "get-ticket":
-            status = (statuses or {}).get(args[1])
-            if status is None:
-                return 1, "", json.dumps({"reason": "not_found"})
-            category = "done" if status == "Done" else "indeterminate"
-            return 0, json.dumps({"key": args[1], "status": status, "category": category}), ""
-        return handler(args)
+    `my_worklogs`: `cached_my_worklogs`'s return, defaulting to an empty window. `tickets`:
+    key -> `cached_ticket_lookup`'s return for that key (summary/estimate/logged/status).
+    `not_whitelisted`/`not_found` make a key's lookup answer `None`/`{"not_found": True}`.
+    `error` makes `cached_my_worklogs` report Jira unreadable. `ticket_errors` makes a
+    key's `cached_ticket_lookup` raise (a read that failed, as opposed to one that
+    answered "no such key"). Returns every call made, in order, for tests that care."""
+    from kanban_pro.core import worklog_jira
 
-    monkeypatch.setattr(worklog_core, "run_codehost_cli", fake_run)
-    worklog_core.invalidate_codehost_cache()
+    calls: list[tuple] = []  # type: ignore[type-arg]
+
+    async def fake_my_worklogs(date_from: str, date_to: str, *, fresh: bool = False):  # type: ignore[no-untyped-def]
+        calls.append(("my_worklogs", date_from, date_to, fresh))
+        if error is not None:
+            return {"error": error}
+        return my_worklogs or {"rows": [], "totals_by_day": {}, "hit_keys": {}}
+
+    async def fake_ticket_lookup(key: str, *, fresh: bool = False):  # type: ignore[no-untyped-def]
+        calls.append(("ticket_lookup", key, fresh))
+        if ticket_errors and key in ticket_errors:
+            raise RuntimeError(ticket_errors[key])
+        if key in not_whitelisted:
+            return None
+        if key in not_found:
+            return {"not_found": True}
+        return (tickets or {}).get(key)
+
+    monkeypatch.setattr(worklog_jira, "cached_my_worklogs", fake_my_worklogs)
+    monkeypatch.setattr(worklog_jira, "cached_ticket_lookup", fake_ticket_lookup)
+    return calls
+
+
+def _ticket(key: str, **fields: object) -> dict[str, object]:
+    """A `cached_ticket_lookup` result with sane defaults; override what a test cares about."""
+    out: dict[str, object] = {
+        "key": key,
+        "site": "example",
+        "summary": "",
+        "estimate_minutes": 0,
+        "remaining_minutes": 0,
+        "logged_minutes": 0,
+        "status": "",
+        "status_category": "",
+        "url": f"https://example/{key}",
+    }
+    out.update(fields)
+    return out
 
 
 def test_worklog_under_estimate_proposes_the_full_estimate(monkeypatch) -> None:
@@ -1291,31 +1333,14 @@ async def _worklog_under_estimate(monkeypatch) -> None:
         monkeypatch,
         {dates[-1]: [{"ticket": "AIR-1", "kind": "ticket", "minutes": 20}]},
     )
-
-    def cli(args: list[str]) -> tuple[int, str, str]:
-        if args[0] == "my-worklogs":
-            return 0, json.dumps({"rows": [], "tickets": [], "totals_by_day": {}}), ""
-        if args[0] == "ticket-time":
-            return (
-                0,
-                json.dumps(
-                    {
-                        "key": "AIR-1",
-                        "site": "example",
-                        "summary": "under estimate",
-                        "estimate_minutes": 180,
-                        "remaining_minutes": 160,
-                        "logged_minutes": 0,
-                        "date": dates[-1],
-                        "logged_on_date_minutes": 0,
-                        "url": "https://example/AIR-1",
-                    }
-                ),
-                "",
+    _stub_jira_reads(
+        monkeypatch,
+        tickets={
+            "AIR-1": _ticket(
+                "AIR-1", summary="under estimate", estimate_minutes=180, remaining_minutes=160
             )
-        raise AssertionError(f"unexpected CLI call {args}")
-
-    _stub_codehost_cli(monkeypatch, cli)
+        },
+    )
     async with _client(backend) as client:
         out = (await client.get("/api/worklog?days=3")).json()
 
@@ -1341,31 +1366,10 @@ async def _worklog_over_estimate(monkeypatch) -> None:
         monkeypatch,
         {dates[-1]: [{"ticket": "AIR-2", "kind": "ticket", "minutes": 240}]},
     )
-
-    def cli(args: list[str]) -> tuple[int, str, str]:
-        if args[0] == "my-worklogs":
-            return 0, json.dumps({"rows": [], "tickets": [], "totals_by_day": {}}), ""
-        if args[0] == "ticket-time":
-            return (
-                0,
-                json.dumps(
-                    {
-                        "key": "AIR-2",
-                        "site": "example",
-                        "summary": "over estimate",
-                        "estimate_minutes": 180,
-                        "remaining_minutes": 0,
-                        "logged_minutes": 0,
-                        "date": dates[-1],
-                        "logged_on_date_minutes": 0,
-                        "url": "https://example/AIR-2",
-                    }
-                ),
-                "",
-            )
-        raise AssertionError(f"unexpected CLI call {args}")
-
-    _stub_codehost_cli(monkeypatch, cli)
+    _stub_jira_reads(
+        monkeypatch,
+        tickets={"AIR-2": _ticket("AIR-2", summary="over estimate", estimate_minutes=180)},
+    )
     async with _client(backend) as client:
         out = (await client.get("/api/worklog?days=3")).json()
 
@@ -1402,31 +1406,18 @@ async def _worklog_decision_keep(monkeypatch) -> None:
         monkeypatch,
         {dates[-1]: [{"ticket": "AIR-3106", "kind": "ticket", "minutes": 358}]},
     )
-
-    def cli(args: list[str]) -> tuple[int, str, str]:
-        if args[0] == "my-worklogs":
-            return 0, json.dumps({"rows": [], "tickets": [], "totals_by_day": {}}), ""
-        if args[0] == "ticket-time":
-            return (
-                0,
-                json.dumps(
-                    {
-                        "key": "AIR-3106",
-                        "site": "example",
-                        "summary": "chybi loga",
-                        "estimate_minutes": 132,
-                        "remaining_minutes": 0,
-                        "logged_minutes": 150,  # all-time, everyone — ALREADY past the estimate
-                        "date": dates[-1],
-                        "logged_on_date_minutes": 0,
-                        "url": "https://example/AIR-3106",
-                    }
-                ),
-                "",
+    _stub_jira_reads(
+        monkeypatch,
+        tickets={
+            "AIR-3106": _ticket(
+                "AIR-3106",
+                summary="chybi loga",
+                estimate_minutes=132,
+                # all-time, everyone — ALREADY past the estimate
+                logged_minutes=150,
             )
-        raise AssertionError(f"unexpected CLI call {args}")
-
-    _stub_codehost_cli(monkeypatch, cli)
+        },
+    )
     async with _client(backend) as client:
         out = (await client.get("/api/worklog?days=3")).json()
 
@@ -1457,36 +1448,20 @@ async def _worklog_all_time_logged(monkeypatch) -> None:
         monkeypatch,
         {dates[-1]: [{"ticket": "AIR-7", "kind": "ticket", "minutes": 90}]},
     )
-
-    def cli(args: list[str]) -> tuple[int, str, str]:
-        if args[0] == "my-worklogs":
-            # Jan HAS a worklog history on AIR-7 (so it lands in `tickets`), but none of it
-            # falls inside THIS window — `rows` is empty.
-            return (
-                0,
-                json.dumps(
-                    {
-                        "rows": [],
-                        "tickets": [
-                            {
-                                "key": "AIR-7",
-                                "site": "example",
-                                "summary": "logged earlier",
-                                "estimate_minutes": 60,
-                                "logged_minutes": 120,  # covers the estimate already, all-time
-                                "remaining_minutes": 0,
-                                "status_category": "done",
-                                "url": "https://example/AIR-7",
-                            }
-                        ],
-                        "totals_by_day": {},
-                    }
-                ),
-                "",
+    # Jan HAS a worklog history on AIR-7 (so its `cached_ticket_lookup` answers), but none
+    # of it falls inside THIS window — `my_worklogs`' rows/hit_keys stay empty.
+    _stub_jira_reads(
+        monkeypatch,
+        tickets={
+            "AIR-7": _ticket(
+                "AIR-7",
+                summary="logged earlier",
+                estimate_minutes=60,
+                logged_minutes=120,  # covers the estimate already, all-time
+                status_category="done",
             )
-        raise AssertionError(f"unexpected CLI call {args}")
-
-    _stub_codehost_cli(monkeypatch, cli)
+        },
+    )
     async with _client(backend) as client:
         out = (await client.get("/api/worklog?days=3")).json()
 
@@ -1520,30 +1495,7 @@ async def _worklog_no_estimate(monkeypatch) -> None:
         },
     )
 
-    def cli(args: list[str]) -> tuple[int, str, str]:
-        if args[0] == "my-worklogs":
-            return 0, json.dumps({"rows": [], "tickets": [], "totals_by_day": {}}), ""
-        if args[0] == "ticket-time":
-            return (
-                0,
-                json.dumps(
-                    {
-                        "key": "AIR-3",
-                        "site": "example",
-                        "summary": "no estimate",
-                        "estimate_minutes": 0,
-                        "remaining_minutes": 0,
-                        "logged_minutes": 0,
-                        "date": dates[-1],
-                        "logged_on_date_minutes": 0,
-                        "url": "https://example/AIR-3",
-                    }
-                ),
-                "",
-            )
-        raise AssertionError(f"unexpected CLI call {args}")
-
-    _stub_codehost_cli(monkeypatch, cli)
+    _stub_jira_reads(monkeypatch, tickets={"AIR-3": _ticket("AIR-3", summary="no estimate")})
     async with _client(backend) as client:
         out = (await client.get("/api/worklog?days=3")).json()
 
@@ -1566,14 +1518,7 @@ async def _worklog_not_whitelisted(monkeypatch) -> None:
         {dates[-1]: [{"ticket": "SIDE-9", "kind": "ticket", "minutes": 30}]},
     )
 
-    def cli(args: list[str]) -> tuple[int, str, str]:
-        if args[0] == "my-worklogs":
-            return 0, json.dumps({"rows": [], "tickets": [], "totals_by_day": {}}), ""
-        if args[0] == "ticket-time":
-            return 1, "", json.dumps({"error": "not_whitelisted", "reason": "not_whitelisted"})
-        raise AssertionError(f"unexpected CLI call {args}")
-
-    _stub_codehost_cli(monkeypatch, cli)
+    _stub_jira_reads(monkeypatch, not_whitelisted=frozenset({"SIDE-9"}))
     async with _client(backend) as client:
         out = (await client.get("/api/worklog?days=3")).json()
 
@@ -1582,6 +1527,17 @@ async def _worklog_not_whitelisted(monkeypatch) -> None:
     assert row["proposal"] is None
     assert row["decision"] is None
     assert out["owed_minutes"] == 0
+
+
+def _stub_codehost_write_cli(monkeypatch, handler) -> None:  # type: ignore[no-untyped-def]
+    """Stubs `run_codehost_cli`, the uncached path `/api/worklog/log`'s real Jira WRITE
+    still goes through — `handler(args) -> (code, stdout, stderr)`, sync, wrapped async."""
+    from kanban_pro.core import worklog as worklog_core
+
+    async def fake_run(args: list[str]) -> tuple[int, str, str]:
+        return handler(args)
+
+    monkeypatch.setattr(worklog_core, "run_codehost_cli", fake_run)
 
 
 def test_worklog_log_exit_3_is_reported_as_unknown_never_success(monkeypatch) -> None:
@@ -1593,7 +1549,7 @@ async def _worklog_log_exit_3(monkeypatch) -> None:
         assert args[:2] == ["log-work", "AIR-4"]
         return 3, "Tempo timed out mid-write", ""
 
-    _stub_codehost_cli(monkeypatch, cli)
+    _stub_codehost_write_cli(monkeypatch, cli)
     async with _client(_stack()) as client:
         resp = await client.post(
             "/api/worklog/log", json={"key": "AIR-4", "minutes": 90, "date": "2026-01-05"}
@@ -1615,7 +1571,7 @@ async def _worklog_log_refused(monkeypatch) -> None:
             json.dumps({"error": "read_only_site", "reason": "customer site is read-only"}),
         )
 
-    _stub_codehost_cli(monkeypatch, cli)
+    _stub_codehost_write_cli(monkeypatch, cli)
     async with _client(_stack()) as client:
         resp = await client.post(
             "/api/worklog/log", json={"key": "AIR-5", "minutes": 30, "date": "2026-01-05"}
@@ -1631,8 +1587,9 @@ def test_worklog_log_accepts_jans_edited_minutes_and_invalidates_the_cache(monke
 
 async def _worklog_log_edit_and_invalidate(monkeypatch) -> None:
     """The proposal is only a suggestion: whatever number Jan actually typed is what gets
-    logged. A successful log must also drop the CLI cache so the next summary reflects it."""
-    from kanban_pro.core import worklog as worklog_core
+    logged. A successful log must also drop the Jira read cache so the next summary
+    reflects it."""
+    from kanban_pro.core import worklog_jira
 
     calls: list[list[str]] = []
 
@@ -1642,8 +1599,8 @@ async def _worklog_log_edit_and_invalidate(monkeypatch) -> None:
             return 0, json.dumps({"key": "AIR-6", "minutes": int(args[3]), "date": args[5]}), ""
         raise AssertionError(f"unexpected CLI call {args}")
 
-    _stub_codehost_cli(monkeypatch, cli)
-    worklog_core._cli_cache[("ticket-time", "AIR-6")] = (1e18, 0, json.dumps({"key": "AIR-6"}), "")
+    _stub_codehost_write_cli(monkeypatch, cli)
+    worklog_jira._ticket_cache["AIR-6"] = (1e18, {"key": "AIR-6"})
     async with _client(_stack()) as client:
         # Jan edited the suggested number before clicking Log — the server logs exactly that.
         resp = await client.post(
@@ -1662,8 +1619,8 @@ async def _worklog_log_edit_and_invalidate(monkeypatch) -> None:
         "--start",
         "09:00",
     ]
-    # the pre-seeded ticket-time cache entry must be gone after a successful log
-    assert ("ticket-time", "AIR-6") not in worklog_core._cli_cache
+    # the pre-seeded ticket cache entry must be gone after a successful log
+    assert "AIR-6" not in worklog_jira._ticket_cache
 
 
 def test_why_endpoint_serves_the_file_beside_the_session_log(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
@@ -1723,20 +1680,13 @@ async def _worklog_mirror_fold(monkeypatch) -> None:
             dates[-1]: [{"ticket": "VLM-122", "kind": "ticket", "minutes": 10}],
         },
     )
-    times = {
-        "VLM-122": {"summary": "[CUST-40] Admin export bugs", "estimate_minutes": 0},
-        "CUST-40": {"summary": "Admin export bugs", "estimate_minutes": 0},
-    }
-
-    def cli(args: list[str]) -> tuple[int, str, str]:
-        if args[0] == "my-worklogs":
-            return 0, json.dumps({"rows": [], "tickets": [], "totals_by_day": {}}), ""
-        if args[0] == "ticket-time":
-            t = times[args[1]]
-            return 0, json.dumps({"key": args[1], "logged_minutes": 0, **t}), ""
-        raise AssertionError(f"unexpected CLI call {args}")
-
-    _stub_codehost_cli(monkeypatch, cli)
+    _stub_jira_reads(
+        monkeypatch,
+        tickets={
+            "VLM-122": _ticket("VLM-122", summary="[CUST-40] Admin export bugs"),
+            "CUST-40": _ticket("CUST-40", summary="Admin export bugs"),
+        },
+    )
     async with _client(backend) as client:
         out = (await client.get("/api/worklog?days=3")).json()
 
@@ -1892,26 +1842,12 @@ async def _worklog_judges_logged_against_all_time_tracked(monkeypatch) -> None:
         },
     )
 
-    def cli(args: list[str]) -> tuple[int, str, str]:
-        if args[0] == "my-worklogs":
-            return 0, json.dumps({"rows": [], "tickets": [], "totals_by_day": {}}), ""
-        if args[0] == "ticket-time":
-            return (
-                0,
-                json.dumps(
-                    {
-                        "key": "AIR-1",
-                        "summary": "long one",
-                        "estimate_minutes": 180,
-                        "logged_minutes": 300,
-                        "date": dates[-1],
-                    }
-                ),
-                "",
-            )
-        raise AssertionError(f"unexpected CLI call {args}")
-
-    _stub_codehost_cli(monkeypatch, cli)
+    _stub_jira_reads(
+        monkeypatch,
+        tickets={
+            "AIR-1": _ticket("AIR-1", summary="long one", estimate_minutes=180, logged_minutes=300)
+        },
+    )
     async with _client(backend) as client:
         out = (await client.get("/api/worklog?days=3")).json()
 
@@ -1938,14 +1874,7 @@ async def _worklog_never_proposes_for_unknown_key(monkeypatch) -> None:
         {dates[-1]: [{"ticket": "UTF-8", "kind": "ticket", "minutes": 14}]},
     )
 
-    def cli(args: list[str]) -> tuple[int, str, str]:
-        if args[0] == "my-worklogs":
-            return 0, json.dumps({"rows": [], "tickets": [], "totals_by_day": {}}), ""
-        if args[0] == "ticket-time":
-            return 1, "", json.dumps({"reason": "not_found"})
-        raise AssertionError(f"unexpected CLI call {args}")
-
-    _stub_codehost_cli(monkeypatch, cli)
+    _stub_jira_reads(monkeypatch, not_found=frozenset({"UTF-8"}))
     async with _client(backend) as client:
         out = (await client.get("/api/worklog?days=3")).json()
 
@@ -1975,18 +1904,17 @@ async def _worklog_row_says_whether_the_work_is_finished(monkeypatch) -> None:
         {dates[-1]: [{"ticket": "AIR-1", "kind": "ticket", "minutes": 20}]},
     )
 
-    def cli(args: list[str]) -> tuple[int, str, str]:
-        if args[0] == "my-worklogs":
-            return 0, json.dumps({"rows": [], "tickets": [], "totals_by_day": {}}), ""
-        if args[0] == "ticket-time":
-            return (
-                0,
-                json.dumps({"key": "AIR-1", "estimate_minutes": 180, "logged_minutes": 0}),
-                "",
+    _stub_jira_reads(
+        monkeypatch,
+        tickets={
+            "AIR-1": _ticket(
+                "AIR-1",
+                estimate_minutes=180,
+                status="In Progress",
+                status_category="indeterminate",
             )
-        raise AssertionError(f"unexpected CLI call {args}")
-
-    _stub_codehost_cli(monkeypatch, cli, statuses={"AIR-1": "In Progress"})
+        },
+    )
     async with _client(backend) as client:
         out = (await client.get("/api/worklog?days=3")).json()
 
@@ -1994,7 +1922,15 @@ async def _worklog_row_says_whether_the_work_is_finished(monkeypatch) -> None:
     assert row["jira_status"] == "In Progress"
     assert row["status_category"] == "indeterminate"
     assert row["cards"] == [
-        {"id": card.id, "board": "B", "lane": "doing", "category": "unstarted", "running": True}
+        {
+            "id": card.id,
+            "board": "B",
+            "lane": "doing",
+            "category": "unstarted",
+            "running": True,
+            "root": True,
+            "customer": False,
+        }
     ]
 
 
@@ -2015,14 +1951,11 @@ async def _worklog_row_carries_jans_own_worklogs_per_day(monkeypatch) -> None:
         {"key": "AIR-1", "date": dates[0], "minutes": 15, "comment": "second"},
         {"key": "AIR-1", "date": dates[-1], "minutes": 60, "comment": ""},
     ]
-    ticket = {"key": "AIR-1", "estimate_minutes": 60, "logged_minutes": 105}
-
-    def cli(args: list[str]) -> tuple[int, str, str]:
-        if args[0] == "my-worklogs":
-            return 0, json.dumps({"rows": rows, "tickets": [ticket], "totals_by_day": {}}), ""
-        raise AssertionError(f"unexpected CLI call {args}")
-
-    _stub_codehost_cli(monkeypatch, cli)
+    _stub_jira_reads(
+        monkeypatch,
+        my_worklogs={"rows": rows, "totals_by_day": {}, "hit_keys": {"AIR-1": "example"}},
+        tickets={"AIR-1": _ticket("AIR-1", estimate_minutes=60, logged_minutes=105)},
+    )
     async with _client(backend) as client:
         out = (await client.get("/api/worklog?days=3")).json()
 
@@ -2070,16 +2003,11 @@ async def _worklog_overdue_endpoint(monkeypatch) -> None:
         },
     )
 
-    def cli(args: list[str]) -> tuple[int, str, str]:
-        if args[0] == "my-worklogs":
-            return 0, json.dumps({"rows": [], "tickets": [], "totals_by_day": {}}), ""
-        if args[0] == "ticket-time" and args[1] == "AIR-1":
-            return 0, json.dumps({"key": "AIR-1", "estimate_minutes": 90, "logged_minutes": 0}), ""
-        if args[0] == "ticket-time":
-            return 1, "", json.dumps({"reason": "not_whitelisted"})
-        raise AssertionError(f"unexpected CLI call {args}")
-
-    _stub_codehost_cli(monkeypatch, cli)
+    _stub_jira_reads(
+        monkeypatch,
+        tickets={"AIR-1": _ticket("AIR-1", estimate_minutes=90)},
+        not_whitelisted=frozenset({"UTF-8"}),
+    )
     async with _client(backend) as client:
         out = (await client.get("/api/worklog/overdue?due_days=1")).json()
         off = (await client.get("/api/worklog/overdue?due_days=0")).json()
@@ -2100,14 +2028,13 @@ async def _worklog_overdue_jira_unreadable(monkeypatch) -> None:
     _stub_worklog_days(
         monkeypatch, {dates[-5]: [{"ticket": "AIR-1", "kind": "ticket", "minutes": 90}]}
     )
-    monkeypatch.setenv(worklog_core.CODEHOST_CLI_ENV, "/nonexistent/codehost-pro")
-    worklog_core.invalidate_codehost_cache()
+    _stub_jira_reads(monkeypatch, error="jira unreachable (ConnectError)")
     async with _client(backend) as client:
         summary = (await client.get("/api/worklog?days=14")).json()
         out = (await client.get("/api/worklog/overdue?due_days=1&fresh=true")).json()
 
-    assert summary["jira_error"] == "codehost-pro CLI not found"
-    assert out == {"due_days": 1, "days": [], "jira_error": "codehost-pro CLI not found"}
+    assert summary["jira_error"] == "jira unreachable (ConnectError)"
+    assert out == {"due_days": 1, "days": [], "jira_error": "jira unreachable (ConnectError)"}
 
 
 def test_worklog_skipped_ticket_proposes_only_time_tracked_since(monkeypatch) -> None:
@@ -2120,14 +2047,7 @@ async def _worklog_skipped_ticket(monkeypatch) -> None:
     backend = _stack()
     dates = worklog_core.window_dates(3)
 
-    def cli(args: list[str]) -> tuple[int, str, str]:
-        if args[0] == "my-worklogs":
-            return 0, json.dumps({"rows": [], "tickets": [], "totals_by_day": {}}), ""
-        if args[0] == "ticket-time":
-            return 0, json.dumps({"key": "AIR-1", "estimate_minutes": 30, "logged_minutes": 0}), ""
-        raise AssertionError(f"unexpected CLI call {args}")
-
-    _stub_codehost_cli(monkeypatch, cli)
+    _stub_jira_reads(monkeypatch, tickets={"AIR-1": _ticket("AIR-1", estimate_minutes=30)})
     _stub_worklog_days(
         monkeypatch, {dates[-2]: [{"ticket": "AIR-1", "kind": "ticket", "minutes": 60}]}
     )
@@ -2137,7 +2057,6 @@ async def _worklog_skipped_ticket(monkeypatch) -> None:
             "/api/prefs/worklog_skipped",
             json={"AIR-1": {"tracked": 60, "logged": 0, "date": dates[-2]}},
         )
-        worklog_core.invalidate_codehost_cache()
         skipped = (await client.get("/api/worklog?days=3")).json()
         overdue = (await client.get("/api/worklog/overdue?due_days=0")).json()
 
@@ -2148,7 +2067,6 @@ async def _worklog_skipped_ticket(monkeypatch) -> None:
                 dates[-1]: [{"ticket": "AIR-1", "kind": "ticket", "minutes": 20}],
             },
         )
-        worklog_core.invalidate_codehost_cache()
         later = (await client.get("/api/worklog?days=3")).json()
 
     assert before["tickets"][0]["needs_decision"] is True
@@ -2161,3 +2079,65 @@ async def _worklog_skipped_ticket(monkeypatch) -> None:
     assert row["skipped"] is False and row["skipped_on"] == dates[-2]
     assert row["proposal"] == {"minutes": 30, "date": dates[-1]}
     assert row["decision"] is None
+
+
+def test_worklog_jira_caches_my_worklogs_until_fresh(monkeypatch) -> None:
+    asyncio.run(_worklog_jira_caches_my_worklogs_until_fresh(monkeypatch))
+
+
+async def _worklog_jira_caches_my_worklogs_until_fresh(monkeypatch) -> None:
+    """A second `/api/worklog` load inside the TTL must not re-read Jira at all; `fresh=true`
+    must."""
+    from kanban_pro.core import worklog_jira
+
+    worklog_jira.invalidate()
+    calls = 0
+
+    async def fake_fetch(date_from: str, date_to: str, tz: str) -> dict[str, object]:
+        nonlocal calls
+        calls += 1
+        return {"rows": [], "totals_by_day": {}, "hit_keys": {}}
+
+    monkeypatch.setattr(worklog_jira, "_fetch_my_worklogs", fake_fetch)
+    try:
+        await worklog_jira.cached_my_worklogs("2026-01-01", "2026-01-03")
+        await worklog_jira.cached_my_worklogs("2026-01-01", "2026-01-03")
+        assert calls == 1
+
+        await worklog_jira.cached_my_worklogs("2026-01-01", "2026-01-03", fresh=True)
+        assert calls == 2
+    finally:
+        worklog_jira.invalidate()
+
+
+def test_worklog_jira_caches_ticket_lookup_until_fresh(monkeypatch) -> None:
+    asyncio.run(_worklog_jira_caches_ticket_lookup_until_fresh(monkeypatch))
+
+
+async def _worklog_jira_caches_ticket_lookup_until_fresh(monkeypatch) -> None:
+    """A second `cached_ticket_lookup` read inside the TTL must not re-read Jira at all;
+    `fresh=true` must."""
+    from kanban_pro.adapters.jira.client import JiraSite
+    from kanban_pro.core import worklog_jira
+
+    worklog_jira.invalidate()
+    site = JiraSite(base_url="https://example.atlassian.net", project_keys=["AIR"])
+    calls = 0
+
+    class _FakeClient:
+        async def issue(self, key: str, *, fields: str) -> dict[str, object]:
+            nonlocal calls
+            calls += 1
+            return {"fields": {"summary": "x", "status": {}, "timetracking": {}}}
+
+    monkeypatch.setattr(worklog_jira, "_site_for_key", lambda key: site)
+    monkeypatch.setattr(worklog_jira, "_client_for", lambda s: _FakeClient())
+    try:
+        await worklog_jira.cached_ticket_lookup("AIR-1")
+        await worklog_jira.cached_ticket_lookup("AIR-1")
+        assert calls == 1
+
+        await worklog_jira.cached_ticket_lookup("AIR-1", fresh=True)
+        assert calls == 2
+    finally:
+        worklog_jira.invalidate()

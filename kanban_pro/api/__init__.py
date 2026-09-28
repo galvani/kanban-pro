@@ -49,6 +49,7 @@ from kanban_pro.auth import (
 )
 from kanban_pro.config import ACTOR_ENV, PROFILE_ENV, build_backend, prefs_path
 from kanban_pro.core import worklog as worklog_core
+from kanban_pro.core import worklog_jira
 from kanban_pro.core.recording import ATTENTION_EXT_KEY
 from kanban_pro.core.spend import BoardSpendRow, CardSpend, board_spend, card_spend_with_progress
 from kanban_pro.core.spend import history_path as spend_history_path
@@ -2120,35 +2121,35 @@ def create_app(
         return out
 
     @app.get("/api/worklog")
-    async def worklog_summary(days: int = 30, due_days: int = 0) -> worklog_core.WorklogSummary:
+    async def worklog_summary(
+        days: int = 30, due_days: int = 0, fresh: bool = False
+    ) -> worklog_core.WorklogSummary:
         """The worklog view's one call: the 30-day strip, and one row per ticket that has
-        tracked time or a Jira worklog in the window. See `core/worklog.py` for the rules."""
+        tracked time or a Jira worklog in the window. See `core/worklog.py` for the rules;
+        the Jira reads themselves are `core/worklog_jira.py`, kanban-pro's own adapter, TTL-
+        cached — `fresh=true` bypasses that cache."""
         be = await _backend()
         dates = worklog_core.window_dates(days)
         worklog_url = os.environ.get(worklog_core.WORKLOG_URL_ENV, worklog_core.WORKLOG_URL_DEFAULT)
-        raw_days, ticket_data, (code, out, err) = await asyncio.gather(
+        raw_days, ticket_data, my_result = await asyncio.gather(
             worklog_core.fetch_days(worklog_url, dates),
             _card_ticket_data(be),
-            worklog_core.cached_codehost_cli(
-                ["my-worklogs", "--from", dates[0], "--to", dates[-1]]
-            ),
+            worklog_jira.cached_my_worklogs(dates[0], dates[-1], fresh=fresh),
         )
         day_buckets = worklog_core.build_days(dates, raw_days)
         tracked = worklog_core.tracked_by_ticket(day_buckets)
 
         jira_error: str | None = None
-        my_worklogs: dict[str, Any] = {"rows": [], "tickets": [], "totals_by_day": {}}
-        if code == 0:
-            my_worklogs = worklog_core.parse_my_worklogs(out)
-        else:
-            try:
-                jira_error = (json.loads(err) or {}).get("reason") or "unavailable"
-            except ValueError:
-                jira_error = "unavailable"
+        my_worklogs: dict[str, Any] = my_result
+        if "error" in my_result:
+            jira_error = str(my_result["error"])
+            my_worklogs = {"rows": [], "totals_by_day": {}, "hit_keys": {}}
         worklog_core.apply_logged_marker(day_buckets, my_worklogs.get("totals_by_day") or {})
         worklog_core.mark_unlogged_segment(day_buckets)
 
-        jira_tickets = {t["key"]: t for t in my_worklogs.get("tickets") or [] if t.get("key")}
+        #: keys Jan logged a worklog of his own on, in the window — every other universe key
+        #: is there only because it was TRACKED (worklog-pro's human clock), never a Jira one
+        hit_keys: dict[str, str] = my_worklogs.get("hit_keys") or {}
         #: Jan's own minutes IN THIS WINDOW — display only ("N you"), and the fallback for the
         #: proposal subtraction when Jira carries no ticket-wide total at all.
         window_logged_by_key: dict[str, int] = {}
@@ -2163,37 +2164,34 @@ def create_app(
                 prev, note = my_days.setdefault(key, {}).get(day, (0, ""))
                 my_days[key][day] = (prev + int(minutes), note or str(row.get("comment") or ""))
 
-        universe = sorted(set(tracked) | set(jira_tickets))
-        missing = [k for k in universe if k not in jira_tickets]
+        universe = sorted(set(tracked) | set(hit_keys))
 
-        async def _ticket_time(key: str) -> tuple[str, int, str, str]:
-            return (key, *(await worklog_core.cached_codehost_cli(["ticket-time", key])))
+        async def _lookup(key: str) -> tuple[str, dict[str, Any] | None, str | None]:
+            """-> (key, data, error). `data` is None when no configured site's whitelist
+            claims the key's project; `error` is set only when the read itself failed."""
+            try:
+                data = await worklog_jira.cached_ticket_lookup(key, fresh=fresh)
+            except (KanbanError, ValueError, RuntimeError) as exc:
+                return key, None, str(exc) or "unavailable"
+            return key, data, None
 
-        ticket_time_results = await asyncio.gather(*(_ticket_time(k) for k in missing))
-        ticket_time_by_key: dict[str, dict[str, Any]] = {}
+        lookups = await asyncio.gather(*(_lookup(k) for k in universe))
+
         not_whitelisted: set[str] = set()
         #: key -> why Jira returned nothing for it; such a key is never proposed
         jira_unread: dict[str, str] = {}
-        for key, tcode, tout, terr in ticket_time_results:
-            if tcode != 0:
-                try:
-                    reason = (json.loads(terr) or {}).get("reason")
-                except ValueError:
-                    reason = None
-                if reason == "not_whitelisted":
-                    not_whitelisted.add(key)
-                else:
-                    jira_unread[key] = str(reason or "unavailable")
-                continue
-            try:
-                data = json.loads(tout)
-            except ValueError:
-                continue
-            if isinstance(data, dict):
-                ticket_time_by_key[key] = data
+        ticket_by_key: dict[str, dict[str, Any]] = {}
+        for key, data, err in lookups:
+            if err is not None:
+                jira_unread[key] = err
+            elif data is None:
+                not_whitelisted.add(key)
+            elif data.get("not_found"):
+                jira_unread[key] = "not_found"
+            else:
+                ticket_by_key[key] = data
 
-        summaries = {k: t.get("summary") or "" for k, t in ticket_time_by_key.items()}
-        summaries.update({k: t.get("summary") or "" for k, t in jira_tickets.items()})
+        summaries = {k: t.get("summary") or "" for k, t in ticket_by_key.items()}
         pairs = {
             orig: copy
             for orig, copy in worklog_core.mirror_pairs(summaries).items()
@@ -2218,24 +2216,12 @@ def create_app(
         universe = [k for k in universe if k not in pairs]
         all_time = await worklog_core.tracked_all_time(worklog_url)
 
-        async def _status(key: str) -> tuple[str, tuple[str | None, str | None]]:
-            """key -> (status name, status category) from Jira; (None, None) when unread."""
-            code, out, _ = await worklog_core.cached_codehost_cli(["get-ticket", key])
-            try:
-                data = (json.loads(out) or {}) if code == 0 else {}
-            except ValueError:
-                data = {}
-            return key, (data.get("status"), data.get("category"))
-
-        jira_status = dict(await asyncio.gather(*(_status(k) for k in universe)))
-
         rows: list[worklog_core.TicketRow] = []
         for key in universe:
             tracked_min, last_date = tracked.get(key, (0, dates[-1]))
-            jt = jira_tickets.get(key)
-            tt = ticket_time_by_key.get(key)
+            t = ticket_by_key.get(key)
             cd = ticket_data.get(key, {"estimate": None, "agent_minutes": 0})
-            if key in not_whitelisted or (jt is None and tt is None):
+            if key in not_whitelisted or t is None:
                 rows.append(
                     worklog_core.TicketRow(
                         key=key,
@@ -2249,30 +2235,15 @@ def create_app(
                     )
                 )
                 continue
-            jira_estimate = None
-            logged_window = 0
-            logged_total: int | None = None
-            summary = ""
-            site = None
-            url = None
-            status_category = None
-            if jt is not None:
-                jira_estimate = jt.get("estimate_minutes")
-                logged_total = jt.get("logged_minutes")
-                logged_window = window_logged_by_key.get(key, 0)
-                summary = jt.get("summary") or ""
-                site = jt.get("site")
-                url = jt.get("url")
-                status_category = jt.get("status_category")
-            elif tt is not None:
-                jira_estimate = tt.get("estimate_minutes")
-                # `logged_minutes` here is the TICKET'S own total (everyone, all time) —
-                # `ticket-time` carries no window scope at all, unlike `my-worklogs`.
-                logged_total = tt.get("logged_minutes")
-                logged_window = 0  # no worklog of Jan's in this window, or `jt` would be set
-                summary = tt.get("summary") or ""
-                site = tt.get("site")
-                url = tt.get("url")
+            jira_estimate = t.get("estimate_minutes")
+            # `logged_minutes` is the TICKET'S own total (everyone, all time); the window
+            # slice is only ever a fallback for a ticket with no ticket-wide total at all.
+            logged_total = t.get("logged_minutes")
+            logged_window = window_logged_by_key.get(key, 0)
+            summary = t.get("summary") or ""
+            site = t.get("site")
+            url = t.get("url")
+            status_category = t.get("status_category")
             # The estimate is for the ticket as a WHOLE, so what's already logged must be too —
             # a ticket logged before this window opened is not proposed again (item 2, Jan).
             already_logged = logged_total if isinstance(logged_total, int) else logged_window
@@ -2307,8 +2278,8 @@ def create_app(
             )
         skips = (await prefs_store.get_all(_prefs_actor())).get(worklog_core.SKIP_PREF) or {}
         for r in rows:
-            r.jira_status, category = jira_status.get(r.key, (None, None))
-            r.status_category = r.status_category or category
+            t = ticket_by_key.get(r.key)
+            r.jira_status = t.get("status") if t else None
             r.my_worklogs = [
                 worklog_core.MyWorklog(date=day, minutes=m, comment=c)
                 for day, (m, c) in sorted(my_days.get(r.key, {}).items())
@@ -2372,7 +2343,9 @@ def create_app(
         async with overdue_lock:
             hit = overdue_cache.get(due_days)
             if fresh or hit is None or time.monotonic() - hit[0] > 600:
-                summary = await worklog_summary(days=max(14, due_days + 7), due_days=due_days)
+                summary = await worklog_summary(
+                    days=max(14, due_days + 7), due_days=due_days, fresh=fresh
+                )
                 hit = (time.monotonic(), summary.overdue, summary.jira_error)
                 overdue_cache[due_days] = hit
         out: dict[str, object] = {"due_days": due_days, "days": [d.model_dump() for d in hit[1]]}
@@ -2391,6 +2364,7 @@ def create_app(
             args += ["--comment", body.comment]
         code, out, err = await worklog_core.run_codehost_cli(args)
         worklog_core.invalidate_codehost_cache()
+        worklog_jira.invalidate()
         if code == 0:
             try:
                 data = json.loads(out)

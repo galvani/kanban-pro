@@ -152,11 +152,6 @@ def _build_jira_route(
     what makes `delete_comment`/`delete_relation` (unaddressable by board, so routing
     always sends them to the default) land in the same place the data actually is.
     """
-    try:
-        base_url = str(spec["base_url"])
-    except KeyError:
-        raise ValueError(f"routes.toml: route {name!r} (adapter=jira) needs a base_url") from None
-    project_keys = [str(k).strip().upper() for k in spec.get("project_keys", [])]
     if "comments" in spec:
         raise ValueError(
             f"routes.toml: route {name!r} has a comments key; say which writes the route"
@@ -168,16 +163,9 @@ def _build_jira_route(
             f"routes.toml: route {name!r} has writes = {writes!r}; {', '.join(map(repr, unknown))}"
             f" is not one of {', '.join(sorted(WRITES))}"
         )
-    site = JiraSite(
-        base_url=base_url,
-        project_keys=project_keys,
-        email_env=str(spec.get("email_env", "GITLAB_PRO_JIRA_EMAIL")),
-        token_env=str(spec.get("token_env", "GITLAB_PRO_JIRA_TOKEN")),
-        poll_minutes=int(spec.get("poll_minutes", 5)),
-        writes=writes,
-    )
+    site = _jira_site_from_spec(name, spec)
     backend = AugmentingBackend(JiraAdapter(site), overlay=overlay, ext_store=ext_store)
-    keys = frozenset(project_keys)
+    keys = frozenset(site.project_keys)
 
     def owns_card_id(card_id: str, keys: frozenset[str] = keys) -> bool:
         return bool(_ISSUE_KEY_RE.match(card_id)) and card_id.split("-", 1)[0] in keys
@@ -190,8 +178,49 @@ def _build_jira_route(
         adapter="jira",
         writes=frozenset(writes),
         kind=str(spec.get("kind") or "external"),
-        site=base_url.split("//", 1)[-1].rstrip("/"),
+        site=site.base_url.split("//", 1)[-1].rstrip("/"),
     )
+
+
+def _jira_site_from_spec(name: str, spec: dict[str, Any]) -> JiraSite:
+    """One `[routes.<name>]` table with `adapter = "jira"` -> the `JiraSite` it names.
+
+    The credential path both a routed board AND a raw read (the worklog view's own
+    `JiraClient`s — see `load_jira_sites`) share: same `base_url`, same whitelist, same
+    env-var names, all from the same `routes.toml`. Carries no write validation — a raw
+    read never writes anything regardless of what a route's `writes`/`comments` says;
+    that check belongs to `_build_jira_route`, which actually wires up a routed board.
+    """
+    try:
+        base_url = str(spec["base_url"])
+    except KeyError:
+        raise ValueError(f"routes.toml: route {name!r} (adapter=jira) needs a base_url") from None
+    project_keys = [str(k).strip().upper() for k in spec.get("project_keys", [])]
+    return JiraSite(
+        base_url=base_url,
+        project_keys=project_keys,
+        email_env=str(spec.get("email_env", "GITLAB_PRO_JIRA_EMAIL")),
+        token_env=str(spec.get("token_env", "GITLAB_PRO_JIRA_TOKEN")),
+        poll_minutes=int(spec.get("poll_minutes", 5)),
+        writes=[str(w) for w in spec.get("writes", [])],
+    )
+
+
+def load_jira_sites(path: Path | None = None) -> list[JiraSite]:
+    """Every Jira site `routes.toml` names, for a caller that needs a raw `JiraClient`
+    read outside the KanbanBackend port — the worklog view's JQL search and per-ticket
+    worklog/time-tracking reads above all. Same file, same env-var credentials as board
+    routing (`_jira_site_from_spec`); an absent file returns `[]`, same as `_load_routes`."""
+    p = path if path is not None else routes_path()
+    if not p.exists():
+        return []
+    with p.open("rb") as f:
+        data = tomllib.load(f)
+    return [
+        _jira_site_from_spec(name, spec)
+        for name, spec in (data.get("routes") or {}).items()
+        if spec.get("adapter") == "jira"
+    ]
 
 
 def _load_routes(

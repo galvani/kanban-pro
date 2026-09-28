@@ -12,12 +12,20 @@ Two field projections exist because an MCP response is one SSE event capped at 1
 a project with hundreds of tickets blows that limit if every card in a list carries a
 full description. `LIST_FIELDS` feeds `search`; `ISSUE_FIELDS` adds `reporter` and
 `description` for a single-issue fetch.
+
+Worklog and time-tracking READS live here too (`worklogs`, `build_worklog_jql`) — the
+worklog view's own fetch, replacing what used to be a shell-out to codehost-pro's CLI for
+every page load. Worklog WRITES stay in codehost-pro's `log-work`, never here: transitions
+and worklog writes stay behind for the same reason `add_comment`/`create_issue` are gated
+by `site.writes` — a method that exists but must never be called is a method someone
+eventually calls.
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -29,6 +37,9 @@ LIST_FIELDS = "summary,status,assignee,priority,issuetype,updated,created,labels
 ISSUE_FIELDS = LIST_FIELDS + ",reporter,description"
 _CHUNK = 50  # keys per JQL "key in (...)" query
 _PAGE = 100
+#: the worklog window JQL will search in one query; matches codehost-pro's own bound
+MAX_WORKLOG_WINDOW_DAYS = 62
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 # A backlog/delta query is assembled from fixed fragments, never from caller text:
 # every value is looked up in these maps, and the project key is regex-validated
@@ -77,6 +88,34 @@ def build_backlog_jql(
             raise ValueError(f"unknown {label} {value!r}; expected one of {', '.join(table)}")
     clauses = [f"project = {project}", _STATUS_CLAUSES[status], _ASSIGNEE_CLAUSES[assignee]]
     return " AND ".join(c for c in clauses if c) + f" ORDER BY {_ORDER_CLAUSES[order]}"
+
+
+def build_worklog_jql(project_keys: list[str], date_from: str, date_to: str) -> str:
+    """Pure JQL builder for "what did I log, in these projects, between two local
+    calendar dates (inclusive)". Same fixed-fragment discipline as `build_backlog_jql`:
+    every project key is regex-validated and both dates are checked as strict
+    YYYY-MM-DD before they reach the string. Raises ValueError on anything it cannot
+    express."""
+    if not project_keys:
+        raise ValueError("no Jira project to search (whitelist is empty)")
+    for key in project_keys:
+        if not _PROJECT_KEY_RE.match(key):
+            raise ValueError(f"{key!r} is not a Jira project key")
+    for label, value in (("date_from", date_from), ("date_to", date_to)):
+        if not _DATE_RE.match(value):
+            raise ValueError(f"{label} {value!r} is not a date (YYYY-MM-DD)")
+    if date_from > date_to:
+        raise ValueError(f"date_from {date_from!r} is after date_to {date_to!r}")
+    span = (datetime.strptime(date_to, "%Y-%m-%d") - datetime.strptime(date_from, "%Y-%m-%d")).days
+    if span > MAX_WORKLOG_WINDOW_DAYS:
+        raise ValueError(
+            f"window is {span} days; max is {MAX_WORKLOG_WINDOW_DAYS} — narrow date_from/date_to"
+        )
+    projects = ", ".join(project_keys)
+    return (
+        f'worklogAuthor = currentUser() AND worklogDate >= "{date_from}"'
+        f' AND worklogDate <= "{date_to}" AND project in ({projects})'
+    )
 
 
 def build_delta_jql(project: str, minutes: int) -> str:
@@ -271,6 +310,24 @@ class JiraClient:
             self._account_id = str(resp.json().get("accountId") or "")
         return self._account_id
 
+    async def worklogs(self, key: str) -> list[dict[str, Any]]:
+        """Every worklog entry on `key`, paginated off the dedicated endpoint — never
+        the search response's own `worklog` field, which Jira truncates at 20 entries."""
+        out: list[dict[str, Any]] = []
+        start = 0
+        while True:
+            resp = await self._request(
+                "GET",
+                f"/rest/api/3/issue/{key}/worklog",
+                params={"startAt": start, "maxResults": 1000},
+            )
+            data = resp.json()
+            page = list(data.get("worklogs", []))
+            out.extend(page)
+            start += len(page)
+            if not page or start >= int(data.get("total", 0)):
+                return out
+
     async def list_comments(self, key: str) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
         start = 0
@@ -341,8 +398,10 @@ __all__ = [
     "JiraClient",
     "JiraSite",
     "RateLimit",
+    "MAX_WORKLOG_WINDOW_DAYS",
     "adf_to_text",
     "build_backlog_jql",
     "build_delta_jql",
+    "build_worklog_jql",
     "text_to_adf",
 ]
