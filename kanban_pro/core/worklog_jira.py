@@ -20,6 +20,7 @@ underlying httpx connection are reused.
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from typing import Any
 
@@ -236,11 +237,59 @@ async def cached_ticket_lookup(key: str, *, fresh: bool = False) -> dict[str, An
     return result
 
 
+_copy_cache: dict[str, tuple[float, str | None]] = {}
+_COPY_RE = re.compile(r"^\s*\[([A-Z][A-Z0-9]+-\d+)\]")
+
+
+async def find_copies(keys: list[str], *, fresh: bool = False) -> dict[str, str]:
+    """original key -> the ticket on ANOTHER site whose summary starts `[KEY]`: a customer
+    ticket's copy in our own Jira, which is where its time is logged. Found by search, so a
+    copy with no time of its own is still found."""
+    now = time.monotonic()
+    out: dict[str, str] = {}
+    todo: list[str] = []
+    for key in keys:
+        hit = _copy_cache.get(key)
+        if hit and not fresh and now - hit[0] < _TTL_S:
+            if hit[1]:
+                out[key] = hit[1]
+        else:
+            todo.append(key)
+    if not todo:
+        return out
+    sites = [s for s in _sites() if s.project_keys]
+    found: dict[str, str] = {}
+
+    async def _search(site: JiraSite, batch: list[str]) -> None:
+        text = " OR ".join(f'summary ~ "\\"{k}\\""' for k in batch)
+        projects = ", ".join(site.project_keys)
+        try:
+            issues = await _bounded(
+                _client_for(site).search(f"project in ({projects}) AND ({text})", fields="summary")
+            )
+        except (KanbanError, ValueError, RuntimeError):
+            return
+        for issue in issues:
+            m = _COPY_RE.match(str((issue.get("fields") or {}).get("summary") or ""))
+            if m and m.group(1) in batch and m.group(1) not in found:
+                found[m.group(1)] = str(issue["key"])
+
+    jobs = []
+    for site in sites:
+        mine = [k for k in todo if k.split("-", 1)[0] not in site.project_keys]
+        jobs += [_search(site, mine[i : i + 20]) for i in range(0, len(mine), 20)]
+    await asyncio.gather(*jobs)
+    for key in todo:
+        _copy_cache[key] = (now, found.get(key))
+    return {**out, **found}
+
+
 def invalidate() -> None:
     """Drop every cached read — called after a real Jira write (`worklog_log`)."""
     global _sites_cache
     _my_worklogs_cache.clear()
     _ticket_cache.clear()
+    _copy_cache.clear()
     _sites_cache = None
 
 

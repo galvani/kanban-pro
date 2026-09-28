@@ -1268,6 +1268,7 @@ def _stub_jira_reads(  # type: ignore[no-untyped-def]
     not_found: frozenset = frozenset(),  # type: ignore[type-arg]
     error: str | None = None,
     ticket_errors: dict[str, str] | None = None,
+    copies: dict[str, str] | None = None,
 ):
     """Stubs kanban-pro's own Jira read layer (`core/worklog_jira.py`) — no CLI, no HTTP.
 
@@ -1298,7 +1299,13 @@ def _stub_jira_reads(  # type: ignore[no-untyped-def]
         return (tickets or {}).get(key)
 
     monkeypatch.setattr(worklog_jira, "cached_my_worklogs", fake_my_worklogs)
+
+    async def fake_find_copies(keys: list[str], *, fresh: bool = False):  # type: ignore[no-untyped-def]
+        calls.append(("find_copies", tuple(keys), fresh))
+        return {k: c for k, c in (copies or {}).items() if k in keys}
+
     monkeypatch.setattr(worklog_jira, "cached_ticket_lookup", fake_ticket_lookup)
+    monkeypatch.setattr(worklog_jira, "find_copies", fake_find_copies)
     return calls
 
 
@@ -1746,6 +1753,38 @@ async def _worklog_mirror_fold(monkeypatch) -> None:
     assert row["tracked_minutes"] == 60
     assert row["proposal"]["minutes"] == 60
     assert row["proposal"]["date"] == dates[-1]
+
+
+def test_worklog_a_customer_ticket_finds_its_copy_that_has_no_time(monkeypatch) -> None:
+    asyncio.run(_worklog_copy_without_time(monkeypatch))
+
+
+async def _worklog_copy_without_time(monkeypatch) -> None:
+    """Time tracked only on the customer's ticket is proposed on its copy in our Jira,
+    found by search — the copy need not have time of its own."""
+    from kanban_pro.core import worklog as worklog_core
+
+    backend = _stack()
+    dates = worklog_core.window_dates(3)
+    _stub_worklog_days(
+        monkeypatch, {dates[-1]: [{"ticket": "CUST-41", "kind": "ticket", "minutes": 50}]}
+    )
+    _stub_jira_reads(
+        monkeypatch,
+        tickets={
+            "CUST-41": _ticket("CUST-41", summary="Mail templates"),
+            "VLM-120": _ticket("VLM-120", summary="[CUST-41] Admin mail templates"),
+        },
+        copies={"CUST-41": "VLM-120"},
+    )
+    async with _client(backend) as client:
+        out = (await client.get("/api/worklog?days=3")).json()
+
+    assert [r["key"] for r in out["tickets"]] == ["VLM-120"]
+    row = out["tickets"][0]
+    assert row["mirrors"] == ["CUST-41"]
+    assert row["tracked_minutes"] == 50
+    assert row["proposal"] == {"minutes": 60, "date": dates[-1]}
 
 
 def test_dashboard_spans_boards_and_honours_exclude() -> None:

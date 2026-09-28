@@ -2219,6 +2219,21 @@ def create_app(
             else:
                 ticket_by_key[key] = data
 
+        # a customer ticket's copy in our own Jira carries its time even when the copy has
+        # none of its own yet, so it joins the universe here rather than only when tracked
+        already_copies = set(
+            worklog_core.mirror_pairs(
+                {k: t.get("summary") or "" for k, t in ticket_by_key.items()}
+            ).values()
+        )
+        copies = await worklog_jira.find_copies(
+            [k for k in ticket_by_key if k not in already_copies], fresh=fresh
+        )
+        for copy_key in sorted({c for c in copies.values() if c not in ticket_by_key}):
+            _, data, err = await _lookup(copy_key)
+            if err is None and data and not data.get("not_found"):
+                ticket_by_key[copy_key] = data
+                universe.append(copy_key)
         summaries = {k: t.get("summary") or "" for k, t in ticket_by_key.items()}
         pairs = {
             orig: copy
