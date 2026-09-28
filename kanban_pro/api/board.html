@@ -1601,14 +1601,30 @@
     background: oklch(0.36 0.1 var(--v-h, 260) / 0.55); color: oklch(0.88 0.14 var(--v-h, 260));
     border: 1px solid oklch(0.58 0.12 var(--v-h, 260) / 0.55); }
   .sp-mastSpacer { flex: 1; }
-  .sp-why { display: flex; align-items: baseline; gap: 10px; margin: 10px 0 0; padding: 9px 14px;
-    border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
-  .sp-why-jan { border-color: oklch(0.72 0.14 70); }
-  .sp-whyLbl { font-size: 10px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
-  .sp-whyText { flex: 1; min-width: 0; }
+  .sp-why { --why-h: 260; --why-c: 0.02; display: flex; align-items: center; gap: 12px; margin: 12px 0 16px;
+    padding: 10px 16px 10px 12px; border: 1px solid oklch(0.42 calc(var(--why-c) * 3) var(--why-h) / 0.55);
+    border-left: 4px solid oklch(0.7 calc(var(--why-c) * 7) var(--why-h)); border-radius: 10px;
+    background: linear-gradient(90deg, oklch(0.27 calc(var(--why-c) * 2.5) var(--why-h) / 0.75), var(--panel) 60%); }
+  .sp-why-jan { --why-h: 70; --why-c: 0.02; }
+  .sp-why-verde { --why-h: 150; --why-c: 0.02; }
+  .sp-why-maintainer { --why-h: 20; --why-c: 0.02; }
+  .sp-why-worker { --why-h: 250; --why-c: 0.02; }
+  .sp-why-nobody { --why-h: 260; --why-c: 0.004; }
+  .sp-why-done { --why-h: 150; --why-c: 0.012; }
+  .sp-whyIcon { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+    color: oklch(0.86 calc(var(--why-c) * 7) var(--why-h));
+    background: oklch(0.34 calc(var(--why-c) * 4) var(--why-h) / 0.7); }
+  .sp-whyIcon svg { width: 17px; height: 17px; }
+  .sp-whyText { flex: 1; min-width: 0; line-height: 1.5; overflow-wrap: anywhere; }
   .sp-whyText p { margin: 0; }
-  .sp-whyWho { font-size: 11px; color: var(--dim); white-space: nowrap; }
-  .sp-why-jan .sp-whyWho { color: oklch(0.78 0.14 70); font-weight: 700; }
+  .sp-whyWho { flex: none; font-size: 11.5px; font-weight: 700; white-space: nowrap;
+    padding: 3px 10px; border-radius: 20px; color: oklch(0.86 calc(var(--why-c) * 7) var(--why-h));
+    background: oklch(0.32 calc(var(--why-c) * 4) var(--why-h) / 0.6); }
+  @media (max-width: 640px) {
+    .sp-why { flex-wrap: wrap; row-gap: 8px; }
+    .sp-whyText { flex-basis: 100%; order: 3; }
+    .sp-whyWho { margin-left: auto; }
+  }
   .sp-detailBtn { padding: 5px 12px; border-radius: 8px; font-size: 12px; font-weight: 700;
     cursor: pointer; border: 1px solid oklch(0.36 0.01 260); background: oklch(0.24 0.012 260);
     color: oklch(0.78 0.01 260); }
@@ -9490,11 +9506,24 @@ function spLive(ctx) {
 }
 
 /* The orchestrator's own sentence on why the card is or is not moving (verde's why view). */
+const SP_WHY_ICON = {
+  jan: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>',
+  verde: '<path d="M5 19c0-8 5-13 15-14-1 10-6 15-14 15"/><path d="M5 19l7-7"/>',
+  maintainer: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>',
+  worker: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/>',
+  nobody: '<path d="M6 2h12M6 22h12M7 2c0 5 10 5 10 10S7 17 7 22M17 2c0 5-10 5-10 10s10 5 10 10"/>',
+  done: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+};
+
+/* The orchestrator's own sentence on why the card is or is not moving (verde's why view). */
 function spWhyHtml(why) {
   if (!why || !why.text) return "";
-  const whose = { jan: "your move", verde: "verde's move", nobody: "", maintainer: "verde's maintainer — not yours" }[why.who] ?? `${why.who}'s move`;
-  return `<div class="sp-why sp-why-${esc(why.who === "jan" ? "jan" : "other")}" title="judged ${esc(why.at || "")}">
-    <span class="sp-whyLbl">why</span><span class="sp-whyText">${md(String(why.text))}</span>
+  const who = String(why.who || "nobody");
+  const kind = why.lane === "done" ? "done" : SP_WHY_ICON[who] ? who : "worker";
+  const whose = { jan: "your move", verde: "verde's move", nobody: "", done: "done", maintainer: "verde's maintainer, not yours" }[kind] ?? `${who} is on it`;
+  return `<div class="sp-why sp-why-${kind}" title="verde's why, judged ${esc(why.at || "")}">
+    <span class="sp-whyIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${SP_WHY_ICON[kind]}</svg></span>
+    <span class="sp-whyText">${md(String(why.text))}</span>
     ${whose ? `<span class="sp-whyWho">${esc(whose)}</span>` : ""}</div>`;
 }
 
