@@ -143,3 +143,4 @@ Record notable decisions in [JOURNAL.md](JOURNAL.md) (newest-first, what + why).
 - **The dispatcher's cycle cap counts `ext.work.dispatches`, not `ext.work.attempts`** — two
   different counters. Anything that "resets" a stuck card must clear both, or the dispatcher
   re-blocks it on the very next tick (this is what made the UI's Retry button a placebo).
+- **UI prefs, the worklog draft included, live on the server (`/api/prefs`), not in the browser.** A headless browser driven against the live UI on :8747 writes into Jan's real draft; test a click-through on a copy, or remove what the run added.
