@@ -11076,7 +11076,7 @@ function renderSituationPage() {
   const adjusted = custom || Object.keys(spans).length > 0 || hidden.length > 0;
   host.innerHTML = `<div class="sp-wrap">
     <div class="sp-top">
-      <button type="button" class="sp-back" id="spBack">← board</button>
+      <button type="button" class="sp-back" id="spBack">${wlReturnFromPage ? "← back to worklog" : "← board"}</button>
       <button type="button" class="sp-back" id="spShowInList">show in list</button>
       <span class="sp-layoutFor" title="order, widths and hidden sections are remembered per situation; a situation without its own order uses the shared one">layout for <b>${esc(situation)}</b> cards</span>
       ${hiddenHere.length ? `<span class="sp-addWrap"><button type="button" class="sp-reset sp-add" id="spAddSection">+ section (${hiddenHere.length} hidden)</button>
