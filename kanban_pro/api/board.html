@@ -2228,6 +2228,11 @@
   .wlStatLbl { font-size: 10.5px; color: oklch(0.58 0.01 260); }
   .wlStatVal { font-size: 13px; font-weight: 600; margin-top: 1px; }
   .wlStatVal.dim { color: var(--dim); font-weight: 500; }
+  .wlFill { font: inherit; color: inherit; background: none; border: 0; padding: 0 2px; margin: 0 -2px;
+            border-radius: 4px; cursor: pointer; text-decoration: underline dashed oklch(0.6 0.02 260);
+            text-underline-offset: 3px; }
+  .wlFill:hover { background: oklch(0.3 0.1 150 / 0.3); color: oklch(0.86 0.13 150); text-decoration-color: currentColor; }
+  .wlFill:focus-visible { outline: 2px solid oklch(0.7 0.13 150); outline-offset: 1px; }
   .wlBreakdown { grid-column: 1 / -1; margin-top: 2px; font-size: 12px; color: var(--dim); }
   .wlBreakdown table { border-collapse: collapse; margin-top: 4px; }
   .wlBreakdown td { padding: 1px 12px 1px 0; }
@@ -7951,6 +7956,15 @@ function wlDayCol(day, scaleMax) {
 const wlUnconfirmed = day => !day.confirmed
   && (day.ticket_minutes + day.project_minutes + day.unattributed_minutes) > 0;
 
+//: a stat that fills the box: what it would ADD, i.e. the amount minus what the ticket already has
+function wlFill(row, minutes, what, fmt) {
+  if (!(minutes > 0) || row.fully_logged) return fmt(minutes);
+  const logged = row.jira_minutes_total || 0;
+  const add = minutes - logged;
+  if (add <= 0) return `<span title="the ticket already has ${wlDur(logged)}, at least the ${what}">${fmt(minutes)}</span>`;
+  const why = logged ? `${wlDur(minutes)} ${what} − ${wlDur(logged)} already logged` : what;
+  return `<button type="button" class="wlFill" data-key="${esc(row.key)}" data-minutes="${add}" title="put ${wlDur(add)} in the box (${esc(why)})">${fmt(minutes)}</button>`;
+}
 function wlTrackedBreakdown(row) {
   const keys = [row.key, ...(row.mirrors || [])];
   const lines = [];
@@ -7960,8 +7974,9 @@ function wlTrackedBreakdown(row) {
       if (m) lines.push(`<tr><td>${esc(d.date)}</td><td>${wlDur(m)}</td>${keys.length > 1 ? `<td>${esc(k)}</td>` : ""}</tr>`);
     }
   }
-  if (!lines.length) return wlAmt(row.tracked_minutes);
-  return `<details class="wlBreakdown"><summary>${wlDur(row.tracked_minutes)}</summary>
+  const fill = wlFill(row, row.tracked_minutes, "tracked time", wlAmt);
+  if (!lines.length) return fill;
+  return `<details class="wlBreakdown"><summary>${fill}</summary>
     <table>${lines.join("")}</table>
   </details>`;
 }
@@ -7988,9 +8003,9 @@ function wlTicketRow(row) {
 
   const stats = `
     <div class="wlStat"><div class="wlStatLbl">jira estimate</div><div class="wlStatVal">${wlEst(row.jira_estimate_minutes)}</div></div>
-    <div class="wlStat"><div class="wlStatLbl">our estimate</div><div class="wlStatVal">${wlEst(row.our_estimate_minutes)}</div></div>
+    <div class="wlStat"><div class="wlStatLbl">our estimate</div><div class="wlStatVal">${wlFill(row, row.our_estimate_minutes, "our estimate", wlEst)}</div></div>
     <div class="wlStat wlReality"><div class="wlStatLbl">tracked</div><div class="wlStatVal">${wlTrackedBreakdown(row)}</div></div>
-    <div class="wlStat"><div class="wlStatLbl">agent</div><div class="wlStatVal dim">${wlAmt(row.agent_minutes)}</div></div>
+    <div class="wlStat"><div class="wlStatLbl">agent</div><div class="wlStatVal dim">${wlFill(row, row.agent_minutes, "agent time", wlAmt)}</div></div>
     <div class="wlStat"><div class="wlStatLbl">jira has</div><div class="wlStatVal dim">${wlAmt(row.jira_minutes_window)} you &middot; ${wlAmt(row.jira_minutes_total)} total</div></div>`;
 
   let proposeHtml;
@@ -8056,6 +8071,9 @@ function wireWlTicketRows() {
       const minutes = b.dataset.pick === "estimate" ? row.decision.estimate_delta_minutes : row.decision.actual_delta_minutes;
       wlSetEdit(b.dataset.key, { minutes, date: row.decision.date });
     };
+  });
+  $("wlBody").querySelectorAll(".wlFill").forEach(b => {
+    b.onclick = e => { e.preventDefault(); wlSetEdit(b.dataset.key, { minutes: +b.dataset.minutes }); };
   });
   $("wlBody").querySelectorAll(".wlMinutesInput").forEach(inp => {
     inp.onchange = () => {
