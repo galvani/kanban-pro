@@ -2289,7 +2289,7 @@
   .wlWorkPill.fin { background: oklch(0.72 0.14 150); color: oklch(0.2 0.03 150); }
   .wlWorkPill.open { background: oklch(0.78 0.14 75); color: oklch(0.22 0.04 75); }
   .wlWorkPill.new { background: oklch(0.4 0.02 260); color: oklch(0.9 0.01 260); }
-  .wlWorkJira { color: oklch(0.8 0.02 260); }
+  .wlWorkBehind { color: oklch(0.8 0.13 75); font-weight: 600; }
   .wlCardAt { color: var(--dim); border: 0; background: none; padding: 0; font: inherit; cursor: pointer;
               text-decoration: underline dotted; text-underline-offset: 3px; }
   .wlCardAt:hover { color: var(--accent); }
@@ -7999,15 +7999,24 @@ function wlTrackedBreakdown(row) {
 /* Is the work done? Jira's status decides (it is the customer's record); the kanban cards say
    where the work sits on our boards and whether an agent is on it right now. */
 const wlFinished = row => row.status_category === "done";
+//: lanes where the work itself is finished, whatever Jira says
+const WL_DONE_LANES = new Set(["done", "staging", "merged", "released"]);
+//: the pill is JIRA's status, named as such; the cards beside it are ours, and a card that is
+//: finished while Jira still reads To Do / In Progress is said out loud instead of left to puzzle
 function wlWorkState(row) {
   const cat = row.status_category;
-  const [cls, label] = cat === "done" ? ["fin", "finished"] : cat === "new" ? ["new", "not started"] : ["open", "not finished"];
-  const seen = new Set();
-  const cards = (row.cards || []).filter(c => { const k = `${c.board}|${c.lane}`; if (seen.has(k)) return false; seen.add(k); return true; });
-  const board = cards.slice(0, 3).map(c =>
-    `<button type="button" class="wlCardAt${c.running ? " running" : ""}" data-card="${esc(c.id)}" title="open the card">${esc(c.lane || "?")} · ${esc(c.board)}${c.running ? " · agent on it" : ""}</button>`).join("");
-  return `<div class="wlWork"><span class="wlWorkPill ${cls}">${label}</span>${
-    row.jira_status || cat ? `<span class="wlWorkJira">Jira: ${esc(row.jira_status || cat)}</span>` : ""}${board}</div>`;
+  const cls = cat === "done" ? "fin" : cat === "new" ? "new" : "open";
+  // the ticket's own card on a customer board speaks for the work; its [BUILD]/[FIX] children,
+  // verde's cards about it and the Jira mirror are counted, not listed
+  const all = [...new Map((row.cards || []).map(c => [c.id, c])).values()];
+  const own = all.filter(c => c.customer && c.root);
+  const shown = !all.some(c => "customer" in c) ? all : own.length ? own : all.filter(c => c.customer);
+  const rest = all.length - shown.length;
+  const board = shown.slice(0, 2).map(c =>
+    `<button type="button" class="wlCardAt${c.running ? " running" : ""}" data-card="${esc(c.id)}" title="open the card's situation page; the worklog stays loaded${rest ? ` — ${rest} more card${rest === 1 ? "" : "s"} for this ticket (subcards, other boards)` : ""}">board: ${esc(c.lane || "?")} · ${esc(c.board)}${c.running ? " · agent on it" : ""}</button>`).join("");
+  const behind = cat && cat !== "done" && shown.some(c => c.category === "done" || WL_DONE_LANES.has(String(c.lane || "").toLowerCase()));
+  return `<div class="wlWork">${row.jira_status || cat ? `<span class="wlWorkPill ${cls}" title="the ticket's status in Jira">Jira: ${esc(row.jira_status || cat)}</span>` : ""}${
+    behind ? `<span class="wlWorkBehind" title="a card for this ticket is finished on the board; Jira has not been moved">Jira behind the board</span>` : ""}${board}</div>`;
 }
 
 function wlTicketRow(row) {
@@ -8424,7 +8433,9 @@ function renderWorklog() {
 }
 //: a card named in a row opens over the worklog, which stays where it was underneath
 function wireWlCardLinks() {
-  $("wlBody").querySelectorAll(".wlCardAt[data-card]").forEach(b => { b.onclick = () => openCard(b.dataset.card); });
+  $("wlBody").querySelectorAll(".wlCardAt[data-card]").forEach(b => {
+    b.onclick = () => { wlReturnFromPage = viewMode; $("worklogDlg").close(); openSituationPage(b.dataset.card); };
+  });
 }
 
 //: the worklog chat column is open unless Jan collapsed it — a per-user pref
@@ -9169,6 +9180,9 @@ async function openSituationPage(cardId) {
   await fetchAndRenderSituationPage(cardId);
 }
 
+//: a situation page opened from the worklog returns to it, rendered from what is already loaded,
+//: over the view mode the board had before (the page switches it to tasks)
+let wlReturnFromPage = null;
 function closeSituationPage() {
   pageCardId = null;
   spData = null;
@@ -9182,6 +9196,14 @@ function closeSituationPage() {
     if (chatOpen) mountChat($("chatHost"), "board");
   }
   syncChatHighlight();
+  if (wlReturnFromPage) {
+    const prev = wlReturnFromPage;
+    wlReturnFromPage = null;
+    if (viewMode !== prev) setViewMode(prev);
+    $("worklogDlg").showModal();
+    if (worklogData) renderWorklog(); else loadWorklog();
+    syncWorklogChat(true);
+  }
   writeRoute();
 }
 

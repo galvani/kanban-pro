@@ -88,6 +88,10 @@ class CardState(BaseModel):
     category: str
     #: an agent holds the card's lease right now
     running: bool = False
+    #: no parent on its board: the ticket's own card, not a [BUILD]/[FIX] child
+    root: bool = True
+    #: its board is a customer work board (`kanban_pro.kind: customer`)
+    customer: bool = False
 
 
 class MyWorklog(BaseModel):

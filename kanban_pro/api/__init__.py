@@ -2113,6 +2113,8 @@ def create_app(
                         lane=lane.name if lane else "",
                         category=lane.category.value if lane else "",
                         running=card.id in live,
+                        root=card.id not in parent_of,
+                        customer=(board.ext or {}).get("kanban_pro.kind") == "customer",
                     )
                 )
         return out
