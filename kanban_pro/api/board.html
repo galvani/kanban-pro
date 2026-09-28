@@ -7853,10 +7853,12 @@ async function loadWlDue(fresh = false) {
   try { res = await api(`/api/worklog/overdue?due_days=${n}${fresh ? "&fresh=true" : ""}`); }
   catch { return; }
   const days = res.days || [];
-  badge.hidden = !days.length;
-  badge.textContent = days.length;
+  badge.hidden = !days.length && !res.jira_error;
+  badge.textContent = res.jira_error ? "?" : days.length;
   const total = days.reduce((s, d) => s + d.minutes, 0);
-  $("worklogBtn").title = days.length
+  $("worklogBtn").title = res.jira_error
+    ? `Jira unreadable — ${res.jira_error}`
+    : days.length
     ? `${days.length} day${days.length === 1 ? "" : "s"} with ${wlDur(total)} not in Jira past your ${n}-day limit`
     : "what you owe Jira, per ticket";
 }
@@ -8249,7 +8251,7 @@ function renderWorklog() {
 
   const headline = `
     <div class="wlHeadline">
-      <div><span class="wlOwed">${wlDur(d.owed_minutes || 0)}<span class="wlOwedUnit">unlogged</span></span>${
+      <div><span class="wlOwed">${d.jira_error ? "?" : wlDur(d.owed_minutes || 0)}<span class="wlOwedUnit">${d.jira_error ? "unlogged — Jira unreadable" : "unlogged"}</span></span>${
         d.needs_decision_count
           ? `<button type="button" class="wlNeedsDecision${worklogOnlyDecisions ? " on" : ""}" id="wlFilterDecisions">${d.needs_decision_count} ticket${d.needs_decision_count === 1 ? "" : "s"} need${d.needs_decision_count === 1 ? "s" : ""} your decision — ${worklogOnlyDecisions ? "showing only these" : "show only these"}</button>`
           : ""
@@ -8272,14 +8274,18 @@ function renderWorklog() {
 
   const ticketsHtml = active.length
     ? active.map(wlTicketRow).join("")
-    : `<div class="wlDone">${worklogOnlyDecisions ? "no ticket needs a decision" : "nothing outstanding in this window"}</div>`;
+    : d.jira_error
+      ? `<div class="wlJiraErr">Jira could not be read, so what is outstanding is unknown</div>`
+      : `<div class="wlDone">${worklogOnlyDecisions ? "no ticket needs a decision" : "nothing outstanding in this window"}</div>`;
   const collapsedHtml = done.length
     ? `<div class="wlCollapsed" id="wlCollapsedToggle">${done.length} ticket${done.length === 1 ? "" : "s"} fully logged in this window — click to show</div>
        <div class="wlCollapsedList" id="wlCollapsedList" hidden>${done.map(wlTicketRow).join("")}</div>`
     : "";
   const off = tickets.filter(offJira);
   const offHtml = off.length
-    ? `<div class="wlCollapsed" id="wlOffToggle">${off.length} key${off.length === 1 ? " is" : "s are"} not a customer Jira ticket — ${wlDur(off.reduce((s, r) => s + r.tracked_minutes, 0))} tracked, nothing to log — click to show</div>
+    ? `<div class="wlCollapsed" id="wlOffToggle">${d.jira_error
+      ? `${off.length} key${off.length === 1 ? "" : "s"} not read from Jira — ${wlDur(off.reduce((s, r) => s + r.tracked_minutes, 0))} tracked, owed unknown`
+      : `${off.length} key${off.length === 1 ? " is" : "s are"} not a customer Jira ticket — ${wlDur(off.reduce((s, r) => s + r.tracked_minutes, 0))} tracked, nothing to log`} — click to show</div>
        <div class="wlOffList" id="wlOffList" hidden>${off.map(r => `<span class="wlOffKey" title="${esc(r.not_whitelisted
          ? "not a whitelisted Jira project" : `Jira returned nothing for this key (${r.jira_unread})`)}"><b>${esc(r.key)}</b> ${wlDur(r.tracked_minutes)}</span>`).join("")}</div>`
     : "";

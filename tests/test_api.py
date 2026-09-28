@@ -2086,3 +2086,25 @@ async def _worklog_overdue_endpoint(monkeypatch) -> None:
 
     assert out == {"due_days": 1, "days": [{"date": dates[-5], "minutes": 90}]}
     assert off == {"due_days": 0, "days": []}
+
+
+def test_worklog_overdue_says_when_jira_could_not_be_read(monkeypatch) -> None:
+    asyncio.run(_worklog_overdue_jira_unreadable(monkeypatch))
+
+
+async def _worklog_overdue_jira_unreadable(monkeypatch) -> None:
+    from kanban_pro.core import worklog as worklog_core
+
+    backend = _stack()
+    dates = worklog_core.window_dates(14)
+    _stub_worklog_days(
+        monkeypatch, {dates[-5]: [{"ticket": "AIR-1", "kind": "ticket", "minutes": 90}]}
+    )
+    monkeypatch.setenv(worklog_core.CODEHOST_CLI_ENV, "/nonexistent/codehost-pro")
+    worklog_core.invalidate_codehost_cache()
+    async with _client(backend) as client:
+        summary = (await client.get("/api/worklog?days=14")).json()
+        out = (await client.get("/api/worklog/overdue?due_days=1&fresh=true")).json()
+
+    assert summary["jira_error"] == "codehost-pro CLI not found"
+    assert out == {"due_days": 1, "days": [], "jira_error": "codehost-pro CLI not found"}

@@ -40,7 +40,9 @@ from pydantic import BaseModel, Field
 WORKLOG_URL_ENV = "KANBAN_WORKLOG_URL"
 WORKLOG_URL_DEFAULT = "http://127.0.0.1:8786"
 CODEHOST_CLI_ENV = "KANBAN_CODEHOST_CLI"
-CODEHOST_CLI_DEFAULT = str(Path.home() / "code" / "codehost-pro" / ".venv" / "bin" / "codehost-pro")
+CODEHOST_CLI_DEFAULT = str(
+    Path.home() / "platform" / "codehost-pro" / ".venv" / "bin" / "codehost-pro"
+)
 _TICKET_CACHE_TTL_S = 60.0
 
 

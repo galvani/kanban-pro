@@ -2349,7 +2349,7 @@ def create_app(
         return summary_out
 
     #: due_days -> (monotonic time, overdue days): the header badge reads this, never a live walk
-    overdue_cache: dict[int, tuple[float, list[worklog_core.OverdueDay]]] = {}
+    overdue_cache: dict[int, tuple[float, list[worklog_core.OverdueDay], str | None]] = {}
     overdue_lock = asyncio.Lock()
 
     @app.get("/api/worklog/overdue")
@@ -2362,9 +2362,12 @@ def create_app(
             hit = overdue_cache.get(due_days)
             if fresh or hit is None or time.monotonic() - hit[0] > 600:
                 summary = await worklog_summary(days=max(14, due_days + 7), due_days=due_days)
-                hit = (time.monotonic(), summary.overdue)
+                hit = (time.monotonic(), summary.overdue, summary.jira_error)
                 overdue_cache[due_days] = hit
-        return {"due_days": due_days, "days": [d.model_dump() for d in hit[1]]}
+        out: dict[str, object] = {"due_days": due_days, "days": [d.model_dump() for d in hit[1]]}
+        if hit[2]:
+            out["jira_error"] = hit[2]
+        return out
 
     @app.post("/api/worklog/log")
     async def worklog_log(body: WorklogLogRequest) -> dict[str, object]:
