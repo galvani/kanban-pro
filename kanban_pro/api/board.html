@@ -2234,7 +2234,8 @@
   .wlProposeCol { grid-column: 7; display: flex; flex-wrap: wrap; gap: 5px 6px; align-items: center; }
   .wlProposeCol .sp-conseq { flex-basis: 100%; margin: 0; font-size: 11px; white-space: nowrap;
                              overflow: hidden; text-overflow: ellipsis; }
-  .wlProposeRow { display: flex; align-items: center; gap: 6px; }
+  .wlProposeRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .wlProposeRow .wlLogBtn { white-space: nowrap; }
   .wlProposeRow input.wlMinutesInput { width: 84px; background: oklch(0.19 0.012 260); color: var(--text);
               border: 1px solid oklch(0.34 0.01 260); border-radius: 6px; padding: 4px 7px; font: inherit; }
   .wlProposeRow input[type=date] { background: oklch(0.19 0.012 260); color: var(--text);
@@ -2246,6 +2247,13 @@
   .wlLogBtn:hover:not(:disabled) { background: oklch(0.34 0.12 150 / 0.35); }
   .wlLogBtn:disabled { opacity: 0.4; cursor: not-allowed; }
   .wlOverdueNote { color: oklch(0.78 0.15 25); }
+  .wlLoading { padding: 28px 22px; }
+  .wlLoadStrip { display: flex; gap: 3px; align-items: flex-end; height: 96px; }
+  .wlLoadStrip i { flex: 1 1 0; height: 100%; border-radius: 3px 3px 0 0; background: oklch(0.78 0.16 70);
+                   transform-origin: bottom; animation: wlTally 1.6s ease-in-out infinite; }
+  @keyframes wlTally { 0%, 100% { transform: scaleY(0.12); opacity: 0.35; } 50% { transform: scaleY(1); opacity: 1; } }
+  .wlLoadQuip { margin-top: 14px; font-size: 13px; color: var(--muted); }
+  @media (prefers-reduced-motion: reduce) { .wlLoadStrip i { animation: none; transform: scaleY(0.4); } }
   .wlLogBtn.drafted:disabled { opacity: 1; cursor: default; border-style: dashed; background: none; }
   .wlDraftBar { position: sticky; top: 0; z-index: 3; padding: 10px 22px; background: oklch(0.25 0.05 250);
                 border-bottom: 1px solid oklch(0.45 0.1 250 / 0.6); }
@@ -7879,9 +7887,30 @@ function wlChoiceLabel(kind, total, delta, loggedTotal) {
 
 //: only the newest load may render — a slower answer for a window Jan already left must not win
 let worklogLoadSeq = 0;
+const WL_QUIPS = [
+  "counting your minutes",
+  "asking Jira nicely",
+  "rounding up to the nearest quarter hour",
+  "comparing the estimate with reality",
+  "finding out where Tuesday went",
+  "telling your hours from the agents'",
+  "convincing the timesheet you were busy",
+];
+function wlShowLoading(seq) {
+  const n = Math.min(worklogWindow, 30);
+  const bars = Array.from({ length: n }, (_, i) => `<i style="animation-delay:${(-i * 0.09).toFixed(2)}s"></i>`).join("");
+  let q = Math.floor(Math.random() * WL_QUIPS.length);
+  $("wlBody").innerHTML = `<div class="wlLoading"><div class="wlLoadStrip">${bars}</div><div class="wlLoadQuip" id="wlLoadQuip">${WL_QUIPS[q]}…</div></div>`;
+  const tick = setInterval(() => {
+    const el = $("wlLoadQuip");
+    if (!el || seq !== worklogLoadSeq) return clearInterval(tick);
+    q = (q + 1) % WL_QUIPS.length;
+    el.textContent = `${WL_QUIPS[q]}…`;
+  }, 1800);
+}
 async function loadWorklog() {
   const seq = ++worklogLoadSeq;
-  $("wlBody").innerHTML = `<div class="wlHeadline">loading…</div>`;
+  wlShowLoading(seq);
   let data;
   try {
     data = await api(`/api/worklog?days=${worklogWindow}&due_days=${wlDueDays()}`);
@@ -7984,6 +8013,7 @@ function wlTicketRow(row) {
         <input type="text" inputmode="text" class="wlMinutesInput" data-key="${esc(row.key)}" placeholder="e.g. 2h">
         <span>on</span>
         <input type="date" class="wlDateInput" data-key="${esc(row.key)}" value="${esc(row.decision.date)}">
+        <button type="button" class="wlLogBtn" data-key="${esc(row.key)}">Add to draft</button>
       </div>`;
   } else {
     const chosen = wlChosen(row);
@@ -8038,11 +8068,16 @@ function wireWlTicketRows() {
     inp.onchange = () => wlSetEdit(inp.dataset.key, { date: inp.value });
   });
   $("wlBody").querySelectorAll(".wlTicket .wlLogBtn").forEach(b => {
+    b.onmousedown = e => e.preventDefault();
     b.onclick = () => {
       const key = b.dataset.key;
       const row = (worklogData.tickets || []).find(r => r.key === key);
-      const chosen = wlChosen(row);
-      if (!(chosen.minutes > 0)) return;
+      const box = b.closest(".wlTicket").querySelector(".wlMinutesInput");
+      const typed = box && box.value.trim() ? wlParseDur(box.value) : undefined;
+      if (typed === null) { toast(`"${box.value}" is not a duration — write it like 45m, 2h30m, 2:30 or 2.5`); box.focus(); return; }
+      const dateBox = b.closest(".wlTicket").querySelector(".wlDateInput");
+      const chosen = { ...wlChosen(row), ...(typed !== undefined ? { minutes: typed } : {}), ...(dateBox && dateBox.value ? { date: dateBox.value } : {}) };
+      if (!(chosen.minutes > 0)) { toast("type how much to add, e.g. 45m"); box && box.focus(); return; }
       delete worklogEdits[key];
       const next = wlDraft();
       for (const [id, e] of Object.entries(next)) if (e.key === key && e.src === "owe") delete next[id];
