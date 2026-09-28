@@ -1027,21 +1027,24 @@ def create_app(
                 report_required_by_assignee[str(role)] = [
                     str(section) for section in required if section
                 ]
-        # HUMAN TIME PER TICKET, from verde's worklog service — CONFIRMED days only, and never
-        # summed with agent time: an agent may work three cards at once, a person may not. The
-        # service is optional; the board renders without it.
-        human_minutes: dict[str, int] = {}
+        # JAN'S TIME PER TICKET, from verde's worklog service — every day, with the confirmed
+        # share beside it, and never summed with agent time: an agent may work three cards at
+        # once, a person may not. The service is optional; the board renders without it.
+        jan_minutes: dict[str, dict[str, int]] = {}
         worklog_url = os.environ.get("KANBAN_WORKLOG_URL", "http://127.0.0.1:8786")
         try:
-            with urllib.request.urlopen(f"{worklog_url}/confirmed", timeout=1.0) as resp:
+            with urllib.request.urlopen(f"{worklog_url}/jan", timeout=2.0) as resp:
                 raw = json.loads(resp.read().decode())
-            human_minutes = {
-                str(k): int(v)
+            jan_minutes = {
+                str(k): {
+                    "confirmed": int(v.get("confirmed") or 0),
+                    "total": int(v.get("total") or 0),
+                }
                 for k, v in raw.items()
-                if isinstance(v, int) and not isinstance(v, bool)
+                if isinstance(v, dict)
             }
         except Exception:  # noqa: BLE001 — an unreachable worklog must not break the board
-            human_minutes = {}
+            jan_minutes = {}
 
         # With keys, "who am I" is the KEY's answer, not the process's — a page told the
         # server's --actor while writing as someone else is a page that lies about attribution.
@@ -1056,7 +1059,7 @@ def create_app(
             "known_assignees": known_assignees,
             "report_required_by_assignee": report_required_by_assignee,
             "report_section_order": report_section_order,
-            "human_minutes_by_ticket": human_minutes,
+            "jan_minutes_by_ticket": jan_minutes,
             "dispatch": dispatch,
             "max_retries": max_retries,
             "capabilities": {
