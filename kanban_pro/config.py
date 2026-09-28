@@ -210,17 +210,31 @@ def load_jira_sites(path: Path | None = None) -> list[JiraSite]:
     """Every Jira site `routes.toml` names, for a caller that needs a raw `JiraClient`
     read outside the KanbanBackend port — the worklog view's JQL search and per-ticket
     worklog/time-tracking reads above all. Same file, same env-var credentials as board
-    routing (`_jira_site_from_spec`); an absent file returns `[]`, same as `_load_routes`."""
+    routing (`_jira_site_from_spec`); an absent file returns `[]`, same as `_load_routes`.
+
+    `[reads.<name>]` tables add projects the worklog may READ without a routed board (a
+    route makes a board and may write; widening its whitelist would widen both). Sites on
+    one host merge into one, their project keys unioned, so a key is read once."""
     p = path if path is not None else routes_path()
     if not p.exists():
         return []
     with p.open("rb") as f:
         data = tomllib.load(f)
-    return [
-        _jira_site_from_spec(name, spec)
+    specs = [
+        (name, spec)
         for name, spec in (data.get("routes") or {}).items()
         if spec.get("adapter") == "jira"
-    ]
+    ] + list((data.get("reads") or {}).items())
+    merged: dict[str, JiraSite] = {}
+    for name, spec in specs:
+        site = _jira_site_from_spec(name, spec)
+        prev = merged.get(site.base_url)
+        if prev is None:
+            merged[site.base_url] = site.model_copy(update={"writes": []})
+        else:
+            keys = prev.project_keys + [k for k in site.project_keys if k not in prev.project_keys]
+            merged[site.base_url] = prev.model_copy(update={"project_keys": keys})
+    return list(merged.values())
 
 
 def _load_routes(

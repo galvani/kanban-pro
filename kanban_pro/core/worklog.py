@@ -43,7 +43,6 @@ CODEHOST_CLI_ENV = "KANBAN_CODEHOST_CLI"
 CODEHOST_CLI_DEFAULT = str(
     Path.home() / "platform" / "codehost-pro" / ".venv" / "bin" / "codehost-pro"
 )
-_TICKET_CACHE_TTL_S = 60.0
 
 
 class DayBucket(BaseModel):
@@ -267,13 +266,8 @@ async def fetch_days(worklog_url: str, days: list[str]) -> dict[str, dict[str, A
     return dict(zip(days, results, strict=True))
 
 
-#: codehost-pro CLI calls, keyed by argv — a 60s TTL keeps a page load from firing one Jira
-#: round trip per ticket every time Jan glances at the tab, and is dropped after a log-work.
-_cli_cache: dict[tuple[str, ...], tuple[float, int, str, str]] = {}
-
-
 async def run_codehost_cli(args: list[str]) -> tuple[int, str, str]:
-    """Run the codehost-pro CLI, uncached — `cached_codehost_cli` is what callers should use."""
+    """Run the codehost-pro CLI — only the worklog WRITE (`log-work`) goes through it."""
     cli = os.environ.get(CODEHOST_CLI_ENV, CODEHOST_CLI_DEFAULT)
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -286,23 +280,6 @@ async def run_codehost_cli(args: list[str]) -> tuple[int, str, str]:
         return 127, "", json.dumps({"error": "unavailable", "reason": "codehost-pro CLI not found"})
     out, err = await proc.communicate()
     return proc.returncode or 0, out.decode(), err.decode()
-
-
-async def cached_codehost_cli(
-    args: list[str], *, ttl: float = _TICKET_CACHE_TTL_S
-) -> tuple[int, str, str]:
-    key = tuple(args)
-    now = time.monotonic()
-    hit = _cli_cache.get(key)
-    if hit and now - hit[0] < ttl:
-        return hit[1], hit[2], hit[3]
-    code, out, err = await run_codehost_cli(args)
-    _cli_cache[key] = (now, code, out, err)
-    return code, out, err
-
-
-def invalidate_codehost_cache() -> None:
-    _cli_cache.clear()
 
 
 def _estimate_total_min(estimate: object) -> int | None:

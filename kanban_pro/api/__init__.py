@@ -2363,7 +2363,6 @@ def create_app(
         if body.comment:
             args += ["--comment", body.comment]
         code, out, err = await worklog_core.run_codehost_cli(args)
-        worklog_core.invalidate_codehost_cache()
         worklog_jira.invalidate()
         if code == 0:
             try:
