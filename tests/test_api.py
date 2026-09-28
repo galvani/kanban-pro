@@ -1256,6 +1256,7 @@ def _stub_worklog_days(monkeypatch, entries_by_date: dict[str, list[dict[str, ob
 
     monkeypatch.setattr(worklog_core.urllib.request, "urlopen", fake_urlopen)
     worklog_core._all_time_cache.clear()
+    worklog_core._all_time_days_cache.clear()
 
 
 def _stub_jira_reads(  # type: ignore[no-untyped-def]
@@ -1838,36 +1839,57 @@ def test_a_day_the_service_holds_confirmed_is_marked_so() -> None:
     assert [d.confirmed for d in days] == [True, False]
 
 
-def test_log_verdict_judges_the_logged_total_by_the_proposal_rule() -> None:
+def test_log_verdict_judges_jans_own_logged_against_his_own_tracked_time() -> None:
     from kanban_pro.core.worklog import log_verdict
 
-    # a wording change estimated at ~2h, 47 min done, 2h45m logged: over
-    assert log_verdict(jira_estimate=0, our_estimate=119, tracked=47, logged_total=165) == (
-        "over",
-        119,
-        119,
-    )
+    # a wording change estimated at ~2h, 47 min done, 2h45m logged by Jan himself: too much
+    assert log_verdict(
+        jira_estimate=0, our_estimate=119, tracked=47, jan_logged=165, logged_total=165
+    ) == ("logged_more", 119, 119)
     # within the estimate the full estimate fits, and so does anything up to the rounded actual
-    assert log_verdict(jira_estimate=180, our_estimate=None, tracked=20, logged_total=180)[0] == (
-        "ok"
+    assert (
+        log_verdict(
+            jira_estimate=180, our_estimate=None, tracked=20, jan_logged=180, logged_total=180
+        )[0]
+        == "matches"
     )
-    assert log_verdict(jira_estimate=180, our_estimate=None, tracked=356, logged_total=300)[0] == (
-        "ok"
+    assert (
+        log_verdict(
+            jira_estimate=180, our_estimate=None, tracked=356, jan_logged=300, logged_total=300
+        )[0]
+        == "matches"
     )
-    assert log_verdict(jira_estimate=180, our_estimate=None, tracked=356, logged_total=120)[0] == (
-        "under"
+    assert (
+        log_verdict(
+            jira_estimate=180, our_estimate=None, tracked=356, jan_logged=120, logged_total=120
+        )[0]
+        == "logged_less"
     )
     # no estimate: tracked rounded up to the quarter is the whole range
-    assert log_verdict(jira_estimate=None, our_estimate=None, tracked=50, logged_total=60) == (
-        "ok",
-        60,
-        60,
-    )
-    assert log_verdict(jira_estimate=90, our_estimate=None, tracked=10, logged_total=None) == (
-        None,
-        None,
-        None,
-    )
+    assert log_verdict(
+        jira_estimate=None, our_estimate=None, tracked=50, jan_logged=60, logged_total=60
+    ) == ("matches", 60, 60)
+    # Jira unread entirely: no verdict at all
+    assert log_verdict(
+        jira_estimate=90, our_estimate=None, tracked=10, jan_logged=0, logged_total=None
+    ) == (None, None, None)
+    # nothing tracked here (a meeting, overhead) but Jan logged something: never judged as over
+    assert log_verdict(
+        jira_estimate=None, our_estimate=None, tracked=0, jan_logged=28140, logged_total=28140
+    ) == ("not_tracked", None, None)
+    # nothing tracked and nothing logged at all: no row worth showing
+    assert log_verdict(
+        jira_estimate=None, our_estimate=None, tracked=0, jan_logged=0, logged_total=0
+    ) == (None, None, None)
+    # Jan logged this ticket before tracking began: not judged against an estimate here
+    assert log_verdict(
+        jira_estimate=180,
+        our_estimate=None,
+        tracked=20,
+        jan_logged=2880,
+        logged_total=2880,
+        started_before_tracking=True,
+    ) == ("before_tracking", None, None)
 
 
 def test_worklog_judges_logged_against_all_time_tracked(monkeypatch) -> None:
@@ -1875,8 +1897,8 @@ def test_worklog_judges_logged_against_all_time_tracked(monkeypatch) -> None:
 
 
 async def _worklog_judges_logged_against_all_time_tracked(monkeypatch) -> None:
-    """20 min tracked in the window, 5h tracked since tracking began, 5h logged, estimate 3h:
-    the window alone would call it over-logged; all time it fits."""
+    """20 min tracked in the window, 5h tracked since tracking began, Jan logged 5h himself
+    that same day, estimate 3h: the window alone would call it over-logged; all time it fits."""
     from kanban_pro.core import worklog as worklog_core
 
     backend = _stack()
@@ -1895,15 +1917,190 @@ async def _worklog_judges_logged_against_all_time_tracked(monkeypatch) -> None:
         tickets={
             "AIR-1": _ticket("AIR-1", summary="long one", estimate_minutes=180, logged_minutes=300)
         },
+        my_worklogs={
+            "rows": [
+                {
+                    "key": "AIR-1",
+                    "site": "example",
+                    "date": earlier,
+                    "minutes": 300,
+                    "worklog_id": "1",
+                    "comment": "",
+                }
+            ],
+            "totals_by_day": {earlier: 300},
+            "hit_keys": {"AIR-1": "example"},
+        },
     )
     async with _client(backend) as client:
         out = (await client.get("/api/worklog?days=3")).json()
 
+    assert out["tracking_start"] == earlier
     row = next(r for r in out["tickets"] if r["key"] == "AIR-1")
     assert row["tracked_minutes"] == 20
     assert row["tracked_all_minutes"] == 300
-    assert row["log_verdict"] == "ok"
+    assert row["jan_logged_minutes"] == 300
+    assert row["started_before_tracking"] is False
+    assert row["log_verdict"] == "matches"
     assert (row["log_low_minutes"], row["log_high_minutes"]) == (180, 300)
+
+
+def test_worklog_audit_ignores_other_peoples_logged_time(monkeypatch) -> None:
+    asyncio.run(_worklog_audit_ignores_other_peoples_logged_time(monkeypatch))
+
+
+async def _worklog_audit_ignores_other_peoples_logged_time(monkeypatch) -> None:
+    """A colleague logged hours on the same ticket: the everyone-all-time Jira total is way
+    past the estimate, but Jan's own logged time (all Jira ever returns for `my_worklogs`)
+    matches what he tracked — the row must read `matches`, not `logged_more`."""
+    from kanban_pro.core import worklog as worklog_core
+
+    backend = _stack()
+    start = worklog_core.window_dates(10)[0]
+    _stub_worklog_days(
+        monkeypatch,
+        {start: [{"ticket": "AIR-9", "kind": "ticket", "minutes": 60}]},
+    )
+    _stub_jira_reads(
+        monkeypatch,
+        tickets={
+            "AIR-9": _ticket(
+                "AIR-9", summary="shared ticket", estimate_minutes=60, logged_minutes=600
+            )
+        },
+        my_worklogs={
+            "rows": [
+                {
+                    "key": "AIR-9",
+                    "site": "example",
+                    "date": start,
+                    "minutes": 60,
+                    "worklog_id": "1",
+                    "comment": "",
+                }
+            ],
+            "totals_by_day": {start: 60},
+            "hit_keys": {"AIR-9": "example"},
+        },
+    )
+    async with _client(backend) as client:
+        out = (await client.get("/api/worklog?days=3")).json()
+
+    row = next(r for r in out["tickets"] if r["key"] == "AIR-9")
+    assert row["jira_minutes_total"] == 600  # everyone, all time — never compared against
+    assert row["jan_logged_minutes"] == 60
+    assert row["log_verdict"] == "matches"
+
+
+def test_worklog_audit_overhead_ticket_with_no_tracking_is_not_over(monkeypatch) -> None:
+    asyncio.run(_worklog_audit_overhead_ticket_with_no_tracking_is_not_over(monkeypatch))
+
+
+async def _worklog_audit_overhead_ticket_with_no_tracking_is_not_over(monkeypatch) -> None:
+    """A project-management ticket like AIR-2479: Jan logs meetings on it in Jira but
+    worklog-pro never tracks a meeting, so tracked stays 0 — never "over", always neutral."""
+    from kanban_pro.core import worklog as worklog_core
+
+    backend = _stack()
+    recent = worklog_core.window_dates(3)[-1]
+    _stub_worklog_days(monkeypatch, {})
+    _stub_jira_reads(
+        monkeypatch,
+        tickets={
+            "AIR-2479": _ticket(
+                "AIR-2479", summary="Rezie projektu", estimate_minutes=0, logged_minutes=28140
+            )
+        },
+        my_worklogs={
+            "rows": [
+                {
+                    "key": "AIR-2479",
+                    "site": "example",
+                    "date": recent,
+                    "minutes": 120,
+                    "worklog_id": "1",
+                    "comment": "",
+                }
+            ],
+            "totals_by_day": {recent: 120},
+            "hit_keys": {"AIR-2479": "example"},
+        },
+    )
+    async with _client(backend) as client:
+        out = (await client.get("/api/worklog?days=3")).json()
+
+    row = next(r for r in out["tickets"] if r["key"] == "AIR-2479")
+    assert row["tracked_minutes"] == 0
+    assert row["tracked_all_minutes"] is None
+    assert row["log_verdict"] == "not_tracked"
+
+
+def test_worklog_audit_marks_tickets_started_before_tracking(monkeypatch) -> None:
+    asyncio.run(_worklog_audit_marks_tickets_started_before_tracking(monkeypatch))
+
+
+async def _worklog_audit_marks_tickets_started_before_tracking(monkeypatch) -> None:
+    """AIR-2 has a Jira worklog of Jan's own dated well before tracking began (AIR-1's tracked
+    entry sets that date), plus ongoing tracked time since — it cannot be judged against an
+    estimate here, whatever the numbers say."""
+    from kanban_pro.core import worklog as worklog_core
+
+    backend = _stack()
+    dates = worklog_core.window_dates(3)
+    tracking_started = dates[-1]
+    before_tracking = worklog_core.window_dates(60)[0]
+    _stub_worklog_days(
+        monkeypatch,
+        {
+            tracking_started: [
+                {"ticket": "AIR-1", "kind": "ticket", "minutes": 60},
+                {"ticket": "AIR-2", "kind": "ticket", "minutes": 30},
+            ],
+        },
+    )
+    _stub_jira_reads(
+        monkeypatch,
+        tickets={
+            "AIR-1": _ticket(
+                "AIR-1", summary="tracked normally", estimate_minutes=60, logged_minutes=60
+            ),
+            "AIR-2": _ticket(
+                "AIR-2", summary="already underway", estimate_minutes=60, logged_minutes=900
+            ),
+        },
+        my_worklogs={
+            "rows": [
+                {
+                    "key": "AIR-1",
+                    "site": "example",
+                    "date": tracking_started,
+                    "minutes": 60,
+                    "worklog_id": "1",
+                    "comment": "",
+                },
+                {
+                    "key": "AIR-2",
+                    "site": "example",
+                    "date": before_tracking,
+                    "minutes": 900,
+                    "worklog_id": "2",
+                    "comment": "",
+                },
+            ],
+            "totals_by_day": {before_tracking: 900, tracking_started: 60},
+            "hit_keys": {"AIR-1": "example", "AIR-2": "example"},
+        },
+    )
+    async with _client(backend) as client:
+        out = (await client.get("/api/worklog?days=3")).json()
+
+    assert out["tracking_start"] == tracking_started
+    row = next(r for r in out["tickets"] if r["key"] == "AIR-2")
+    assert row["started_before_tracking"] is True
+    assert row["log_verdict"] == "before_tracking"
+    other = next(r for r in out["tickets"] if r["key"] == "AIR-1")
+    assert other["started_before_tracking"] is False
+    assert other["log_verdict"] == "matches"
 
 
 def test_worklog_never_proposes_for_a_key_jira_does_not_return(monkeypatch) -> None:

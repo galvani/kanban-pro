@@ -132,10 +132,17 @@ class TicketRow(BaseModel):
     my_worklogs: list[MyWorklog] = Field(default_factory=list)
     fully_logged: bool = False
     mirrors: list[str] = Field(default_factory=list)
-    #: Jan's human time on the ticket since tracking began, confirmed or not — what the logged
-    #: total (everyone, all time) is judged against
+    #: Jan's human time on the ticket since tracking began, confirmed or not — what the audit
+    #: tab's "done" bar shows, and what `jan_logged_minutes` is judged against
     tracked_all_minutes: int | None = None
-    #: ok | under | over, by the proposal rule's own bounds; None while Jira is unread
+    #: Jan's OWN Jira worklogs on this ticket dated on/after tracking start — never someone
+    #: else's, never anything logged before tracking existed. The audit tab's "logged" bar.
+    jan_logged_minutes: int = 0
+    #: Jan logged this ticket in Jira before tracking began, so tracked time here cannot be
+    #: judged against an estimate for it
+    started_before_tracking: bool = False
+    #: matches | logged_more | logged_less | not_tracked | before_tracking; None while Jira
+    #: is unread or nothing is logged or tracked at all
     log_verdict: str | None = None
     log_low_minutes: int | None = None
     log_high_minutes: int | None = None
@@ -165,6 +172,9 @@ class WorklogSummary(BaseModel):
     #: set when codehost-pro's `my-worklogs` itself refused (not_whitelisted | invalid_window |
     #: unavailable) — every ticket row still degrades gracefully, this is only for a banner.
     jira_error: str | None = None
+    #: the earliest day with any tracked minute, across every ticket; None until something has
+    #: ever been tracked. What the audit tab judges "logged" and "done" against, on both sides.
+    tracking_start: str | None = None
     #: the deadline these were judged by (days after the work); 0 = no deadline set
     due_days: int = 0
     overdue: list[OverdueDay] = Field(default_factory=list)
@@ -217,6 +227,21 @@ _ALL_TIME_TTL_S = 300.0
 _all_time_cache: dict[str, tuple[float, dict[str, int]]] = {}
 
 
+_all_time_days_cache: dict[str, tuple[float, list[DayBucket]]] = {}
+
+
+async def all_time_day_buckets(worklog_url: str) -> list[DayBucket]:
+    """The last ALL_TIME_DAYS of day buckets, oldest first, cached on the same TTL as
+    `tracked_all_time`. What `tracking_start` and `tracked_all_time` are both derived from."""
+    hit = _all_time_days_cache.get(worklog_url)
+    if hit and time.monotonic() - hit[0] < _ALL_TIME_TTL_S:
+        return hit[1]
+    dates = window_dates(ALL_TIME_DAYS)
+    days = build_days(dates, await fetch_days(worklog_url, dates))
+    _all_time_days_cache[worklog_url] = (time.monotonic(), days)
+    return days
+
+
 async def tracked_all_time(worklog_url: str) -> dict[str, int]:
     """Jan's tracked minutes per ticket over the last ALL_TIME_DAYS, confirmed or not. Read
     day by day: the service's per-ticket summary re-derives every day on each call and takes
@@ -224,11 +249,19 @@ async def tracked_all_time(worklog_url: str) -> dict[str, int]:
     hit = _all_time_cache.get(worklog_url)
     if hit and time.monotonic() - hit[0] < _ALL_TIME_TTL_S:
         return hit[1]
-    dates = window_dates(ALL_TIME_DAYS)
-    days = build_days(dates, await fetch_days(worklog_url, dates))
+    days = await all_time_day_buckets(worklog_url)
     totals = {k: minutes for k, (minutes, _) in tracked_by_ticket(days).items()}
     _all_time_cache[worklog_url] = (time.monotonic(), totals)
     return totals
+
+
+def tracking_start(day_buckets: Sequence[DayBucket]) -> str | None:
+    """The earliest day with any tracked minutes, given `day_buckets` oldest -> newest. None
+    until something has ever been tracked."""
+    for bucket in day_buckets:
+        if bucket.tickets:
+            return bucket.date
+    return None
 
 
 #: logged within this many minutes of the rule's bounds still fits — Jira rounds to quarters
@@ -240,13 +273,26 @@ def log_verdict(
     jira_estimate: int | None,
     our_estimate: int | None,
     tracked: int,
+    jan_logged: int,
     logged_total: int | None,
+    started_before_tracking: bool = False,
 ) -> tuple[str | None, int | None, int | None]:
-    """-> (ok | under | over, low, high): the logged total against the range the proposal rule
-    would have allowed — the estimate when tracked stayed within it, anything from the
-    estimate up to tracked (rounded up) when it ran over, tracked alone with no estimate."""
+    """-> (matches | logged_more | logged_less | not_tracked | before_tracking | None, low,
+    high): Jan's OWN Jira worklogs since tracking began (`jan_logged`) against his own tracked
+    time over the same period (`tracked`) — never Jira's everyone-all-time total, which is
+    only `logged_total`'s job here: it says whether Jira was read at all.
+
+    A ticket with nothing tracked here is never "over" or "under" — tracking cannot see
+    meetings and overhead — and neither is one Jan started logging before tracking began:
+    `started_before_tracking` takes both out of the estimate-range comparison entirely."""
     if logged_total is None:
         return None, None, None
+    if tracked == 0:
+        if jan_logged > 0 or logged_total > 0:
+            return "not_tracked", None, None
+        return None, None, None
+    if started_before_tracking:
+        return "before_tracking", None, None
     base = jira_estimate if jira_estimate else our_estimate
     if base is None:
         low = high = round_up_15(tracked)
@@ -254,11 +300,11 @@ def log_verdict(
         low = high = base
     else:
         low, high = base, round_up_15(tracked)
-    if logged_total > high + LOG_SLACK_MINUTES:
-        return "over", low, high
-    if logged_total < low - LOG_SLACK_MINUTES:
-        return "under", low, high
-    return "ok", low, high
+    if jan_logged > high + LOG_SLACK_MINUTES:
+        return "logged_more", low, high
+    if jan_logged < low - LOG_SLACK_MINUTES:
+        return "logged_less", low, high
+    return "matches", low, high
 
 
 async def fetch_days(worklog_url: str, days: list[str]) -> dict[str, dict[str, Any] | None]:

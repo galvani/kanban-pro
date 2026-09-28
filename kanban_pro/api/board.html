@@ -2186,6 +2186,7 @@
   .wlaBand { position: absolute; top: -2px; bottom: -2px; border-radius: 3px;
              background: oklch(0.8 0.02 260 / 0.14); border: 1px dashed oklch(0.75 0.02 260 / 0.55); }
   .wlaVerdict { font-size: 12px; line-height: 1.45; }
+  .wlaVerdictBtns { display: flex; gap: 8px; margin-top: 4px; }
   .wlaPill { display: inline-block; padding: 1px 8px; border-radius: 5px; font-size: 10.5px; font-weight: 800;
              color: oklch(0.2 0.02 260); background: var(--v); margin-bottom: 3px; }
   .wlaDim { color: var(--dim); font-size: 11px; }
@@ -2276,10 +2277,10 @@
   .wlChoiceBtn.on { border-color: var(--accent); background: oklch(0.3 0.08 250 / 0.4); }
   .wlChoiceBtn.keep { color: var(--dim); font-style: italic; }
   .wlDone { font-size: 12px; color: var(--ok); }
-  .wlSkipBtn, .wlUnskipBtn { padding: 5px 10px; border-radius: 7px; font: inherit; font-size: 12px; cursor: pointer;
+  .wlSkipBtn, .wlUnskipBtn, .wlaShowAgainBtn { padding: 5px 10px; border-radius: 7px; font: inherit; font-size: 12px; cursor: pointer;
                 border: 1px solid transparent; background: none; color: var(--dim); }
-  .wlSkipBtn:hover, .wlUnskipBtn:hover { border-color: oklch(0.34 0.01 260); color: var(--text); }
-  .wlUnskipBtn { padding: 1px 8px; margin-left: 6px; font-size: 11.5px; }
+  .wlSkipBtn:hover, .wlUnskipBtn:hover, .wlaShowAgainBtn:hover { border-color: oklch(0.34 0.01 260); color: var(--text); }
+  .wlUnskipBtn, .wlaShowAgainBtn { padding: 1px 8px; margin-left: 6px; font-size: 11.5px; }
   .wlCollapsed { margin-top: 6px; padding: 13px 16px; border-radius: 10px; border: 1px solid oklch(0.3 0.01 260);
                  background: oklch(0.2 0.012 260); font-size: 12.5px; color: var(--dim); cursor: pointer; }
   .wlCollapsed:hover { border-color: var(--border-hi); color: var(--text); }
@@ -8250,31 +8251,40 @@ function wireWlSegs() {
   });
 }
 
-/* Logged vs done: every ticket in the window, the Jira total against the range the proposal rule
-   would have allowed. Over-logged first, the worst at the top — the tab exists to find those. */
+/* Logged vs done: every ticket where you have a Jira worklog of your own since tracking began,
+   your OWN logged time against your OWN tracked time over that same period — never against
+   everyone-all-time (colleagues, meetings before tracking existed). Worst first. */
 const WL_VERDICT = {
-  over:  { color: "#ef6b61", label: "over-logged" },
-  under: { color: "#6aa8ff", label: "under-logged" },
-  ok:    { color: "#4cc28d", label: "fits" },
+  logged_more:     { color: "#ef6b61", label: "logged more than tracked" },
+  logged_less:     { color: "#6aa8ff", label: "logged less than tracked" },
+  matches:         { color: "#4cc28d", label: "matches" },
+  not_tracked:     { color: "#8a8f98", label: "not tracked here" },
+  before_tracking: { color: "#8a8f98", label: "started before tracking" },
 };
+//: must track core.worklog.LOG_SLACK_MINUTES — how far a snapshot may drift and an ignored
+//: row still count as unchanged
+const WL_AUDIT_IGNORE_SLACK = 15;
 function wlAuditRow(r) {
   const v = WL_VERDICT[r.log_verdict];
-  const logged = r.jira_minutes_total, done = r.tracked_all_minutes ?? r.tracked_minutes;
+  const neutral = r.log_verdict === "not_tracked" || r.log_verdict === "before_tracking";
+  const logged = r.jan_logged_minutes || 0, done = r.tracked_all_minutes ?? r.tracked_minutes;
   const low = r.log_low_minutes, high = r.log_high_minutes;
-  const scale = Math.max(1, logged, done, high) * 1.08;
+  const scale = Math.max(1, logged, done, high || 0) * 1.08;
   const pct = m => `${(100 * m / scale).toFixed(2)}%`;
-  const band = `<div class="wlaBand" style="left:${pct(low)};width:max(2px, ${pct(high - low)})"></div>`;
+  const band = neutral ? "" : `<div class="wlaBand" style="left:${pct(low)};width:max(2px, ${pct(high - low)})"></div>`;
   const est = r.jira_estimate_minutes ? `Jira estimate ${wlDur(r.jira_estimate_minutes)}`
     : r.our_estimate_minutes ? `our estimate ${wlDur(r.our_estimate_minutes)}` : "no estimate";
-  const why = r.log_verdict === "over" ? `${wlDur(logged - high)} past ${wlDur(high)}`
-    : r.log_verdict === "under" ? `${wlDur(low - logged)} short of ${wlDur(low)}`
+  const why = r.log_verdict === "not_tracked" ? "tracking cannot see meetings or overhead"
+    : r.log_verdict === "before_tracking" ? "logged before tracking began, or the estimate was already spent then"
+    : r.log_verdict === "logged_more" ? `${wlDur(logged - high)} past ${wlDur(high)}`
+    : r.log_verdict === "logged_less" ? `${wlDur(low - logged)} short of ${wlDur(low)}`
     : low === high ? `${wlDur(low)} fits` : `${wlDur(low)}–${wlDur(high)} fits`;
   const key = r.url ? `<a class="wlaKey" href="${esc(r.url)}" target="_blank" rel="noopener" title="open in Jira to adjust the worklog">${esc(r.key)}</a>`
     : `<span class="wlaKey">${esc(r.key)}</span>`;
   return `<div class="wlaRow" style="--v:${v.color}">
     <div class="wlaWho">${key}<div class="wlaSum">${esc(r.summary || "")}</div>${wlWorkState(r)}</div>
     <div class="wlaBars">
-      <div class="wlaBar" title="logged in Jira by everyone, all time"><span class="wlaLbl">logged</span>
+      <div class="wlaBar" title="your own Jira worklogs on this ticket since tracking began"><span class="wlaLbl">logged</span>
         <div class="wlaTrack">${band}<div class="wlaFill" style="width:${pct(logged)};background:var(--v)"></div></div>
         <span class="wlaVal">${wlDur(logged)}</span></div>
       <div class="wlaBar" title="your tracked time on this ticket since tracking began"><span class="wlaLbl">done</span>
@@ -8285,10 +8295,37 @@ function wlAuditRow(r) {
       <span class="wlaPill">${v.label}</span>
       <div>${esc(why)}</div>
       <div class="wlaDim">${esc(est)}${r.agent_minutes ? ` · agents ${wlDur(r.agent_minutes)}` : ""}</div>
-      <button type="button" class="cdBtn wlaAdjustBtn" data-key="${esc(r.key)}">${wlAdjustOpen.has(r.key) ? "Close" : "Adjust"}</button>
+      <div class="wlaVerdictBtns">
+        <button type="button" class="cdBtn wlaAdjustBtn" data-key="${esc(r.key)}">${wlAdjustOpen.has(r.key) ? "Close" : "Adjust"}</button>
+        <button type="button" class="cdBtn wlaIgnoreBtn" data-key="${esc(r.key)}" title="stop showing this row here unless new time is logged or tracked on it">Ignore</button>
+      </div>
     </div>
     ${wlAdjustOpen.has(r.key) ? wlAdjustPanel(r) : ""}
   </div>`;
+}
+//: worklog_audit_ignored: key -> {date, logged, tracked} snapshot at the moment Ignore was
+//: clicked — a row stays hidden only while both are unchanged past WL_AUDIT_IGNORE_SLACK.
+//: Separate from To log's worklog_skipped: ignoring a meeting here never stops it being
+//: proposed there.
+const WL_AUDIT_IGNORE_KEY = "worklog_audit_ignored";
+function wlAuditIgnored(r) {
+  const snap = prefGet(WL_AUDIT_IGNORE_KEY, {})[r.key];
+  if (!snap) return false;
+  const logged = r.jan_logged_minutes || 0, done = r.tracked_all_minutes ?? r.tracked_minutes;
+  return Math.abs(logged - (snap.logged || 0)) <= WL_AUDIT_IGNORE_SLACK
+    && Math.abs(done - (snap.tracked || 0)) <= WL_AUDIT_IGNORE_SLACK;
+}
+//: `local` updates the page in place; without it the worklog is read again
+async function wlAuditIgnoreSave(next, said, local) {
+  const empty = !Object.keys(next).length;
+  if (empty) delete prefs[WL_AUDIT_IGNORE_KEY]; else prefs[WL_AUDIT_IGNORE_KEY] = next;
+  const url = `/api/prefs/${WL_AUDIT_IGNORE_KEY}`;
+  try {
+    await (empty ? api(url, { method: "DELETE" })
+      : api(url, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(next) }));
+  } catch (e) { toast(`couldn't save: ${e.message}`); return; }
+  toast(said);
+  if (local) local(); else renderWorklog();
 }
 //: tickets whose Adjust panel is open — survives re-renders, not reloads
 const wlAdjustOpen = new Set();
@@ -8322,6 +8359,25 @@ function wireWlAudit() {
   body.querySelectorAll(".wlaAdjustBtn").forEach(b => {
     b.onclick = () => { wlAdjustOpen.has(b.dataset.key) ? wlAdjustOpen.delete(b.dataset.key) : wlAdjustOpen.add(b.dataset.key); renderWorklog(); };
   });
+  body.querySelectorAll(".wlaIgnoreBtn").forEach(b => {
+    b.onclick = () => {
+      const row = (worklogData.tickets || []).find(x => x.key === b.dataset.key);
+      if (!row) return;
+      const snap = { date: worklogData.until, logged: row.jan_logged_minutes || 0, tracked: row.tracked_all_minutes ?? row.tracked_minutes };
+      wlAuditIgnoreSave({ ...prefGet(WL_AUDIT_IGNORE_KEY, {}), [row.key]: snap },
+        `${row.key} won't show here unless new time is logged or tracked on it`,
+        () => renderWorklog());
+    };
+  });
+  body.querySelectorAll(".wlaShowAgainBtn").forEach(b => {
+    b.onclick = () => {
+      const next = { ...prefGet(WL_AUDIT_IGNORE_KEY, {}) };
+      delete next[b.dataset.key];
+      wlAuditIgnoreSave(next, `${b.dataset.key} shown again`, () => renderWorklog());
+    };
+  });
+  const ignoredToggle = $("wlAuditIgnoredToggle");
+  if (ignoredToggle) ignoredToggle.onclick = () => { $("wlAuditIgnoredList").hidden = !$("wlAuditIgnoredList").hidden; };
   body.querySelectorAll(".wlaInput").forEach(inp => {
     inp.onchange = () => {
       const next = wlDraft(), id = `${inp.dataset.key}@${inp.dataset.date}`;
@@ -8337,21 +8393,32 @@ function wireWlAudit() {
 
 function renderWorklogAudit() {
   const d = worklogData;
-  const judged = (d.tickets || []).filter(r => r.log_verdict && r.jira_minutes_total > 0);
-  const rank = r => r.log_verdict === "over" ? [0, -(r.jira_minutes_total - r.log_high_minutes)]
-    : r.log_verdict === "under" ? [1, -(r.log_low_minutes - r.jira_minutes_total)] : [2, 0];
+  const all = (d.tickets || []).filter(r => r.log_verdict && (r.jan_logged_minutes > 0 || r.jira_minutes_total > 0));
+  const ignored = all.filter(wlAuditIgnored);
+  const judged = all.filter(r => !wlAuditIgnored(r));
+  const rank = r => r.log_verdict === "logged_more" ? [0, -(r.jan_logged_minutes - r.log_high_minutes)]
+    : r.log_verdict === "logged_less" ? [1, -(r.log_low_minutes - r.jan_logged_minutes)]
+    : r.log_verdict === "matches" ? [2, 0]
+    : r.log_verdict === "before_tracking" ? [3, 0] : [4, 0];
   judged.sort((a, b) => { const x = rank(a), y = rank(b); return x[0] - y[0] || x[1] - y[1] || a.key.localeCompare(b.key); });
   const n = k => judged.filter(r => r.log_verdict === k).length;
-  const unjudged = (d.tickets || []).length - judged.length;
+  const unjudged = (d.tickets || []).length - all.length;
+  const ignoredHtml = ignored.length
+    ? `<div class="wlCollapsed" id="wlAuditIgnoredToggle">${ignored.length} ignored — click to show</div>
+       <div class="wlOffList" id="wlAuditIgnoredList" hidden>${ignored.map(r => `<span class="wlOffKey" title="${esc(r.summary || "")}"><b>${esc(r.key)}</b> <button type="button" class="wlaShowAgainBtn" data-key="${esc(r.key)}">Show again</button></span>`).join("")}</div>`
+    : "";
   $("wlBody").innerHTML = `${wlDraftBar()}<div class="wlHeadline">
-      <div class="wlaCounts">${["over", "under", "ok"].map(k =>
+      <div class="wlaCounts">${["logged_more", "logged_less", "matches", "before_tracking", "not_tracked"].map(k =>
         `<span class="wlaCount" style="--v:${WL_VERDICT[k].color}"><b>${n(k)}</b> ${WL_VERDICT[k].label}</span>`).join("")}</div>
-      <div class="wlSub">Every ticket you worked in the last ${d.days_requested} days that has time in Jira. <b>logged</b> is Jira's total for the
-        ticket (everyone, all time); <b>done</b> is your tracked time since tracking began; the pale band is what the
-        proposal rule would log. Adjust changes your own worklogs day by day, through the draft.${
+      <div class="wlSub">Every ticket with a Jira worklog of your own, or tracked time, since tracking began. <b>logged</b> is your
+        own Jira worklogs on the ticket since then; <b>done</b> is your tracked time over that same period — never other
+        people's worklogs, and never anything logged before tracking existed. Meetings and overhead (nothing tracked)
+        and tickets already underway before tracking began are shown separately, never as over-logged. Adjust changes
+        your own worklogs day by day, through the draft.${
         unjudged ? ` ${unjudged} ticket${unjudged === 1 ? "" : "s"} with nothing in Jira yet ${unjudged === 1 ? "is" : "are"} on To log.` : ""}</div>
     </div>
-    <div class="wlaList">${judged.map(wlAuditRow).join("") || `<div class="wlDone">nothing logged in Jira for this window</div>`}</div>`;
+    <div class="wlaList">${judged.map(wlAuditRow).join("") || `<div class="wlDone">nothing logged in Jira for this window</div>`}</div>
+    ${ignoredHtml}`;
 }
 
 function renderWorklog() {

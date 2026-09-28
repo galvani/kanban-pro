@@ -2133,11 +2133,14 @@ def create_app(
         cached — `fresh=true` bypasses that cache."""
         be = await _backend()
         dates = worklog_core.window_dates(days)
+        all_time_dates = worklog_core.window_dates(worklog_core.ALL_TIME_DAYS)
         worklog_url = os.environ.get(worklog_core.WORKLOG_URL_ENV, worklog_core.WORKLOG_URL_DEFAULT)
-        raw_days, ticket_data, my_result = await asyncio.gather(
+        raw_days, ticket_data, my_result, my_result_all, all_time_days = await asyncio.gather(
             worklog_core.fetch_days(worklog_url, dates),
             _card_ticket_data(be),
             worklog_jira.cached_my_worklogs(dates[0], dates[-1], fresh=fresh),
+            worklog_jira.cached_my_worklogs(all_time_dates[0], all_time_dates[-1], fresh=fresh),
+            worklog_core.all_time_day_buckets(worklog_url),
         )
         day_buckets = worklog_core.build_days(dates, raw_days)
         tracked = worklog_core.tracked_by_ticket(day_buckets)
@@ -2149,6 +2152,28 @@ def create_app(
             my_worklogs = {"rows": [], "totals_by_day": {}, "hit_keys": {}}
         worklog_core.apply_logged_marker(day_buckets, my_worklogs.get("totals_by_day") or {})
         worklog_core.mark_unlogged_segment(day_buckets)
+
+        my_worklogs_all: dict[str, Any] = my_result_all
+        if "error" in my_result_all:
+            jira_error = jira_error or str(my_result_all["error"])
+            my_worklogs_all = {"rows": [], "totals_by_day": {}, "hit_keys": {}}
+        tracking_start_date = worklog_core.tracking_start(all_time_days)
+        all_time = {k: m for k, (m, _) in worklog_core.tracked_by_ticket(all_time_days).items()}
+        #: Jan's own worklogs dated on/after tracking start, per ticket — what the audit tab's
+        #: "logged" bar is; other people's worklogs are never in `my_worklogs_all` to begin with
+        jan_logged_since: dict[str, int] = {}
+        #: keys Jan logged in Jira before tracking existed — cannot be judged against an estimate
+        jan_logged_before: set[str] = set()
+        for row in my_worklogs_all.get("rows") or []:
+            key = row.get("key")
+            minutes = row.get("minutes")
+            if not key or not isinstance(minutes, (int, float)) or isinstance(minutes, bool):
+                continue
+            day = str(row.get("date") or "")
+            if tracking_start_date is not None and day < tracking_start_date:
+                jan_logged_before.add(key)
+            else:
+                jan_logged_since[key] = jan_logged_since.get(key, 0) + int(minutes)
 
         #: keys Jan logged a worklog of his own on, in the window — every other universe key
         #: is there only because it was TRACKED (worklog-pro's human clock), never a Jira one
@@ -2217,7 +2242,6 @@ def create_app(
                 if c_cd["estimate"] is None:
                     c_cd["estimate"] = o_cd["estimate"]
         universe = [k for k in universe if k not in pairs]
-        all_time = await worklog_core.tracked_all_time(worklog_url)
 
         rows: list[worklog_core.TicketRow] = []
         for key in universe:
@@ -2291,13 +2315,21 @@ def create_app(
             own = all_time.get(r.key)
             if own is not None:
                 r.tracked_all_minutes = own + sum(all_time.get(m) or 0 for m in r.mirrors)
+            r.jan_logged_minutes = jan_logged_since.get(r.key, 0) + sum(
+                jan_logged_since.get(m, 0) for m in r.mirrors
+            )
+            r.started_before_tracking = r.key in jan_logged_before or any(
+                m in jan_logged_before for m in r.mirrors
+            )
             r.log_verdict, r.log_low_minutes, r.log_high_minutes = worklog_core.log_verdict(
                 jira_estimate=r.jira_estimate_minutes,
                 our_estimate=r.our_estimate_minutes,
                 tracked=r.tracked_all_minutes
                 if r.tracked_all_minutes is not None
                 else r.tracked_minutes,
+                jan_logged=r.jan_logged_minutes,
                 logged_total=r.jira_minutes_total,
+                started_before_tracking=r.started_before_tracking,
             )
             skip = skips.get(r.key) if isinstance(skips, dict) else None
             if isinstance(skip, dict) and not r.not_whitelisted and not r.jira_unread:
@@ -2322,6 +2354,7 @@ def create_app(
             tickets=rows,
             jira_error=jira_error,
             due_days=due_days,
+            tracking_start=tracking_start_date,
         )
         loggable = {
             r.key for r in rows if not r.not_whitelisted and not r.jira_unread and not r.skipped
