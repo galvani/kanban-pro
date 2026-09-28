@@ -688,6 +688,9 @@ class WorklogLogRequest(BaseModel):
     date: str = Field(min_length=1)
     start: str | None = None
     comment: str | None = None
+    #: `minutes` is added to what Jan already has on that ticket and day, read live at send
+    #: time; without it `minutes` is the day's new value
+    add: bool = False
 
 
 class WorklogConfirmRequest(BaseModel):
@@ -2356,8 +2359,19 @@ def create_app(
     @app.post("/api/worklog/log")
     async def worklog_log(body: WorklogLogRequest) -> dict[str, object]:
         """A real Jira write, on Jan's click alone. Sets that ticket/day's worklog duration —
-        codehost-pro's `log-work` is idempotent per (ticket, day), so this is safe to retry."""
-        args = ["log-work", body.key, "--minutes", str(body.minutes), "--date", body.date]
+        codehost-pro's `log-work` is idempotent per (ticket, day), so this is safe to retry.
+        An `add` is not: it is refused unless the day's current value can be read first."""
+        minutes = body.minutes
+        if body.add:
+            have = await worklog_jira.my_minutes_on(body.key, body.date)
+            if have is None:
+                return {
+                    "ok": False,
+                    "reason": f"could not read your worklog on {body.key} for {body.date} "
+                    "from Jira, so nothing was sent",
+                }
+            minutes += have
+        args = ["log-work", body.key, "--minutes", str(minutes), "--date", body.date]
         if body.start:
             args += ["--start", body.start]
         if body.comment:

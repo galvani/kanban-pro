@@ -174,6 +174,26 @@ async def _fetch_my_worklogs(date_from: str, date_to: str, tz: str) -> dict[str,
     return {"rows": rows, "totals_by_day": dict(sorted(totals.items())), "hit_keys": hit_keys}
 
 
+async def my_minutes_on(key: str, day: str, *, tz: str = "Europe/Prague") -> int | None:
+    """Jan's minutes on `key` for local `day`, read live — what an ADD must build on, since
+    `log-work` sets the day's value. None when Jira cannot be read for the key."""
+    site = _site_for_key(key)
+    if site is None:
+        return None
+    try:
+        client = _client_for(site)
+        account_id = await client.myself()
+        worklogs = await client.worklogs(key)
+    except (KanbanError, ValueError, RuntimeError):
+        return None
+    return sum(
+        int(w.get("timeSpentSeconds") or 0) // 60
+        for w in worklogs
+        if str((w.get("author") or {}).get("accountId") or "") == account_id
+        and _worklog_day(w, tz) == day
+    )
+
+
 _ticket_cache: dict[str, tuple[float, dict[str, Any] | None]] = {}
 
 

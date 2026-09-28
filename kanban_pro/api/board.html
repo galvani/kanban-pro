@@ -7819,7 +7819,7 @@ function wlDraftBar() {
       <button type="button" class="wlLogBtn" id="wlDraftPublish">Publish ${items.length} to Jira</button>
     </div>
     <div class="wlDraftItems">${items.map(([id, v]) => `<span class="wlDraftItem">
-      <b>${esc(v.key)}</b> ${v.src === "adjust" && v.was != null ? `${esc(wlDur(v.was))} → ` : ""}${esc(wlDur(v.minutes))} on ${esc(v.date)}
+      <b>${esc(v.key)}</b> ${v.src === "adjust" ? (v.was != null ? `${esc(wlDur(v.was))} → ` : "") : "+"}${esc(wlDur(v.minutes))} on ${esc(v.date)}
       <button type="button" class="wlDraftDrop" data-id="${esc(id)}" title="take this one out of the draft">×</button></span>`).join("")}</div>
   </div>`;
 }
@@ -7841,8 +7841,13 @@ function wireWlDraftBar() {
   };
   $("wlDraftPublish").onclick = async ev => {
     const items = Object.entries(wlDraft());
-    const lines = items.map(([, v]) => `  ${v.key}: ${v.src === "adjust" && v.was != null ? `${wlDur(v.was)} → ` : ""}${wlDur(v.minutes)} on ${v.date}`).join("\n");
-    if (!confirm(`Publish to Jira? Each line sets your worklog on that ticket for that day, replacing the day's value:\n\n${lines}`)) return;
+    const adds = items.filter(([, v]) => v.src !== "adjust").map(([, v]) => `  ${v.key}: +${wlDur(v.minutes)} on ${v.date}`);
+    const sets = items.filter(([, v]) => v.src === "adjust").map(([, v]) => `  ${v.key}: ${v.was != null ? `${wlDur(v.was)} → ` : ""}${wlDur(v.minutes)} on ${v.date}`);
+    const text = [
+      adds.length ? `Added to what you already logged on that ticket that day:\n${adds.join("\n")}` : "",
+      sets.length ? `Your worklog for that day changed to:\n${sets.join("\n")}` : "",
+    ].filter(Boolean).join("\n\n");
+    if (!confirm(`Send these to Jira?\n\n${text}`)) return;
     ev.target.disabled = true;
     const failed = [];
     for (const [id, v] of items) {
@@ -7851,7 +7856,7 @@ function wireWlDraftBar() {
         const res = await api("/api/worklog/log", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ key, minutes: v.minutes, date: v.date }),
+          body: JSON.stringify({ key, minutes: v.minutes, date: v.date, add: v.src !== "adjust" }),
         });
         if (res.ok === true) {
           const next = wlDraft(); delete next[id];
@@ -8063,7 +8068,7 @@ function wlTicketRow(row) {
     const conseq =
       chosen.minutes > 0
         ? same
-          ? `in the draft — Publish sets your worklog on ${row.key} for ${chosen.date} to ${wlDur(chosen.minutes)}`
+          ? `in the draft — Publish adds ${wlDur(chosen.minutes)} to your worklog on ${row.key} for ${chosen.date}`
           : `adds to the draft: ${wlDur(chosen.minutes)} on ${chosen.date}${wlFinished(row) ? "" : " while the work is not finished"} — nothing reaches Jira until you publish`
         : `nothing to log`;
     proposeHtml = `
