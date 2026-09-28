@@ -4023,6 +4023,12 @@ const NEXT_BY_RANK = {
    `state !== "draft"` (discarded/posted/ordered) and a RESOLVED need are deliberately NOT
    actionable — a canceled question, a resolved need and a discarded draft are exactly as
    settled as an answered one; only genuinely open items count. */
+function pendingDraft(card) {
+  const ho = (((card.ext || {}).work_report || {}).handoff);
+  const pc = ho && typeof ho === "object" ? ho.proposed_comment : null;
+  return pc && typeof pc === "object" && String(pc.state || "draft").toLowerCase() === "draft" && pc.text
+    ? pc : null;
+}
 function spActionables(card, board) {
   const ext = card.ext || {};
   const wr = ext.work_report || {};
@@ -4039,10 +4045,8 @@ function spActionables(card, board) {
   });
   if (att && (att.severity || "block") === "block" && att.kind !== "machinery" && !flagIsQuestion)
     items.push({ type: "attention", att });
-  const ho = wr.handoff && typeof wr.handoff === "object" ? wr.handoff : {};
-  const pc = ho.proposed_comment;
-  if (pc && typeof pc === "object" && String(pc.state || "draft").toLowerCase() === "draft" && pc.text)
-    items.push({ type: "draft", pc });
+  const pc = pendingDraft(card);
+  if (pc) items.push({ type: "draft", pc });
   for (const n of (wr.needs || [])) if (isOpenNeed(n)) items.push({ type: "need", n });
   // an unclaimed human-gate lane is also squarely "on you" — folded in so rank 0 ⇒ non-empty
   // holds for EVERY rank-0 path taskVerdict has, not just the four item types above
@@ -4198,6 +4202,14 @@ function taskVerdict(card) {
     return { rank: 0, label: "needs you", group: "needs", h: 70, act: true, quiet: false,
              text: detail ? `Waiting on your answer: ${detail}` : sl.text,
              next: sl.next || "" };
+  // A drafted reply outranks a flag that names nobody: the flag reads "blocked — waiting on
+  // an agent" while the only thing left is the reply he has to send.
+  const draft = pendingDraft(card);
+  if (draft)
+    return { rank: 0, label: "needs you", group: "needs", h: 70, act: true, quiet: false,
+             text: `A reply to ${spDraftAddressee(draft.text) || "them"} on ${draft.target || "the ticket"} `
+                   + "is drafted — read it and send it.",
+             next: "send the drafted reply" };
   /* An ask on ANOTHER PERSON is a wait, whatever lane the card sits in — the same row a
      waiting lane draws, so Jan's own question to Adam is filed under "waiting on someone"
      and not under "needs you". */
@@ -9936,8 +9948,7 @@ function spSignoff(ctx) {
   const { status, summary } = verdictParts(wr.verdict);
   const ho = wr.handoff && typeof wr.handoff === "object" ? wr.handoff : {};
   // a discarded or already-posted draft is history, not a message for the sign-off to show
-  const pc = ho.proposed_comment;
-  const draft = pc && pc.text && String(pc.state || "draft").toLowerCase() === "draft" ? pc.text : "";
+  const draft = (pendingDraft(card) || {}).text || "";
   const { mrLink, mrIid, mrState } = deriveMrInfo(ho, card);
   const side = `${mrLink && !isCreateForm(mrLink) ? `<a class="sp-sideBtn" href="${esc(mrLink)}" target="_blank" rel="noopener">Open MR${mrIid ? ` !${esc(String(mrIid))}` : ""}${mrState ? ` (${esc(String(mrState))})` : ""}</a>` : ""}
         ${spLegalMoveButtons(trans)}`;
@@ -10395,7 +10406,8 @@ function spEstimateGlance(ctx) {
 // leading @mention on a drafted reply — who it's actually for. Requires the "@" (a bare
 // capitalized word at the start of a sentence is not reliably a name)
 function spDraftAddressee(text) {
-  const m = String(text || "").match(/^\s*@([A-ZÀ-Ž][\wÀ-ž'-]*(?:\s+[A-ZÀ-Ž][\wÀ-ž'-]*){0,2})/);
+  // any line, not only the first: a draft can open with a warning above the @name
+  const m = String(text || "").match(/^[ \t]*@([A-ZÀ-Ž][\wÀ-ž'-]*(?:[ \t]+[A-ZÀ-Ž][\wÀ-ž'-]*){0,2})/m);
   return m ? m[1].trim() : "";
 }
 function spSortDesk(items) {
@@ -10516,6 +10528,14 @@ function spOverallStatus(ctx) {
       .filter(n => n.card.id !== card.id && !n.card.archived && !["done", "canceled"].includes((n.lane || {}).category))
       .map(n => `${spFamMemberLabel(n.card, card, family)}`);
     const base = ownCat === "done" ? { ...SP_STATE.done, label: "done" } : { ...SP_STATE.dropped };
+    const drafted = (((family && family.tree) || {}).nodes || [])
+      .find(n => !n.card.archived && pendingDraft(n.card));
+    if (drafted) {
+      const pc = pendingDraft(drafted.card);
+      return { ...SP_STATE.needs, label: base.label || "done",
+               reason: `a reply to ${spDraftAddressee(pc.text) || "them"} on ${pc.target || "the ticket"} `
+                       + `is drafted and waits for you to send it — on ${spFamMemberLabel(drafted.card, card, family)}` };
+    }
     return { ...base, reason: loose.length ? `still open in the family: ${loose.join(", ")}` : "" };
   }
   if (desk.length) return { ...SP_STATE.needs, reason: spDeskGist(desk[0]) };
