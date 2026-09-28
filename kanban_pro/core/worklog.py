@@ -136,6 +136,10 @@ class TicketRow(BaseModel):
     log_verdict: str | None = None
     log_low_minutes: int | None = None
     log_high_minutes: int | None = None
+    #: the day Jan chose not to log what the ticket had then; None when he never did
+    skipped_on: str | None = None
+    #: nothing tracked since that choice, so nothing is proposed
+    skipped: bool = False
 
 
 class OverdueDay(BaseModel):
@@ -473,6 +477,8 @@ def chat_note(summary: WorklogSummary) -> str:
             state = "not whitelisted in codehost-pro, Jira unread"
         elif t.jira_unread:
             state = f"Jira returned nothing for this key ({t.jira_unread}), not loggable"
+        elif t.skipped:
+            state = f"Jan chose not to log it on {t.skipped_on}, nothing tracked since"
         elif t.fully_logged:
             state = "fully logged, nothing owed"
         elif t.decision:
@@ -483,7 +489,11 @@ def chat_note(summary: WorklogSummary) -> str:
                 f"(+{d.actual_delta_minutes}m), on {d.date}"
             )
         elif t.proposal:
-            state = f"proposed {t.proposal.minutes}m on {t.proposal.date}"
+            state = f"proposed {t.proposal.minutes}m on {t.proposal.date}" + (
+                f" (only time since Jan chose not to log it on {t.skipped_on})"
+                if t.skipped_on
+                else ""
+            )
         else:
             state = "nothing proposed"
         board = "; ".join(
@@ -503,6 +513,29 @@ def chat_note(summary: WorklogSummary) -> str:
         lines.append("- (no rows)")
     lines.append("]")
     return "\n".join(lines)
+
+
+SKIP_PREF = "worklog_skipped"
+
+
+def apply_skip(row: TicketRow, skip: Mapping[str, Any], last_date: str) -> None:
+    """Jan chose not to log what `row` had when he skipped it: only human time tracked since,
+    less anything logged since, is proposed — and never through an estimate decision."""
+    tracked_now = (
+        row.tracked_all_minutes if row.tracked_all_minutes is not None else row.tracked_minutes
+    )
+    new = tracked_now - int(skip.get("tracked") or 0)
+    logged_new = max((row.jira_minutes_total or 0) - int(skip.get("logged") or 0), 0)
+    owed = round_up_15(new) - logged_new if new > 0 else 0
+    row.skipped_on = str(skip.get("date") or "") or None
+    row.decision = None
+    row.needs_decision = False
+    if owed > 0:
+        row.proposal = TicketProposal(minutes=owed, date=last_date)
+        row.fully_logged = False
+    else:
+        row.proposal = None
+        row.skipped = True
 
 
 def overdue_days(

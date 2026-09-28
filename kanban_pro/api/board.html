@@ -2276,6 +2276,10 @@
   .wlChoiceBtn.on { border-color: var(--accent); background: oklch(0.3 0.08 250 / 0.4); }
   .wlChoiceBtn.keep { color: var(--dim); font-style: italic; }
   .wlDone { font-size: 12px; color: var(--ok); }
+  .wlSkipBtn, .wlUnskipBtn { padding: 5px 10px; border-radius: 7px; font: inherit; font-size: 12px; cursor: pointer;
+                border: 1px solid transparent; background: none; color: var(--dim); }
+  .wlSkipBtn:hover, .wlUnskipBtn:hover { border-color: oklch(0.34 0.01 260); color: var(--text); }
+  .wlUnskipBtn { padding: 1px 8px; margin-left: 6px; font-size: 11.5px; }
   .wlCollapsed { margin-top: 6px; padding: 13px 16px; border-radius: 10px; border: 1px solid oklch(0.3 0.01 260);
                  background: oklch(0.2 0.012 260); font-size: 12.5px; color: var(--dim); cursor: pointer; }
   .wlCollapsed:hover { border-color: var(--border-hi); color: var(--text); }
@@ -8029,6 +8033,7 @@ function wlTicketRow(row) {
         <span>on</span>
         <input type="date" class="wlDateInput" data-key="${esc(row.key)}" value="${esc(row.decision.date)}">
         <button type="button" class="wlLogBtn" data-key="${esc(row.key)}">Add to draft</button>
+        <button type="button" class="wlSkipBtn" data-key="${esc(row.key)}" title="you are not billing this; it is not proposed again unless you track more time on it">Don't log</button>
       </div>`;
   } else {
     const chosen = wlChosen(row);
@@ -8046,8 +8051,11 @@ function wlTicketRow(row) {
         <span>on</span>
         <input type="date" class="wlDateInput" data-key="${esc(row.key)}" value="${esc(chosen.date)}">
       </div>
-      <button type="button" class="wlLogBtn${same ? " drafted" : ""}" data-key="${esc(row.key)}" ${chosen.minutes > 0 && !same ? "" : "disabled"}>${same ? "In draft" : drafted ? "Update draft" : "Add to draft"}</button>
-      ${spConseq(conseq)}`;
+      <div class="wlProposeRow">
+        <button type="button" class="wlLogBtn${same ? " drafted" : ""}" data-key="${esc(row.key)}" ${chosen.minutes > 0 && !same ? "" : "disabled"}>${same ? "In draft" : drafted ? "Update draft" : "Add to draft"}</button>
+        <button type="button" class="wlSkipBtn" data-key="${esc(row.key)}" title="you are not billing this; it is not proposed again unless you track more time on it">Don't log</button>
+      </div>
+      ${spConseq(conseq)}${row.skipped_on ? `<div class="sp-conseq">only time tracked since you chose not to log it on ${esc(row.skipped_on)}</div>` : ""}`;
   }
 
   const overClass = row.over_estimate ? " wlOver" : "";
@@ -8055,6 +8063,20 @@ function wlTicketRow(row) {
   return `<div class="wlTicket${overClass}${decisionClass}">${head}${stats}
     <div class="wlProposeCol">${proposeHtml}</div>
   </div>`;
+}
+
+const WL_SKIP_KEY = "worklog_skipped";
+async function wlSkipSave(next, said) {
+  const empty = !Object.keys(next).length;
+  if (empty) delete prefs[WL_SKIP_KEY]; else prefs[WL_SKIP_KEY] = next;
+  const url = `/api/prefs/${WL_SKIP_KEY}`;
+  try {
+    await (empty ? api(url, { method: "DELETE" })
+      : api(url, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(next) }));
+  } catch (e) { toast(`couldn't save: ${e.message}`); return; }
+  toast(said);
+  loadWorklog();
+  loadWlDue(true);
 }
 
 function wlSetEdit(key, patch) {
@@ -8070,6 +8092,26 @@ function wireWlTicketRows() {
       const row = (worklogData.tickets || []).find(r => r.key === b.dataset.key);
       const minutes = b.dataset.pick === "estimate" ? row.decision.estimate_delta_minutes : row.decision.actual_delta_minutes;
       wlSetEdit(b.dataset.key, { minutes, date: row.decision.date });
+    };
+  });
+  $("wlBody").querySelectorAll(".wlSkipBtn").forEach(b => {
+    b.onmousedown = e => e.preventDefault();
+    b.onclick = () => {
+      const row = (worklogData.tickets || []).find(r => r.key === b.dataset.key);
+      const snap = { tracked: row.tracked_all_minutes ?? row.tracked_minutes, logged: row.jira_minutes_total || 0, date: worklogData.until };
+      delete worklogEdits[row.key];
+      const draft = wlDraft();
+      const kept = Object.fromEntries(Object.entries(draft).filter(([, e]) => !(e.key === row.key && e.src === "owe")));
+      if (Object.keys(kept).length !== Object.keys(draft).length) prefSet(WL_DRAFT_KEY, Object.keys(kept).length ? kept : null);
+      wlSkipSave({ ...prefGet(WL_SKIP_KEY, {}), [row.key]: snap }, `${row.key} will not be proposed again unless you track more time on it`);
+    };
+  });
+  $("wlBody").querySelectorAll(".wlUnskipBtn").forEach(b => {
+    b.onclick = e => {
+      e.stopPropagation();
+      const next = { ...prefGet(WL_SKIP_KEY, {}) };
+      delete next[b.dataset.key];
+      wlSkipSave(next, `${b.dataset.key} is proposed again`);
     };
   });
   $("wlBody").querySelectorAll(".wlFill").forEach(b => {
@@ -8294,14 +8336,15 @@ function renderWorklog() {
   // keys Jira cannot log against: a board's own keys, other projects, text mistaken for a key
   const offJira = r => r.not_whitelisted || r.jira_unread;
   let active = tickets
-    .filter(r => !r.fully_logged && !offJira(r))
+    .filter(r => !r.fully_logged && !r.skipped && !offJira(r))
     .sort(
       (a, b) =>
         Number(b.needs_decision) - Number(a.needs_decision) ||
         (b.proposal ? b.proposal.minutes : 0) - (a.proposal ? a.proposal.minutes : 0)
     );
   if (worklogOnlyDecisions) active = active.filter(r => r.needs_decision);
-  const done = tickets.filter(r => r.fully_logged);
+  const done = tickets.filter(r => r.fully_logged && !r.skipped);
+  const skipped = tickets.filter(r => r.skipped);
 
   const headline = `
     <div class="wlHeadline">
@@ -8335,6 +8378,10 @@ function renderWorklog() {
     ? `<div class="wlCollapsed" id="wlCollapsedToggle">${done.length} ticket${done.length === 1 ? "" : "s"} fully logged in this window — click to show</div>
        <div class="wlCollapsedList" id="wlCollapsedList" hidden>${done.map(wlTicketRow).join("")}</div>`
     : "";
+  const skippedHtml = skipped.length
+    ? `<div class="wlCollapsed" id="wlSkippedToggle">${skipped.length} ticket${skipped.length === 1 ? "" : "s"} you chose not to log — ${wlDur(skipped.reduce((s, r) => s + r.tracked_minutes, 0))} tracked in this window — click to show</div>
+       <div class="wlOffList" id="wlSkippedList" hidden>${skipped.map(r => `<span class="wlOffKey" title="${esc(r.summary || "")}"><b>${esc(r.key)}</b> ${wlDur(r.tracked_minutes)} · since ${esc(r.skipped_on || "")} <button type="button" class="wlUnskipBtn" data-key="${esc(r.key)}">Log it after all</button></span>`).join("")}</div>`
+    : "";
   const off = tickets.filter(offJira);
   const offHtml = off.length
     ? `<div class="wlCollapsed" id="wlOffToggle">${d.jira_error
@@ -8344,12 +8391,14 @@ function renderWorklog() {
          ? "not a whitelisted Jira project" : `Jira returned nothing for this key (${r.jira_unread})`)}"><b>${esc(r.key)}</b> ${wlDur(r.tracked_minutes)}</span>`).join("")}</div>`
     : "";
 
-  $("wlBody").innerHTML = `${wlDraftBar()}${headline}${strip}<div class="wlTickets">${ticketsHtml}${collapsedHtml}${offHtml}</div>`;
+  $("wlBody").innerHTML = `${wlDraftBar()}${headline}${strip}<div class="wlTickets">${ticketsHtml}${collapsedHtml}${skippedHtml}${offHtml}</div>`;
 
   const toggle = $("wlCollapsedToggle");
   if (toggle) toggle.onclick = () => { $("wlCollapsedList").hidden = !$("wlCollapsedList").hidden; };
   const offToggle = $("wlOffToggle");
   if (offToggle) offToggle.onclick = () => { $("wlOffList").hidden = !$("wlOffList").hidden; };
+  const skippedToggle = $("wlSkippedToggle");
+  if (skippedToggle) skippedToggle.onclick = () => { $("wlSkippedList").hidden = !$("wlSkippedList").hidden; };
   const filterBtn = $("wlFilterDecisions");
   if (filterBtn) filterBtn.onclick = () => { worklogOnlyDecisions = !worklogOnlyDecisions; renderWorklog(); };
   wireWlTicketRows();

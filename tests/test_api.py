@@ -2108,3 +2108,56 @@ async def _worklog_overdue_jira_unreadable(monkeypatch) -> None:
 
     assert summary["jira_error"] == "codehost-pro CLI not found"
     assert out == {"due_days": 1, "days": [], "jira_error": "codehost-pro CLI not found"}
+
+
+def test_worklog_skipped_ticket_proposes_only_time_tracked_since(monkeypatch) -> None:
+    asyncio.run(_worklog_skipped_ticket(monkeypatch))
+
+
+async def _worklog_skipped_ticket(monkeypatch) -> None:
+    from kanban_pro.core import worklog as worklog_core
+
+    backend = _stack()
+    dates = worklog_core.window_dates(3)
+
+    def cli(args: list[str]) -> tuple[int, str, str]:
+        if args[0] == "my-worklogs":
+            return 0, json.dumps({"rows": [], "tickets": [], "totals_by_day": {}}), ""
+        if args[0] == "ticket-time":
+            return 0, json.dumps({"key": "AIR-1", "estimate_minutes": 30, "logged_minutes": 0}), ""
+        raise AssertionError(f"unexpected CLI call {args}")
+
+    _stub_codehost_cli(monkeypatch, cli)
+    _stub_worklog_days(
+        monkeypatch, {dates[-2]: [{"ticket": "AIR-1", "kind": "ticket", "minutes": 60}]}
+    )
+    async with _client(backend) as client:
+        before = (await client.get("/api/worklog?days=3")).json()
+        await client.put(
+            "/api/prefs/worklog_skipped",
+            json={"AIR-1": {"tracked": 60, "logged": 0, "date": dates[-2]}},
+        )
+        worklog_core.invalidate_codehost_cache()
+        skipped = (await client.get("/api/worklog?days=3")).json()
+        overdue = (await client.get("/api/worklog/overdue?due_days=0")).json()
+
+        _stub_worklog_days(
+            monkeypatch,
+            {
+                dates[-2]: [{"ticket": "AIR-1", "kind": "ticket", "minutes": 60}],
+                dates[-1]: [{"ticket": "AIR-1", "kind": "ticket", "minutes": 20}],
+            },
+        )
+        worklog_core.invalidate_codehost_cache()
+        later = (await client.get("/api/worklog?days=3")).json()
+
+    assert before["tickets"][0]["needs_decision"] is True
+    row = skipped["tickets"][0]
+    assert row["skipped"] is True and row["skipped_on"] == dates[-2]
+    assert row["proposal"] is None and row["decision"] is None
+    assert skipped["owed_minutes"] == 0 and skipped["needs_decision_count"] == 0
+    assert overdue["days"] == []
+    row = later["tickets"][0]
+    assert row["skipped"] is False and row["skipped_on"] == dates[-2]
+    assert row["proposal"] == {"minutes": 30, "date": dates[-1]}
+    assert row["decision"] is None

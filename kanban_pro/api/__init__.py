@@ -2300,6 +2300,7 @@ def create_app(
                     mirrors=sorted(mirrors_of.get(key, [])),
                 )
             )
+        skips = (await prefs_store.get_all(_prefs_actor())).get(worklog_core.SKIP_PREF) or {}
         for r in rows:
             r.jira_status, category = jira_status.get(r.key, (None, None))
             r.status_category = r.status_category or category
@@ -2319,6 +2320,9 @@ def create_app(
                 else r.tracked_minutes,
                 logged_total=r.jira_minutes_total,
             )
+            skip = skips.get(r.key) if isinstance(skips, dict) else None
+            if isinstance(skip, dict) and not r.not_whitelisted and not r.jira_unread:
+                worklog_core.apply_skip(r, skip, tracked.get(r.key, (0, dates[-1]))[1])
         rows.sort(
             key=lambda r: (
                 not r.needs_decision,
@@ -2340,7 +2344,9 @@ def create_app(
             jira_error=jira_error,
             due_days=due_days,
         )
-        loggable = {r.key for r in rows if not r.not_whitelisted and not r.jira_unread}
+        loggable = {
+            r.key for r in rows if not r.not_whitelisted and not r.jira_unread and not r.skipped
+        }
         for r in rows:
             loggable.update(r.mirrors if r.key in loggable else [])
         summary_out.overdue = worklog_core.overdue_days(
