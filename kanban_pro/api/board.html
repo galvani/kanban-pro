@@ -8175,11 +8175,29 @@ function wlSetEdit(key, patch) {
   renderWorklog();
 }
 
+//: settle a ticket until more time is tracked on it — "Don't log", and "keep" when what is
+//: logged already covers the choice
+function wlSettleRow(row, said) {
+  const snap = { tracked: row.tracked_all_minutes ?? row.tracked_minutes, logged: row.jira_minutes_total || 0, date: worklogData.until };
+  delete worklogEdits[row.key];
+  const draft = wlDraft();
+  const kept = Object.fromEntries(Object.entries(draft).filter(([, e]) => !(e.key === row.key && e.src === "owe")));
+  if (Object.keys(kept).length !== Object.keys(draft).length) prefSet(WL_DRAFT_KEY, Object.keys(kept).length ? kept : null);
+  wlSkipSave({ ...prefGet(WL_SKIP_KEY, {}), [row.key]: snap }, said, () => {
+    if (row.proposal) worklogData.owed_minutes = Math.max((worklogData.owed_minutes || 0) - row.proposal.minutes, 0);
+    if (row.needs_decision) worklogData.needs_decision_count = Math.max((worklogData.needs_decision_count || 0) - 1, 0);
+    Object.assign(row, { skipped: true, skipped_on: snap.date, proposal: null, decision: null, needs_decision: false });
+    renderWorklog();
+  });
+}
+
 function wireWlTicketRows() {
   $("wlBody").querySelectorAll(".wlChoiceBtn").forEach(b => {
     b.onclick = () => {
       const row = (worklogData.tickets || []).find(r => r.key === b.dataset.key);
       const minutes = b.dataset.pick === "estimate" ? row.decision.estimate_delta_minutes : row.decision.actual_delta_minutes;
+      if (minutes <= 0)
+        return wlSettleRow(row, `${row.key}: ${wlDur(row.decision.logged_total_minutes)} stays logged — asked again only if you track more time on it`);
       wlSetEdit(b.dataset.key, { minutes, date: row.decision.date });
     };
   });
@@ -8187,17 +8205,7 @@ function wireWlTicketRows() {
     b.onmousedown = e => e.preventDefault();
     b.onclick = () => {
       const row = (worklogData.tickets || []).find(r => r.key === b.dataset.key);
-      const snap = { tracked: row.tracked_all_minutes ?? row.tracked_minutes, logged: row.jira_minutes_total || 0, date: worklogData.until };
-      delete worklogEdits[row.key];
-      const draft = wlDraft();
-      const kept = Object.fromEntries(Object.entries(draft).filter(([, e]) => !(e.key === row.key && e.src === "owe")));
-      if (Object.keys(kept).length !== Object.keys(draft).length) prefSet(WL_DRAFT_KEY, Object.keys(kept).length ? kept : null);
-      wlSkipSave({ ...prefGet(WL_SKIP_KEY, {}), [row.key]: snap }, `${row.key} will not be proposed again unless you track more time on it`, () => {
-        if (row.proposal) worklogData.owed_minutes = Math.max((worklogData.owed_minutes || 0) - row.proposal.minutes, 0);
-        if (row.needs_decision) worklogData.needs_decision_count = Math.max((worklogData.needs_decision_count || 0) - 1, 0);
-        Object.assign(row, { skipped: true, skipped_on: snap.date, proposal: null, decision: null, needs_decision: false });
-        renderWorklog();
-      });
+      wlSettleRow(row, `${row.key} will not be proposed again unless you track more time on it`);
     };
   });
   $("wlBody").querySelectorAll(".wlUnskipBtn").forEach(b => {
