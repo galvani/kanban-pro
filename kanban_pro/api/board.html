@@ -8350,8 +8350,10 @@ function wlAdjustPanel(r) {
     </div>`;
   }).join("");
   return `<div class="wlaAdjust">
+    ${rows ? `<div class="wlaDim">Type the day's new total, then Put in draft; Publish at the top sends it. A worklog can be lowered to 1m but not removed here — delete a day in Jira.</div>` : ""}
     ${rows || `<div class="wlaDim">No worklog of yours on this ticket in the last ${worklogData.days_requested} days — widen the window to reach older ones.</div>`}
     ${rest ? `<div class="wlaDim">${wlDur(rest)} of the ${wlDur(r.jira_minutes_total)} was logged before this window or by someone else — change that in Jira.</div>` : ""}
+    ${rows ? `<div class="wlProposeRow"><button type="button" class="wlLogBtn wlaPut" data-key="${esc(r.key)}">Put in draft</button></div>` : ""}
   </div>`;
 }
 function wireWlAudit() {
@@ -8378,14 +8380,30 @@ function wireWlAudit() {
   });
   const ignoredToggle = $("wlAuditIgnoredToggle");
   if (ignoredToggle) ignoredToggle.onclick = () => { $("wlAuditIgnoredList").hidden = !$("wlAuditIgnoredList").hidden; };
-  body.querySelectorAll(".wlaInput").forEach(inp => {
-    inp.onchange = () => {
-      const next = wlDraft(), id = `${inp.dataset.key}@${inp.dataset.date}`;
-      if (!inp.value.trim()) { delete next[id]; wlDraftSave(next); return; }
+  //: every box of one ticket into the draft at once; false when one is not a usable duration
+  const wlaStage = (inputs, next) => {
+    for (const inp of inputs) {
+      const id = `${inp.dataset.key}@${inp.dataset.date}`;
+      if (!inp.value.trim()) { delete next[id]; continue; }
       const minutes = wlParseDur(inp.value);
-      if (minutes == null || minutes < 1) { toast(`"${inp.value}" is not a duration of at least 1m — Jira keeps a worklog, it cannot be set to nothing`); inp.focus(); return; }
+      if (minutes == null || minutes < 1) {
+        toast(`"${inp.value}" can't be set here — the lowest is 1m; delete the day in Jira to remove it`);
+        inp.focus();
+        return false;
+      }
       next[id] = { key: inp.dataset.key, date: inp.dataset.date, minutes, was: +inp.dataset.was, src: "adjust" };
-      wlDraftSave(next);
+    }
+    return true;
+  };
+  body.querySelectorAll(".wlaInput").forEach(inp => {
+    inp.onchange = () => { const next = wlDraft(); if (wlaStage([inp], next)) wlDraftSave(next); };
+  });
+  body.querySelectorAll(".wlaPut").forEach(b => {
+    b.onmousedown = e => e.preventDefault();
+    b.onclick = () => {
+      const next = wlDraft();
+      const inputs = [...body.querySelectorAll(".wlaInput")].filter(i => i.dataset.key === b.dataset.key);
+      if (wlaStage(inputs, next)) wlDraftSave(next);
     };
   });
   wireWlDraftBar();
