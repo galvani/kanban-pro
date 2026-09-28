@@ -8077,7 +8077,8 @@ function wlTicketRow(row) {
 }
 
 const WL_SKIP_KEY = "worklog_skipped";
-async function wlSkipSave(next, said) {
+//: `local` updates the page in place; without it the worklog is read again
+async function wlSkipSave(next, said, local) {
   const empty = !Object.keys(next).length;
   if (empty) delete prefs[WL_SKIP_KEY]; else prefs[WL_SKIP_KEY] = next;
   const url = `/api/prefs/${WL_SKIP_KEY}`;
@@ -8086,7 +8087,7 @@ async function wlSkipSave(next, said) {
       : api(url, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(next) }));
   } catch (e) { toast(`couldn't save: ${e.message}`); return; }
   toast(said);
-  loadWorklog();
+  if (local) local(); else loadWorklog();
   loadWlDue(true);
 }
 
@@ -8114,7 +8115,12 @@ function wireWlTicketRows() {
       const draft = wlDraft();
       const kept = Object.fromEntries(Object.entries(draft).filter(([, e]) => !(e.key === row.key && e.src === "owe")));
       if (Object.keys(kept).length !== Object.keys(draft).length) prefSet(WL_DRAFT_KEY, Object.keys(kept).length ? kept : null);
-      wlSkipSave({ ...prefGet(WL_SKIP_KEY, {}), [row.key]: snap }, `${row.key} will not be proposed again unless you track more time on it`);
+      wlSkipSave({ ...prefGet(WL_SKIP_KEY, {}), [row.key]: snap }, `${row.key} will not be proposed again unless you track more time on it`, () => {
+        if (row.proposal) worklogData.owed_minutes = Math.max((worklogData.owed_minutes || 0) - row.proposal.minutes, 0);
+        if (row.needs_decision) worklogData.needs_decision_count = Math.max((worklogData.needs_decision_count || 0) - 1, 0);
+        Object.assign(row, { skipped: true, skipped_on: snap.date, proposal: null, decision: null, needs_decision: false });
+        renderWorklog();
+      });
     };
   });
   $("wlBody").querySelectorAll(".wlUnskipBtn").forEach(b => {
