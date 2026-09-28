@@ -719,15 +719,18 @@ async def _claim_exposed() -> None:
         # unclaimed: no _claim on the tile, null claim in detail
         snap = (await client.get(f"/api/boards/{board.id}")).json()
         assert "_claim" not in (snap["cards"][0]["ext"] or {})
-        assert (await client.get(f"/api/cards/{card.id}")).json()["claim"] is None
+        detail = (await client.get(f"/api/cards/{card.id}")).json()
+        assert detail["claim"] is None
+        assert "_claim" not in (detail["card"]["ext"] or {})
 
         await backend.claim_card(card.id, ttl_seconds=3600, owner="agent:worker")
 
         snap = (await client.get(f"/api/boards/{board.id}")).json()
         assert snap["cards"][0]["ext"]["_claim"]["owner"] == "agent:worker"
-        assert (await client.get(f"/api/cards/{card.id}")).json()["claim"][
-            "owner"
-        ] == "agent:worker"
+        detail = (await client.get(f"/api/cards/{card.id}")).json()
+        assert detail["claim"]["owner"] == "agent:worker"
+        # the card page reads its status from the card alone, as a board tile does
+        assert detail["card"]["ext"]["_claim"]["owner"] == "agent:worker"
 
         await backend.release_claim(card.id, owner="agent:worker")
         assert (await client.get(f"/api/cards/{card.id}")).json()["claim"] is None

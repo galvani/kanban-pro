@@ -1359,6 +1359,8 @@ def create_app(
             if claim is not None and not claim.expired
             else None
         )
+        if claim_out is not None:
+            card.ext["_claim"] = claim_out
         return {"card": card, "comments": comments, "relations": relations, "claim": claim_out}
 
     @app.get("/api/boards/{board_id}/signals")

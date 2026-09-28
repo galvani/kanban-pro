@@ -4208,7 +4208,8 @@ function taskVerdict(card) {
              text: `Waiting on ${who || "someone"}${idleDays ? ` for ${idleDays} day${idleDays === 1 ? "" : "s"}` : ""}${detail ? `: ${detail}` : ""}`,
              next: idleDays >= 3 ? `chase ${who || "them"}` : "" };
   }
-  const posted = postedAsk(card);
+  // a live claim means the answer is being worked; the posted ask is history until it ends
+  const posted = !ext._claim && postedAsk(card);
   if (posted) {
     const idleDays = Math.floor((Date.now() - new Date(posted.at).getTime()) / 86400000);
     return { rank: 1, label: "waiting", group: "waiting", h: 45, act: false, quiet: false,
