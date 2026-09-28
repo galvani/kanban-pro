@@ -8010,8 +8010,9 @@ function wlWorkState(row) {
   // verde's cards about it and the Jira mirror are counted, not listed
   const all = [...new Map((row.cards || []).map(c => [c.id, c])).values()];
   const own = all.filter(c => c.customer && c.root);
-  const shown = !all.some(c => "customer" in c) ? all : own.length ? own : all.filter(c => c.customer);
-  const rest = all.length - shown.length;
+  const pick = !all.some(c => "customer" in c) ? all : own.length ? own : all.filter(c => c.customer);
+  const shown = [...new Map(pick.map(c => [`${c.board}|${c.lane}`, c])).values()];
+  const rest = all.length - pick.length;
   const board = shown.slice(0, 2).map(c =>
     `<button type="button" class="wlCardAt${c.running ? " running" : ""}" data-card="${esc(c.id)}" title="open the card's situation page; the worklog stays loaded${rest ? ` — ${rest} more card${rest === 1 ? "" : "s"} for this ticket (subcards, other boards)` : ""}">board: ${esc(c.lane || "?")} · ${esc(c.board)}${c.running ? " · agent on it" : ""}</button>`).join("");
   const behind = cat && cat !== "done" && shown.some(c => c.category === "done" || WL_DONE_LANES.has(String(c.lane || "").toLowerCase()));
