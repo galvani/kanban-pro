@@ -684,7 +684,7 @@ class ActionRequest(BaseModel):
 
 class WorklogLogRequest(BaseModel):
     key: str = Field(min_length=1)
-    minutes: int = Field(gt=0)
+    minutes: int = Field(ge=0)
     date: str = Field(min_length=1)
     start: str | None = None
     comment: str | None = None
@@ -2406,12 +2406,20 @@ def create_app(
 
     @app.post("/api/worklog/log")
     async def worklog_log(body: WorklogLogRequest) -> dict[str, object]:
-        """A real Jira write, on Jan's click alone. Sets that ticket/day's worklog duration —
-        codehost-pro's `log-work` is idempotent per (ticket, day), so this is safe to retry.
-        An `add` is not: it is refused unless the day's current value can be read first."""
+        """A real Jira write, on Jan's click alone. Sets that ticket/day's worklog duration, or
+        REMOVES it when `minutes` is 0 — codehost-pro's `log-work` is idempotent per (ticket,
+        day) either way, so both are safe to retry. An `add` is not: it is refused unless the
+        day's current value can be read first, and `add` with 0 is refused outright (there is
+        nothing to add to a removal).
+
+        On success the response carries `before`/`after` — the day's total immediately before
+        and after this write — and, when `before` was readable, the write is appended to the
+        `worklog_published` pref (last 7 days) so the page can offer an Undo."""
+        if body.add and body.minutes == 0:
+            return {"ok": False, "reason": "0 removes a day; there is nothing to add to that"}
+        have = await worklog_jira.my_minutes_on(body.key, body.date)
         minutes = body.minutes
         if body.add:
-            have = await worklog_jira.my_minutes_on(body.key, body.date)
             if have is None:
                 return {
                     "ok": False,
@@ -2431,7 +2439,25 @@ def create_app(
                 data = json.loads(out)
             except ValueError:
                 data = {}
-            return {"ok": True, **(data if isinstance(data, dict) else {})}
+            result: dict[str, object] = {
+                "ok": True,
+                "before": have,
+                "after": minutes,
+                **(data if isinstance(data, dict) else {}),
+            }
+            if have is not None:
+                actor = _prefs_actor()
+                current = (await prefs_store.get_all(actor)).get(worklog_core.PUBLISHED_PREF) or []
+                entry = {
+                    "key": body.key,
+                    "date": body.date,
+                    "before": have,
+                    "after": minutes,
+                    "at": datetime.now(UTC).isoformat(),
+                }
+                next_published = worklog_core.next_published(current, entry, now=datetime.now(UTC))
+                await prefs_store.set(actor, worklog_core.PUBLISHED_PREF, next_published)
+            return result
         if code == 3:
             return {"ok": None, "unknown": True, "message": (out or err or "").strip()[:500]}
         try:

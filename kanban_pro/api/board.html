@@ -2271,6 +2271,14 @@
                  font-size: 12px; background: oklch(0.3 0.04 250); border: 1px solid oklch(0.42 0.06 250); }
   .wlDraftDrop { border: 0; background: none; color: var(--dim); cursor: pointer; font-size: 14px; padding: 0 5px; }
   .wlDraftDrop:hover { color: var(--text); }
+  .wlPublishedStrip { padding: 8px 22px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+                       font-size: 12px; border-bottom: 1px solid oklch(0.3 0.01 260); }
+  .wlPublishedLabel { color: var(--dim); }
+  .wlPublishedItem { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 10px; border-radius: 20px;
+                      background: oklch(0.22 0.02 150 / 0.5); border: 1px solid oklch(0.34 0.04 150 / 0.6); }
+  .wlUndoBtn { border: 0; background: none; color: var(--dim); cursor: pointer; font-size: 11.5px;
+               padding: 1px 8px; text-decoration: underline dotted; text-underline-offset: 2px; }
+  .wlUndoBtn:hover { color: var(--text); }
   .wlChoiceBtn { padding: 4px 10px; border-radius: 6px; font-size: 11.5px; font-weight: 600; cursor: pointer;
                  border: 1px solid oklch(0.34 0.01 260); background: oklch(0.24 0.012 260); color: var(--text);
                  text-align: left; }
@@ -7820,7 +7828,7 @@ function wlDraftBar() {
       <button type="button" class="wlLogBtn" id="wlDraftPublish">Publish ${items.length} to Jira</button>
     </div>
     <div class="wlDraftItems">${items.map(([id, v]) => `<span class="wlDraftItem">
-      <b>${esc(v.key)}</b> ${v.src === "adjust" ? (v.was != null ? `${esc(wlDur(v.was))} → ` : "") : "+"}${esc(wlDur(v.minutes))} on ${esc(v.date)}
+      <b>${esc(v.key)}</b> ${v.src === "adjust" ? (v.was != null ? `${esc(wlDur(v.was))} → ` : "") : "+"}${v.src === "adjust" && v.minutes === 0 ? "removed" : esc(wlDur(v.minutes))} on ${esc(v.date)}
       <button type="button" class="wlDraftDrop" data-id="${esc(id)}" title="take this one out of the draft">×</button></span>`).join("")}</div>
   </div>`;
 }
@@ -7843,10 +7851,12 @@ function wireWlDraftBar() {
   $("wlDraftPublish").onclick = async ev => {
     const items = Object.entries(wlDraft());
     const adds = items.filter(([, v]) => v.src !== "adjust").map(([, v]) => `  ${v.key}: +${wlDur(v.minutes)} on ${v.date}`);
-    const sets = items.filter(([, v]) => v.src === "adjust").map(([, v]) => `  ${v.key}: ${v.was != null ? `${wlDur(v.was)} → ` : ""}${wlDur(v.minutes)} on ${v.date}`);
+    const sets = items.filter(([, v]) => v.src === "adjust" && v.minutes !== 0).map(([, v]) => `  ${v.key}: ${v.was != null ? `${wlDur(v.was)} → ` : ""}${wlDur(v.minutes)} on ${v.date}`);
+    const removes = items.filter(([, v]) => v.src === "adjust" && v.minutes === 0).map(([, v]) => `  ${v.key}: ${v.date}${v.was != null ? ` (was ${wlDur(v.was)})` : ""}`);
     const text = [
       adds.length ? `Added to what you already logged on that ticket that day:\n${adds.join("\n")}` : "",
       sets.length ? `Your worklog for that day changed to:\n${sets.join("\n")}` : "",
+      removes.length ? `Removed from Jira:\n${removes.join("\n")}` : "",
     ].filter(Boolean).join("\n\n");
     if (!confirm(`Send these to Jira?\n\n${text}`)) return;
     ev.target.disabled = true;
@@ -7873,9 +7883,59 @@ function wireWlDraftBar() {
     toast(failed.length
       ? `published ${items.length - failed.length} of ${items.length}; still in the draft — ${failed.join("; ")}`
       : `published ${items.length} to Jira`);
+    await loadPrefs();
     await loadWorklog();
     loadWlDue(true);
   };
+}
+
+/* Recent real Jira writes this page made (last 7 days), server-recorded on every successful
+   /api/worklog/log — the "Undo" strip. Each entry is {key, date, before, after, at}. */
+const WL_PUBLISHED_KEY = "worklog_published";
+function wlPublishedStrip() {
+  const items = (prefGet(WL_PUBLISHED_KEY, []) || []).slice().sort((a, b) => (b.at || "").localeCompare(a.at || ""));
+  if (!items.length) return "";
+  return `<div class="wlPublishedStrip">
+    <span class="wlPublishedLabel">Published</span>
+    ${items.map(e => `<span class="wlPublishedItem">
+      <b>${esc(e.key)}</b> ${e.before != null ? `${esc(wlDur(e.before))} → ` : ""}${e.after === 0 ? "removed" : esc(wlDur(e.after))} on ${esc(e.date)}
+      <button type="button" class="wlUndoBtn" data-at="${esc(e.at)}">Undo</button></span>`).join("")}
+  </div>`;
+}
+async function wlUndoPublish(entry) {
+  const said = entry.before === 0
+    ? `Remove ${entry.key}'s worklog on ${entry.date}?`
+    : `Put ${entry.key} on ${entry.date} back to ${wlDur(entry.before)}?`;
+  if (!confirm(said)) return;
+  let res;
+  try {
+    res = await api("/api/worklog/log", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ key: entry.key, minutes: entry.before, date: entry.date, add: false }),
+    });
+  } catch (e) {
+    toast(`couldn't undo ${entry.key}: ${e.message}`);
+    return;
+  }
+  if (res.ok !== true) {
+    toast(`couldn't undo ${entry.key}: ${res.ok === null ? (res.message || "check Jira") : (res.reason || res.error || "refused")}`);
+    return;
+  }
+  await loadPrefs();
+  const next = (prefGet(WL_PUBLISHED_KEY, []) || []).filter(e => e.at !== entry.at);
+  prefSet(WL_PUBLISHED_KEY, next.length ? next : null);
+  toast(`${entry.key} on ${entry.date} reverted`);
+  await loadWorklog();
+  loadWlDue(true);
+}
+function wireWlPublished() {
+  $("wlBody").querySelectorAll(".wlUndoBtn").forEach(b => {
+    b.onclick = () => {
+      const entry = (prefGet(WL_PUBLISHED_KEY, []) || []).find(e => e.at === b.dataset.at);
+      if (entry) wlUndoPublish(entry);
+    };
+  });
 }
 
 /* The logging deadline: time on a customer ticket must be in Jira within N days of the work
@@ -8179,6 +8239,7 @@ function wireWlTicketRows() {
     };
   });
   wireWlDraftBar();
+  wireWlPublished();
 }
 
 function wireWlDayPopovers() {
@@ -8344,13 +8405,13 @@ function wlAdjustPanel(r) {
       <span class="wlaDate">${esc(d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }))}</span>
       <span class="wlaNow">${wlDur(w.minutes)}</span>
       <input type="text" class="wlaInput" data-key="${esc(r.key)}" data-date="${esc(w.date)}" data-was="${w.minutes}"
-             value="${staged ? esc(wlDur(staged.minutes)) : ""}" placeholder="new, e.g. 30m">
+             value="${staged ? (staged.minutes === 0 ? "0" : esc(wlDur(staged.minutes))) : ""}" placeholder="new, e.g. 30m, or 0 to remove">
       ${staged ? `<span class="wlaStaged">in draft</span>` : "<span></span>"}
       <span class="wlaNote" title="${esc(w.comment)}">${esc(w.comment)}</span>
     </div>`;
   }).join("");
   return `<div class="wlaAdjust">
-    ${rows ? `<div class="wlaDim">Type the day's new total, then Put in draft; Publish at the top sends it. A worklog can be lowered to 1m but not removed here — delete a day in Jira.</div>` : ""}
+    ${rows ? `<div class="wlaDim">Type the day's new total, or 0 to remove it, then Put in draft; Publish at the top sends it.</div>` : ""}
     ${rows || `<div class="wlaDim">No worklog of yours on this ticket in the last ${worklogData.days_requested} days — widen the window to reach older ones.</div>`}
     ${rest ? `<div class="wlaDim">${wlDur(rest)} of the ${wlDur(r.jira_minutes_total)} was logged before this window or by someone else — change that in Jira.</div>` : ""}
     ${rows ? `<div class="wlProposeRow"><button type="button" class="wlLogBtn wlaPut" data-key="${esc(r.key)}">Put in draft</button></div>` : ""}
@@ -8386,8 +8447,8 @@ function wireWlAudit() {
       const id = `${inp.dataset.key}@${inp.dataset.date}`;
       if (!inp.value.trim()) { delete next[id]; continue; }
       const minutes = wlParseDur(inp.value);
-      if (minutes == null || minutes < 1) {
-        toast(`"${inp.value}" can't be set here — the lowest is 1m; delete the day in Jira to remove it`);
+      if (minutes == null || minutes < 0) {
+        toast(`"${inp.value}" isn't a duration — type a new total, or 0 to remove the day`);
         inp.focus();
         return false;
       }
@@ -8407,6 +8468,7 @@ function wireWlAudit() {
     };
   });
   wireWlDraftBar();
+  wireWlPublished();
 }
 
 function renderWorklogAudit() {
@@ -8425,7 +8487,7 @@ function renderWorklogAudit() {
     ? `<div class="wlCollapsed" id="wlAuditIgnoredToggle">${ignored.length} ignored — click to show</div>
        <div class="wlOffList" id="wlAuditIgnoredList" hidden>${ignored.map(r => `<span class="wlOffKey" title="${esc(r.summary || "")}"><b>${esc(r.key)}</b> <button type="button" class="wlaShowAgainBtn" data-key="${esc(r.key)}">Show again</button></span>`).join("")}</div>`
     : "";
-  $("wlBody").innerHTML = `${wlDraftBar()}<div class="wlHeadline">
+  $("wlBody").innerHTML = `${wlDraftBar()}${wlPublishedStrip()}<div class="wlHeadline">
       <div class="wlaCounts">${["logged_more", "logged_less", "matches", "before_tracking", "not_tracked"].map(k =>
         `<span class="wlaCount" style="--v:${WL_VERDICT[k].color}"><b>${n(k)}</b> ${WL_VERDICT[k].label}</span>`).join("")}</div>
       <div class="wlSub">Every ticket with a Jira worklog of your own, or tracked time, since tracking began. <b>logged</b> is your
@@ -8508,7 +8570,7 @@ function renderWorklog() {
          ? "not a whitelisted Jira project" : `Jira returned nothing for this key (${r.jira_unread})`)}"><b>${esc(r.key)}</b> ${wlDur(r.tracked_minutes)}</span>`).join("")}</div>`
     : "";
 
-  $("wlBody").innerHTML = `${wlDraftBar()}${headline}${strip}<div class="wlTickets">${ticketsHtml}${collapsedHtml}${skippedHtml}${offHtml}</div>`;
+  $("wlBody").innerHTML = `${wlDraftBar()}${wlPublishedStrip()}${headline}${strip}<div class="wlTickets">${ticketsHtml}${collapsedHtml}${skippedHtml}${offHtml}</div>`;
 
   const toggle = $("wlCollapsedToggle");
   if (toggle) toggle.onclick = () => { $("wlCollapsedList").hidden = !$("wlCollapsedList").hidden; };

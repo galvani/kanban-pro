@@ -31,7 +31,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Mapping, Sequence
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -543,6 +543,27 @@ def chat_note(summary: WorklogSummary) -> str:
 
 
 SKIP_PREF = "worklog_skipped"
+
+PUBLISHED_PREF = "worklog_published"
+PUBLISHED_RETENTION_DAYS = 7
+
+
+def next_published(
+    current: Sequence[Mapping[str, Any]], entry: Mapping[str, Any], *, now: datetime
+) -> list[dict[str, Any]]:
+    """The `worklog_published` pref with `entry` appended and anything older than
+    `PUBLISHED_RETENTION_DAYS` (by its `at`), or with an unparseable `at`, dropped."""
+    cutoff = now - timedelta(days=PUBLISHED_RETENTION_DAYS)
+    kept: list[dict[str, Any]] = []
+    for row in current:
+        try:
+            at = datetime.fromisoformat(str(row.get("at") or ""))
+        except ValueError:
+            continue
+        if at >= cutoff:
+            kept.append(dict(row))
+    kept.append(dict(entry))
+    return kept
 
 
 def apply_skip(row: TicketRow, skip: Mapping[str, Any], last_date: str) -> None:

@@ -1679,6 +1679,109 @@ async def _worklog_log_add(monkeypatch) -> None:
     assert len(calls) == 2
 
 
+def test_worklog_log_reports_before_and_after_for_add_and_set(monkeypatch) -> None:
+    asyncio.run(_worklog_log_before_after(monkeypatch))
+
+
+async def _worklog_log_before_after(monkeypatch) -> None:
+    """Undo needs to know what a day held before this write — for both an add and a set."""
+    from kanban_pro.core import worklog_jira
+
+    def cli(args: list[str]) -> tuple[int, str, str]:
+        return 0, json.dumps({"key": args[1], "minutes": int(args[3]), "date": args[5]}), ""
+
+    async def have(key: str, day: str, *, tz: str = "Europe/Prague") -> int | None:
+        return 45 if (key, day) == ("AIR-9", "2026-01-05") else None
+
+    _stub_codehost_write_cli(monkeypatch, cli)
+    monkeypatch.setattr(worklog_jira, "my_minutes_on", have)
+    async with _client(_stack()) as client:
+        added = await client.post(
+            "/api/worklog/log",
+            json={"key": "AIR-9", "minutes": 15, "date": "2026-01-05", "add": True},
+        )
+        s = await client.post(
+            "/api/worklog/log", json={"key": "AIR-9", "minutes": 30, "date": "2026-01-05"}
+        )
+    assert added.json()["before"] == 45 and added.json()["after"] == 60
+    assert s.json()["before"] == 45 and s.json()["after"] == 30
+
+
+def test_worklog_log_zero_add_is_refused(monkeypatch) -> None:
+    asyncio.run(_worklog_log_zero_add_refused(monkeypatch))
+
+
+async def _worklog_log_zero_add_refused(monkeypatch) -> None:
+    calls: list[list[str]] = []
+
+    def cli(args: list[str]) -> tuple[int, str, str]:
+        calls.append(args)
+        return 0, json.dumps({"key": args[1], "minutes": int(args[3])}), ""
+
+    _stub_codehost_write_cli(monkeypatch, cli)
+    async with _client(_stack()) as client:
+        resp = await client.post(
+            "/api/worklog/log",
+            json={"key": "AIR-10", "minutes": 0, "date": "2026-01-05", "add": True},
+        )
+    assert resp.json()["ok"] is False
+    assert not calls
+
+
+def test_worklog_log_success_is_recorded_to_the_published_pref(monkeypatch) -> None:
+    asyncio.run(_worklog_log_published(monkeypatch))
+
+
+async def _worklog_log_published(monkeypatch) -> None:
+    from kanban_pro.core import worklog_jira
+
+    def cli(args: list[str]) -> tuple[int, str, str]:
+        return 0, json.dumps({"key": args[1], "minutes": int(args[3]), "date": args[5]}), ""
+
+    async def have(key: str, day: str, *, tz: str = "Europe/Prague") -> int | None:
+        return 45
+
+    _stub_codehost_write_cli(monkeypatch, cli)
+    monkeypatch.setattr(worklog_jira, "my_minutes_on", have)
+    async with _client(_stack()) as client:
+        await client.post(
+            "/api/worklog/log", json={"key": "AIR-11", "minutes": 0, "date": "2026-01-05"}
+        )
+        prefs = (await client.get("/api/prefs")).json()
+    rows = prefs["worklog_published"]
+    assert len(rows) == 1
+    assert rows[0]["key"] == "AIR-11" and rows[0]["before"] == 45 and rows[0]["after"] == 0
+    assert rows[0]["at"]
+
+
+def test_next_published_drops_entries_past_the_retention_window() -> None:
+    from datetime import UTC, datetime
+
+    from kanban_pro.core import worklog as worklog_core
+
+    now = datetime(2026, 1, 20, tzinfo=UTC)
+    current = [
+        {
+            "key": "A",
+            "date": "2026-01-05",
+            "before": 0,
+            "after": 30,
+            "at": "2026-01-14T00:00:00+00:00",
+        },
+        {
+            "key": "B",
+            "date": "2026-01-05",
+            "before": 0,
+            "after": 30,
+            "at": "2026-01-01T00:00:00+00:00",
+        },
+        {"key": "C", "date": "2026-01-05", "before": 0, "after": 30, "at": "not a date"},
+    ]
+    entry = {"key": "D", "date": "2026-01-19", "before": 30, "after": 0, "at": now.isoformat()}
+    out = worklog_core.next_published(current, entry, now=now)
+    assert [r["key"] for r in out] == ["A", "D"]
+
+
 def test_why_endpoint_serves_the_file_beside_the_session_log(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     asyncio.run(_why(tmp_path, monkeypatch))
 
