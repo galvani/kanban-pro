@@ -7735,6 +7735,7 @@ function wlParseDur(s) {
   if (!v) return 0;
   let m;
   if ((m = v.match(/^(\d+):([0-5]?\d)$/))) return +m[1] * 60 + +m[2];
+  if ((m = v.match(/^(\d*[.,]\d+)h?$/))) return Math.round(parseFloat(m[1].replace(",", ".")) * 60);
   if ((m = v.match(/^(?:(\d+(?:[.,]\d+)?)h)?(?:(\d+)m?)?$/)) && (m[1] || m[2])) {
     const h = m[1] ? parseFloat(m[1].replace(",", ".")) : 0;
     return Math.round(h * 60) + (m[2] ? +m[2] : 0);
@@ -8029,7 +8030,7 @@ function wireWlTicketRows() {
   $("wlBody").querySelectorAll(".wlMinutesInput").forEach(inp => {
     inp.onchange = () => {
       const minutes = wlParseDur(inp.value);
-      if (minutes == null) { toast(`"${inp.value}" is not a duration — write it like 2h30m, 2:30 or 2.5h`); inp.focus(); return; }
+      if (minutes == null) { toast(`"${inp.value}" is not a duration — write it like 45m, 2h30m, 2:30 or 2.5`); inp.focus(); return; }
       wlSetEdit(inp.dataset.key, { minutes });
     };
   });
