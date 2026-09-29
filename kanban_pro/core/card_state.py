@@ -283,7 +283,11 @@ def _out(
 
 def is_verdes_own(att: Mapping[str, Any]) -> bool:
     target = str(att.get("for") or "")
-    return att.get("kind") == "machinery" or target.startswith("agent:") or target.split(":")[0] == "verde"
+    return (
+        att.get("kind") == "machinery"
+        or target.startswith("agent:")
+        or target.split(":")[0] == "verde"
+    )
 
 
 def _note(att: Mapping[str, Any] | None, held: object = None) -> str:
@@ -431,13 +435,13 @@ def card_state(
             {"kind": "estimate"},
         )
     if key == "estimate" and gate and estimate_ok is None:
-        total = _estimate_total(report)
         return _out(
-            "needs_you",
-            "Approve the estimate" + (f" ({total})." if total else "."),
-            "jan",
+            "stuck",
+            "Stuck: in estimate with no estimate checks declared, so no approval can release "
+            "it. verde declares estimate-approved and estimate-agreed and records the words "
+            "already given.",
+            "verde",
             note,
-            {"kind": "estimate"},
         )
     elif key == "waiting-for-mr" and gate:
         iid = _mr_iid(card, report)

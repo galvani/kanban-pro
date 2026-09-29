@@ -143,6 +143,14 @@ def test_needs_you_in_the_gate_lanes() -> None:
     assert _state(est)["sentence"] == "Approve the estimate (3h20m)."
 
 
+def test_an_estimate_card_without_estimate_checks_is_stuck_on_verde() -> None:
+    est = _card("estimate", report={"estimate": {"effort": {"total_min": 182}}})
+    got = _state(est)
+    assert (got["state"], got["who"]) == ("stuck", "verde")
+    assert "no estimate checks declared" in got["sentence"]
+    assert "Approve" not in got["sentence"]
+
+
 def test_waiting_person_in_a_waiting_lane() -> None:
     since = (NOW - timedelta(days=4)).isoformat()
     card = _card(
