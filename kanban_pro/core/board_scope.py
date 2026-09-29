@@ -248,8 +248,10 @@ class ScopedChangeLog:
         # guarded above, and the card-addressed reads are reached only through scoped tools.
         return getattr(self._inner, name)
 
-    async def since(self, cursor: int = 0, limit: int = 100) -> list[ChangeEvent]:
-        return await self._filter(await self._inner.since(cursor, limit))
+    async def since(
+        self, cursor: int = 0, limit: int = 100, card_id: str | None = None
+    ) -> list[ChangeEvent]:
+        return await self._filter(await self._inner.since(cursor, limit, card_id))
 
     async def wait_since(self, cursor: int, timeout: float, limit: int = 100) -> WaitResult:
         result = await self._inner.wait_since(cursor, timeout, limit)

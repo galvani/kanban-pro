@@ -161,3 +161,84 @@ async def _wait_since() -> None:
     # timeout path: empty result, cursor unchanged
     idle = await log.wait_since(woken.cursor, timeout=0.1)
     assert (idle.cursor, idle.events) == (woken.cursor, [])
+
+
+def _card_feed_events() -> list[ChangeEvent]:
+    def ev(entity: str, entity_id: str, op: str, **data: object) -> ChangeEvent:
+        return ChangeEvent(actor="agent:x", entity=entity, entity_id=entity_id, op=op, data=data)
+
+    return [
+        ev("card", "c1", "created"),
+        ev("card", "c2", "created"),
+        ev("attention", "c1", "raised", reason="q"),
+        ev("check", "c2", "declared", card_id="c2", keys=["a"]),
+        ev("check", "c1", "declared", card_id="c1", keys=["a"]),
+        ev("comment", "m1", "added", card_id="c1"),
+        ev("comment", "m2", "added", card_id="c2"),
+        ev("work_report", "c1", "updated", card_id="c1", section="about"),
+        ev("work_report", "c2", "updated", card_id="c2", section="about"),
+        ev("relation", "r1", "added", from_card="c2", to_card="c1", kind="blocks"),
+        ev("relation", "r2", "added", from_card="c2", to_card="c3", kind="blocks"),
+        ev("action", "c1", "clicked", card_id="c1", kind="publish"),
+        ev("card", "c1", "moved"),
+        ev("board", "b1", "updated"),
+    ]
+
+
+@pytest.fixture(params=["memory", "sqlite"])
+def card_feed_log(request: pytest.FixtureRequest, tmp_path: Path) -> ChangeLog:
+    log = ChangeLog(tmp_path / "log.db" if request.param == "sqlite" else None)
+
+    async def fill() -> None:
+        for event in _card_feed_events():
+            await log.append(event)
+
+    asyncio.run(fill())
+    return log
+
+
+_C1_KINDS = [
+    "card.created",
+    "attention.raised",
+    "check.declared",
+    "comment.added",
+    "work_report.updated",
+    "relation.added",
+    "action.clicked",
+    "card.moved",
+]
+
+
+def test_since_card_filter_returns_every_entity_shape_in_seq_order(
+    card_feed_log: ChangeLog,
+) -> None:
+    events = asyncio.run(card_feed_log.since(0, 100, card_id="c1"))
+    assert [e.kind for e in events] == _C1_KINDS
+    assert [e.seq for e in events] == [1, 3, 5, 6, 8, 10, 12, 13]
+    assert events[5].data["from_card"] == "c2"
+
+
+def test_since_card_filter_pages_by_matching_events(card_feed_log: ChangeLog) -> None:
+    async def page() -> list[list[int]]:
+        pages, cursor = [], 0
+        while events := await card_feed_log.since(cursor, 3, card_id="c1"):
+            pages.append([e.seq for e in events])
+            cursor = events[-1].seq
+        return pages
+
+    assert asyncio.run(page()) == [[1, 3, 5], [6, 8, 10], [12, 13]]
+
+
+def test_since_card_filter_honours_cursor_and_ignores_unknown_card(
+    card_feed_log: ChangeLog,
+) -> None:
+    tail = asyncio.run(card_feed_log.since(10, 100, card_id="c1"))
+    assert [e.seq for e in tail] == [12, 13]
+    assert asyncio.run(card_feed_log.since(0, 100, card_id="nope")) == []
+
+
+def test_since_without_card_filter_is_unchanged(card_feed_log: ChangeLog) -> None:
+    events = asyncio.run(card_feed_log.since(0, 100))
+    assert [e.seq for e in events] == list(range(1, 15))
+    assert asyncio.run(card_feed_log.since(0, 100, card_id=None)) == events
+    assert [e.seq for e in asyncio.run(card_feed_log.since(2, 2))] == [3, 4]

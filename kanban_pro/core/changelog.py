@@ -14,6 +14,7 @@ import asyncio
 import json
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,8 @@ CREATE TABLE IF NOT EXISTS changes (
     data TEXT NOT NULL DEFAULT '{}'
 );
 """
+
+_CARD_REF_KEYS = ("card_id", "from_card", "to_card")
 
 
 class ChangeEvent(BaseModel):
@@ -225,16 +228,39 @@ class ChangeLog:
                 row = await cur.fetchone()
         return int(row[0]) if row else 0
 
-    async def since(self, cursor: int = 0, limit: int = 100) -> list[ChangeEvent]:
-        """Events with seq > cursor, oldest first. Next cursor = last event's seq."""
+    async def since(
+        self, cursor: int = 0, limit: int = 100, card_id: str | None = None
+    ) -> list[ChangeEvent]:
+        """Events with seq > cursor, oldest first. Next cursor = last event's seq.
+
+        With `card_id`, only events about that card: its own `entity_id`, or a payload
+        naming it in `card_id` / `from_card` / `to_card`. Filtered in the query, so a page
+        is `limit` matching events rather than a filtered slice of `limit` rows.
+        """
         if self._path is None:
-            return [e for e in self._mem if e.seq > cursor][:limit]
+            hits = (
+                e
+                for e in self._mem
+                if e.seq > cursor
+                and (
+                    card_id is None
+                    or e.entity_id == card_id
+                    or any(e.data.get(k) == card_id for k in _CARD_REF_KEYS)
+                )
+            )
+            return list(islice(hits, limit))
+        where = "seq > ?"
+        params: list[Any] = [cursor]
+        if card_id is not None:
+            refs = " OR ".join(f"json_extract(data, '$.{k}') = ?" for k in _CARD_REF_KEYS)
+            where += f" AND (entity_id = ? OR {refs})"
+            params += [card_id] * (1 + len(_CARD_REF_KEYS))
         async with aiosqlite.connect(self._path) as db:
             await db.executescript(_SCHEMA)
             async with db.execute(
                 "SELECT seq, ts, actor, entity, entity_id, op, board_id, data"
-                " FROM changes WHERE seq > ? ORDER BY seq LIMIT ?",
-                (cursor, limit),
+                f" FROM changes WHERE {where} ORDER BY seq LIMIT ?",
+                (*params, limit),
             ) as rows:
                 fetched = await rows.fetchall()
         out: list[ChangeEvent] = []

@@ -2484,11 +2484,13 @@ def create_app(
     # --- change feed: pull + SSE push ---
 
     @app.get("/api/changes")
-    async def changes(since: int = 0, limit: int = 100) -> list[core.ChangeEvent]:
+    async def changes(
+        since: int = 0, limit: int = 100, card_id: str | None = None
+    ) -> list[core.ChangeEvent]:
         log = _changelog(await _backend())
         if log is None:
             raise NotSupported("change-log is not wired for this backend")
-        return await log.since(since, min(max(limit, 1), 500))
+        return await log.since(since, min(max(limit, 1), 500), card_id)
 
     @app.get("/api/events")
     async def events(request: Request, since: int = 0) -> StreamingResponse:

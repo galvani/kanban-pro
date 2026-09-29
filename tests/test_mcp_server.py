@@ -822,3 +822,24 @@ async def _last_comment_rides_the_listing() -> None:
 
 def test_last_comment_rides_the_listing() -> None:
     asyncio.run(_last_comment_rides_the_listing())
+
+
+async def _list_changes_card_filter() -> None:
+    board, card = await _make_board_with_card()
+    other = await kmcp.create_card(
+        Card(
+            title="Other",
+            placements=[Placement(board_id=board.id, column_id=board.columns[0].id)],
+        )
+    )
+    await kmcp.add_comment(card.id, "mine", author="agent:test")
+    await kmcp.add_comment(other.id, "theirs", author="agent:test")
+    await kmcp.move_card(card.id, board.id, board.columns[0].id, 3)
+    events = await kmcp.list_changes(since=0, card_id=card.id)
+    assert [e.kind for e in events] == ["card.created", "comment.added", "card.moved"]
+    assert all(card.id in (e.entity_id, e.data.get("card_id")) for e in events)
+    assert await kmcp.list_changes(since=events[-1].seq, card_id=card.id) == []
+
+
+def test_list_changes_card_filter() -> None:
+    asyncio.run(_list_changes_card_filter())

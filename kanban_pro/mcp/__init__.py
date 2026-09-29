@@ -1523,8 +1523,11 @@ async def clear_attention(card_id: str, resolution: str | None = None) -> dict[s
 
 
 @mcp.tool(annotations=_RO, structured_output=False)
-async def list_changes(since: int = 0, limit: int = 100) -> list[core.ChangeEvent]:
+async def list_changes(
+    since: int = 0, limit: int = 100, card_id: str | None = None
+) -> list[core.ChangeEvent]:
     """Change feed: every recorded write after cursor `since` (audit trail + sync).
+    `card_id` keeps only events about that card, whatever their entity; paging is unchanged.
 
     Each event carries seq (the cursor — pass the last seq back as `since`), ts,
     actor (who did it), entity/op (e.g. card.moved), and a slim data payload.
@@ -1532,7 +1535,7 @@ async def list_changes(since: int = 0, limit: int = 100) -> list[core.ChangeEven
     backend = await _get_backend()
     if not (rec := core.unwrap(backend, core.RecordingBackend)):
         raise ToolError("not_supported: change-log is not wired for this backend")
-    return await rec.changelog.since(since, min(max(limit, 1), 500))
+    return await rec.changelog.since(since, min(max(limit, 1), 500), card_id)
 
 
 @mcp.tool(annotations=_RO, structured_output=False)

@@ -1,5 +1,15 @@
 # kanban-pro — Journal
 
+## 2026-09-29 — `list_changes` can read one card's history
+
+- **`card_id` filter** on `list_changes` (MCP) and `GET /api/changes`: only events about that
+  card, seq order, same `since`/`limit` cursor. It is applied in the `changes` query, not
+  after the page, so a page is `limit` matching events. A card matches on `entity_id` or a
+  payload `card_id` / `from_card` / `to_card`, which covers card, attention, check,
+  work_report and action events (own id or `data.card_id`), comments (`data.card_id`) and
+  relations (either end). `comment.deleted` and `relation.deleted` carry no card id, so a
+  card-filtered feed cannot return them.
+
 ## 2026-09-25 — the situation page says what a card waits for, from the record rather than prose
 
 - **Held on another card** (`750884f`, `fac0ede`): a card whose `blocked_by` card is unfinished

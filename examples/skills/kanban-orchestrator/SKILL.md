@@ -164,7 +164,7 @@ You administer it — workers only follow it.
 - `init_board(board_id, name?, preset?, id_scheme?, anonymous_writes?)` — Onboard a NEW board pre-seeded from a preset — columns + a matching workflow, built
 - `list_boards()` — List all boards.
 - `list_cards(board_id, include_archived?, fields?)` — List a board's cards. Archived cards are hidden unless include_archived=true
-- `list_changes(since?, limit?)` — Change feed: every recorded write after cursor `since` (audit trail + sync).
+- `list_changes(since?, limit?, card_id?)` — Change feed: every recorded write after cursor `since` (audit trail + sync).
 - `list_columns(board_id)` — List a board's columns (name, order, semantic category, wip_limit).
 - `list_comments(card_id, limit?)` — List a card's comments, oldest first.
 - `list_flows()` — Every board's workflow — the allowed column->column moves (by column id) that
