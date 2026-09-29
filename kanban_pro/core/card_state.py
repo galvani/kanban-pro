@@ -19,6 +19,7 @@ from kanban_pro.core.work_report import _NOTHING_NEEDED
 from kanban_pro.domain import Board, Card, CheckStatus, Column, ColumnCategory
 
 ATTENTION_KEY = "kanban_pro.attention"
+ATTENTION_HELD_KEY = "kanban_pro.attention_held"
 
 STATES: tuple[str, ...] = (
     "done",
@@ -278,7 +279,10 @@ def _out(
     }
 
 
-def _note(att: Mapping[str, Any] | None) -> str:
+def _note(att: Mapping[str, Any] | None, held: object = None) -> str:
+    if att and str(att.get("severity") or "block") == "block":
+        rows = [h for h in held if isinstance(h, dict)] if isinstance(held, list) else []
+        att = rows[-1] if rows else None
     if not att or str(att.get("severity") or "block") == "block":
         return ""
     reason = _clip(str(att.get("reason") or ""), 200)
@@ -325,7 +329,7 @@ def card_state(
     raw_att = ext.get(ATTENTION_KEY)
     att: Mapping[str, Any] | None = raw_att if isinstance(raw_att, dict) else None
     blocking_flag = att is not None and str(att.get("severity") or "block") == "block"
-    note = _note(att)
+    note = _note(att, ext.get(ATTENTION_HELD_KEY))
     column, column_id = placement_on(card, board)
     key = lane_key(column, column_id)
     lane = column.name if column else key
@@ -385,7 +389,7 @@ def card_state(
             "needs_you",
             f"Resolve: {_clip(str(att.get('reason') or 'the flag on this card'))}",
             "jan",
-            "",
+            note,
             {"kind": "flag"},
         )
     if draft := _pending_draft(report):
@@ -480,7 +484,7 @@ def card_state(
             "waiting_person",
             _waiting_sentence(on, since, _clip(str(att.get("reason") or ""))),
             on,
-            "",
+            note,
         )
     if (
         key == "estimate"
@@ -572,7 +576,7 @@ def card_state(
             f"Stopped on verde's own plumbing: {_clip(str(att.get('reason') or ''))}. "
             "Nothing for you.",
             "verde",
-            "",
+            note,
         )
 
     # 10 stuck — always names the fix
@@ -601,7 +605,7 @@ def card_state(
             "waiting_person",
             _waiting_sentence(on, since, _clip(str(att.get("reason") or ""))),
             on,
-            "",
+            note,
         )
     if key == "estimate" and estimate_ok is CheckStatus.PASSED:
         return _out(

@@ -57,7 +57,7 @@ from kanban_pro.auth import (
 from kanban_pro.config import ACTOR_ENV, PROFILE_ENV, build_backend, prefs_path
 from kanban_pro.core import worklog as worklog_core
 from kanban_pro.core import worklog_jira
-from kanban_pro.core.recording import ATTENTION_EXT_KEY
+from kanban_pro.core.recording import ATTENTION_EXT_KEY, ATTENTION_HELD_EXT_KEY
 from kanban_pro.core.spend import BoardSpendRow, CardSpend, board_spend, card_spend_with_progress
 from kanban_pro.core.spend import history_path as spend_history_path
 from kanban_pro.core.work_report import (
@@ -2051,6 +2051,8 @@ def create_app(
         patch_ext: dict[str, object] = {"work": work}
         if "kanban_pro.attention" in ext:
             patch_ext["kanban_pro.attention"] = None
+        if ATTENTION_HELD_EXT_KEY in ext:
+            patch_ext[ATTENTION_HELD_EXT_KEY] = None
         card = await be.update_card(card_id, CardPatch(ext=patch_ext))
         if core.unwrap(be, core.RecordingBackend):
             resolution = body.resolution or "retry requested from UI"

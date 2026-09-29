@@ -300,6 +300,34 @@ def test_a_machinery_warn_is_a_note_not_plumbing() -> None:
     assert got["note"]
 
 
+def _held(*reasons: str) -> list[dict[str, Any]]:
+    return [{"reason": r, "severity": "warn", "kind": "work", "for": None} for r in reasons]
+
+
+@pytest.mark.parametrize(
+    ("lane", "flag_for", "kind", "state"),
+    [
+        ("blocked", "agent:verde", "work", "waiting_person"),
+        ("running", "human:jan", "work", "needs_you"),
+        ("running", "human:ivo", "work", "waiting_person"),
+        ("todo", "agent:verde", "machinery", "plumbing"),
+    ],
+)
+def test_a_block_keeps_its_state_and_shows_the_newest_held_warn_as_its_note(
+    lane: str, flag_for: str, kind: str, state: str
+) -> None:
+    ext = _flag("block", kind=kind, **{"for": flag_for})
+    ext["kanban_pro.attention_held"] = _held("an older warning", "MR !1731 shows no commit")
+    got = _state(_card(lane, ext=ext))
+    assert got["state"] == state
+    assert got["note"] == "Warn: MR !1731 shows no commit"
+
+
+def test_a_block_with_nothing_held_has_no_note() -> None:
+    got = _state(_card("blocked", ext=_flag("block", **{"for": "agent:verde"})))
+    assert got["note"] == ""
+
+
 def test_request_changes_is_sent_back_not_unverified() -> None:
     card = _card(
         "ready",

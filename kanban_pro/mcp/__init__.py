@@ -1510,6 +1510,10 @@ async def raise_attention(
     Do not use warn/info for something you actually need answered: nobody is required to
     act on them, and the card will move on without you.
 
+    A card shows one flag and the newest wins, but a warn/info never replaces a standing
+    block: it is kept beside it (`ext["kanban_pro.attention_held"]`, shown as the card's
+    note) and the call still succeeds. Clearing the block brings the newest kept flag back.
+
     `kind` decides WHO the flag is for:
       work       (default) a decision about the task that only a person can make.
       machinery  verde's own plumbing — provisioning, worktrees, gates, budgets, caps, a
@@ -1524,7 +1528,8 @@ async def raise_attention(
 @mcp.tool(annotations=_WRITE, structured_output=False)
 async def clear_attention(card_id: str, resolution: str | None = None) -> dict[str, Any]:
     """Clear a card's attention flag (question answered / decision made). Put the
-    answer in a comment; `resolution` is a one-liner for the event stream."""
+    answer in a comment; `resolution` is a one-liner for the event stream. A warn/info
+    kept behind a cleared block becomes the card's flag."""
     backend = await _get_backend()
     return _card_receipt(await _call(_recording(backend).clear_attention(card_id, resolution)))
 
@@ -1855,6 +1860,8 @@ async def domain_resource() -> str:
     | ``kanban_pro.attention`` | attention signal | ``{reason, raised_by, for, severity, kind}`` |
     | | | severity: ``block`` (default — HALTS the card) / ``warn`` / ``info``; absent = ``block`` |
     | | | kind: ``work`` (default, Jan's lane) / ``machinery`` (verde's maintainer); absent=work |
+    | ``kanban_pro.attention_held`` | attention signal | warn/info flags raised under a block |
+    | | | oldest first; clearing the block promotes the newest |
     | ``kanban_pro.migrated_from`` | migration | provenance ``\"<profile>/<board-id>\"`` |
     | ``hermes`` | hermes adapter | backend-specific fields |
     | ``work`` | kanban-dispatcher | ``{log, attempts, quota_hits, retry_at}`` |

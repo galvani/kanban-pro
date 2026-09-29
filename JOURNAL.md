@@ -1,5 +1,27 @@
 # kanban-pro — Journal
 
+## 2026-09-29 — a warn never silently replaces a block
+
+A card holds one attention flag and the latest `raise_attention` wins. On an airstop card a
+block for verde ("all checks passed, close it") was replaced thirteen minutes later by a `warn`
+from verde-wake's MR-evidence drain, and verde never saw the request. A lower severity
+overwriting a higher one loses the thing that stops the work.
+
+- **`RecordingBackend.raise_attention`**: when the card's flag is a `block` and the new one is
+  `warn`/`info`, the block stays in `kanban_pro.attention` and the new flag is appended to
+  `kanban_pro.attention_held` (oldest first, a repeat of the same reason/for/kind/severity
+  replaces its earlier copy, capped at `ATTENTION_HELD_MAX` = 10). The call succeeds, so a
+  sweep does not error-loop, and the `attention.raised` event carries `held: true`. A block over
+  a block still replaces it (latest wins). A block over a warn/info holds the warn the same way
+  instead of dropping it.
+- **`clear_attention`** promotes the newest held flag to be the card's flag (the event carries
+  `promoted: <reason>`); with nothing held it removes the flag as before. Arriving in an
+  auto-clear lane and the UI's Retry drop the held list too: those mean nobody is waiting.
+- The primary flag keeps its single-dict shape, so every reader of it (board.html, retention,
+  work_report's answer-retracts-the-ask, verde's wake and why) is unchanged. `card_state`
+  shows the newest held flag as the `note` under a block, including the needs-you,
+  waiting-on-someone and plumbing states that used to pass an empty note.
+
 ## 2026-09-29 — an open ask to Jan carries its context, or the board refuses it
 
 Jan, reading his "needs you" items: *"i cannot make decisions to question without context"*. A

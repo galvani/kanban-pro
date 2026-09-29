@@ -196,6 +196,7 @@ async def _retry_endpoint_moves_card_to_ready() -> None:
             ext={
                 "work": {"attempts": 2, "retry_at": 123},
                 "kanban_pro.attention": {"reason": "needs answers"},
+                "kanban_pro.attention_held": [{"reason": "a warning", "severity": "warn"}],
             },
         )
     )
@@ -208,6 +209,7 @@ async def _retry_endpoint_moves_card_to_ready() -> None:
         moved = res.json()
         assert moved["placements"][0]["column_id"] == board.columns[0].id
         assert "kanban_pro.attention" not in moved["ext"]
+        assert "kanban_pro.attention_held" not in moved["ext"]
         assert moved["ext"]["work"] == {}
 
 

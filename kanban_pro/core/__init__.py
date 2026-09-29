@@ -37,6 +37,7 @@ from kanban_pro.core.prefs import InvalidPrefKey, PrefsStore, PrefValueTooLarge
 from kanban_pro.core.recording import (
     ATTENTION_DEFAULT_SEVERITY,
     ATTENTION_EXT_KEY,
+    ATTENTION_HELD_EXT_KEY,
     ATTENTION_SEVERITIES,
     RecordingBackend,
     attention_blocks,
@@ -70,6 +71,7 @@ __all__ = [
     "warn_collisions",
     "ATTENTION_DEFAULT_SEVERITY",
     "ATTENTION_EXT_KEY",
+    "ATTENTION_HELD_EXT_KEY",
     "ATTENTION_SEVERITIES",
     "HUMAN_GATES_EXT_KEY",
     "HUMAN_GATES_RELAY_EXT_KEY",

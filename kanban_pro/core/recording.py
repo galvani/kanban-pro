@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
+from typing import Any
 
 from kanban_pro.core.changelog import ChangeEvent, ChangeLog
 from kanban_pro.core.protected import enforce_hold, refuse_held_role, refuse_protected_fields
@@ -58,6 +59,13 @@ ATTENTION_EXT_KEY = "kanban_pro.attention"
 #: how loudly an attention flag speaks. Only `block` stops the work; see raise_attention.
 ATTENTION_SEVERITIES = frozenset({"block", "warn", "info"})
 
+#: warn/info flags raised while a `block` stands, oldest first. The block keeps
+#: `ATTENTION_EXT_KEY`; clearing it promotes the newest of these.
+ATTENTION_HELD_EXT_KEY = "kanban_pro.attention_held"
+
+#: how many held flags a card keeps; the oldest drop first.
+ATTENTION_HELD_MAX = 10
+
 #: what a flag with no `severity` means. Flags raised before severity existed carry none,
 #: and they were all blocking — so an absent severity must keep blocking, or a card that
 #: was waiting for a human would silently start flowing again on upgrade.
@@ -78,6 +86,13 @@ def attention_blocks(card_ext: dict[str, object]) -> bool:
     if not isinstance(flag, dict):
         return False
     return bool(flag.get("severity", ATTENTION_DEFAULT_SEVERITY) == "block")
+
+
+def _hold(held: list[dict[str, Any]], flag: dict[str, Any]) -> list[dict[str, Any]]:
+    """`held` with `flag` appended last, replacing an earlier one that says the same thing."""
+    same = ("reason", "for", "kind", "severity")
+    kept = [h for h in held if any(h.get(k) != flag.get(k) for k in same)]
+    return [*kept, flag][-ATTENTION_HELD_MAX:]
 
 
 def auto_clear_columns(board: Board) -> list[str]:
@@ -210,6 +225,11 @@ class RecordingBackend:
                        a refused board move, a crashed run. Reaches whoever maintains verde,
                        never Jan's own lane.
 
+        A card shows ONE flag, and a newer flag replaces it — except that a `warn`/`info`
+        never replaces a standing `block`. It is kept under `ATTENTION_HELD_EXT_KEY` instead
+        and the call still succeeds; a `block` arriving over a `warn`/`info` holds that one
+        the same way. Clearing the block promotes the newest held flag.
+
         A `block` flag may NOT be raised on a card resting in an `auto_clear_attention_columns`
         lane — see `_refuse_blocking_in_resting_lane`.
         """
@@ -221,6 +241,10 @@ class RecordingBackend:
             raise Conflict(f"kind must be one of {sorted(ATTENTION_KINDS)}, got {kind!r}")
         if severity == "block":
             await self._refuse_blocking_in_resting_lane(card_id)
+        ext = (await self._inner.get_card(card_id)).ext or {}
+        current = ext.get(ATTENTION_EXT_KEY)
+        raw_held = ext.get(ATTENTION_HELD_EXT_KEY)
+        held = [h for h in raw_held if isinstance(h, dict)] if isinstance(raw_held, list) else []
         flag = {
             "reason": reason,
             "raised_by": self.actor,
@@ -229,7 +253,13 @@ class RecordingBackend:
             "kind": kind,
             "raised_at": datetime.now(UTC).isoformat(timespec="seconds"),
         }
-        card = await self._inner.update_card(card_id, CardPatch(ext={ATTENTION_EXT_KEY: flag}))
+        patch: dict[str, object] = {ATTENTION_EXT_KEY: flag}
+        kept = severity != "block" and attention_blocks(ext)
+        if kept:
+            patch = {ATTENTION_HELD_EXT_KEY: _hold(held, flag)}
+        elif severity == "block" and isinstance(current, dict) and not attention_blocks(ext):
+            patch[ATTENTION_HELD_EXT_KEY] = _hold(held, current)
+        card = await self._inner.update_card(card_id, CardPatch(ext=patch))
         await self._record(
             "attention",
             card_id,
@@ -238,6 +268,7 @@ class RecordingBackend:
             for_actor=for_actor,
             severity=severity,
             kind=kind,
+            held=True if kept else None,
         )
         return card
 
@@ -275,19 +306,29 @@ class RecordingBackend:
             )
 
     async def clear_attention(self, card_id: str, resolution: str | None = None) -> Card:
-        """Clear the flag (question answered / decision made).
+        """Clear the flag (question answered / decision made). A flag held behind it takes
+        its place, newest first.
 
         Refused for a non-human actor while the card rests in a human-gate column, unless the
         board names the actor as a relay — see `core/human_gates.py`.
         """
-        await refuse_agent_closing(
-            self._inner, await self._inner.get_card(card_id), self.actor, what="clear_attention"
-        )
-        card = await self._inner.update_card(
+        current = await self._inner.get_card(card_id)
+        await refuse_agent_closing(self._inner, current, self.actor, what="clear_attention")
+        raw_held = (current.ext or {}).get(ATTENTION_HELD_EXT_KEY)
+        held = [h for h in raw_held if isinstance(h, dict)] if isinstance(raw_held, list) else []
+        patch: dict[str, object] = {ATTENTION_EXT_KEY: None}  # None removes the key (Q17)
+        if held:
+            patch = {ATTENTION_EXT_KEY: held[-1], ATTENTION_HELD_EXT_KEY: held[:-1] or None}
+        elif ATTENTION_HELD_EXT_KEY in (current.ext or {}):
+            patch[ATTENTION_HELD_EXT_KEY] = None
+        card = await self._inner.update_card(card_id, CardPatch(ext=patch))
+        await self._record(
+            "attention",
             card_id,
-            CardPatch(ext={ATTENTION_EXT_KEY: None}),  # None removes the key (Q17)
+            "cleared",
+            resolution=resolution,
+            promoted=str(held[-1].get("reason") or "") if held else None,
         )
-        await self._record("attention", card_id, "cleared", resolution=resolution)
         return card
 
     def _matches_actor(self, assignees: list[str], wanted: str) -> bool:
@@ -543,7 +584,14 @@ class RecordingBackend:
         # ── auto-clear attention on certain columns (per-board config) ──────
         try:
             board = await self._inner.get_board(to_board_id)
-            if to_column_id in auto_clear_columns(board) and ATTENTION_EXT_KEY in (moved.ext or {}):
+            flags = moved.ext or {}
+            if to_column_id in auto_clear_columns(board) and (
+                ATTENTION_EXT_KEY in flags or ATTENTION_HELD_EXT_KEY in flags
+            ):
+                if ATTENTION_HELD_EXT_KEY in flags:
+                    await self._inner.update_card(
+                        card_id, CardPatch(ext={ATTENTION_HELD_EXT_KEY: None})
+                    )
                 await self.clear_attention(card_id, resolution=f"moved to {to_column_id}")
         except Exception:
             pass  # best-effort; never fail a move because auto-clear broke
