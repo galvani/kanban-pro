@@ -65,6 +65,10 @@ from kanban_pro.config import (
     poll_state_path,
 )
 from kanban_pro.core.actor_policy import ANONYMOUS_WRITES_EXT_KEY
+from kanban_pro.core.attachments import add_file_from_path as _add_file_from_path
+from kanban_pro.core.attachments import add_link as _add_link
+from kanban_pro.core.attachments import read_attachment_text as _read_attachment_text
+from kanban_pro.core.attachments import remove_attachment as _remove_attachment
 from kanban_pro.core.checks import (
     declare_checks as _declare_checks,
 )
@@ -97,6 +101,7 @@ from kanban_pro.core.work_report import (
     record_work_report as _record_work_report,
 )
 from kanban_pro.domain import (
+    Attachment,
     Board,
     BoardFlow,
     BoardPatch,
@@ -109,7 +114,7 @@ from kanban_pro.domain import (
     Placement,
     Relation,
 )
-from kanban_pro.ports import KanbanError, NotFound, NotSupported, Unauthorized
+from kanban_pro.ports import Conflict, KanbanError, NotFound, NotSupported, Unauthorized
 
 logger = logging.getLogger("kanban_pro.mcp")
 
@@ -277,7 +282,7 @@ class _Surface:
 
     `tools=None` means the full surface (everything registered at import). Applied in `main()`
     at startup, so the import-time instance — what the UI, the tool-ref generator and the
-    tool-count test read — always stays the full 51-tool set regardless of this."""
+    tool-count test read — always stays the full tool set regardless of this."""
 
     tools: frozenset[str] | None
     instructions: str
@@ -290,6 +295,8 @@ WORKER_TOOLS: frozenset[str] = frozenset(
     {
         "list_work",
         "get_card",
+        "read_attachment",
+        "add_attachment",
         # The reviewer and the scribe are the two roles that must read a card WHOLE, and they
         # are the two that meet the biggest cards. Without these, a card over the bridge's
         # preview limit is unreadable to the agent whose job is reading it.
@@ -421,7 +428,7 @@ def _apply_surface(name: str) -> None:
     Called from `main()` at startup, before the server runs. It mutates the module-level
     `mcp` instance only for THIS process, so a server launched with `--surface worker` exposes
     the worker tool set and a short worker instructions, while the import-time instance that the
-    UI, the tool-ref generator and the tool-count test read stays the full 51-tool set. That is
+    UI, the tool-ref generator and the tool-count test read stays the full tool set. That is
     what keeps a lite server from drifting the generated docs or the suite.
 
     It rebuilds the live tool map from the import-time snapshot (original objects, original
@@ -708,7 +715,8 @@ async def update_card(card_id: str, patch: CardPatch) -> dict[str, Any]:
 
     NOT for the work report: a patch carrying `ext.work_report` is REFUSED (use
     `record_work_report`, which upserts one section at a time). Nor for `checks` — declare with
-    `declare_checks`, record with `record_check_result`, remove with `retract_check`.
+    `declare_checks`, record with `record_check_result`, remove with `retract_check`. Nor for
+    `attachments` — use `add_attachment` / `remove_attachment`.
 
     Both refusals live in `core/protected.py`, below every interface — they used to live here,
     and the REST route walked straight around them (audit 2026-07-18 §1.1).
@@ -1215,6 +1223,56 @@ async def copy_card(
     )
 
 
+@mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
+async def add_attachment(
+    card_id: str,
+    url: str | None = None,
+    file_path: str | None = None,
+    title: str | None = None,
+) -> Attachment:
+    """Attach a link (`url`) or a file (`file_path`) to a card — exactly one of the two.
+
+    A card has ONE attachment list: links and stored files are the same kind of entry, and every
+    entry has a `url` (for a file, the board server's download route). A file entry also carries
+    `file: {name, size, content_type, sha256, text, extractor}`; `text: true` means
+    `read_attachment` returns a readable rendition (PDFs, plain text and Markdown get one).
+
+    `file_path` is read by the kanban-pro server process, so it must be a path THAT process can
+    see, under a directory the server allows. Adding the same url, or the same file under the
+    same name, again returns the existing entry.
+
+    Returns the attachment entry. Remove one with `remove_attachment`; `update_card` never
+    writes this list.
+    """
+    if (url is None) == (file_path is None):
+        raise ToolError(f"{Conflict.code}: pass exactly one of `url` or `file_path`")
+    backend = await _get_backend()
+    if url is not None:
+        return await _call(_add_link(backend, card_id, url, title))
+    assert file_path is not None
+    return await _call(_add_file_from_path(backend, card_id, file_path, title))
+
+
+@mcp.tool(annotations=_DESTRUCTIVE, structured_output=False)
+async def remove_attachment(card_id: str, attachment_id: str) -> Attachment:
+    """Detach one attachment (link or file) from a card by its id. Returns the removed entry."""
+    return await _call(_remove_attachment(await _get_backend(), card_id, attachment_id))
+
+
+@mcp.tool(annotations=_RO, structured_output=False)
+async def read_attachment(card_id: str, attachment_id: str, max_chars: int | None = None) -> str:
+    """The text of a stored file attachment (a PDF's extracted text, a Markdown or text file).
+
+    Only entries whose `file.text` is true have one; the entry's `file.extractor` names what
+    produced it. Long text is cut at `max_chars` (default: the server's cap) with a closing line
+    saying how much was cut. The rendition is extracted text — layout, images and scanned pages
+    are not in it; the file itself stays the source of record.
+    """
+    return await _call(
+        _read_attachment_text(await _get_backend(), card_id, attachment_id, max_chars)
+    )
+
+
 @mcp.tool(annotations=_WRITE, structured_output=False)
 async def remove_placement(card_id: str, board_id: str) -> dict[str, Any]:
     """Take a card off one board (its other placements stay). The last placement can't
@@ -1615,7 +1673,8 @@ async def event_schema_resource() -> str:
                 "seq": "int — feed cursor, monotonically increasing",
                 "ts": "iso8601 — when the write happened",
                 "actor": "str — convention kind:name (agent:prepare, human:jan, …)",
-                "entity": "str — board | column | card | comment | relation | attention",
+                "entity": "str — board | column | card | comment | relation | attention"
+                " | attachment | check | work_report",
                 "entity_id": "str — the affected resource (task id, comment id, …)",
                 "op": "str — created | updated | moved | archived | unarchived | deleted"
                 " | added | removed | raised | cleared",
@@ -1631,6 +1690,17 @@ async def event_schema_resource() -> str:
                 "card.unarchived": {"data_keys": []},
                 "comment.added": {"data_keys": ["card_id", "author"]},
                 "relation.added": {"data_keys": ["kind", "from_card", "to_card"]},
+                "attachment.added": {
+                    "data_keys": [
+                        "card_id",
+                        "attachment_id",
+                        "kind (link|file)",
+                        "url",
+                        "title",
+                        "name, size, sha256 (file only)",
+                    ]
+                },
+                "attachment.removed": {"data_keys": ["same as attachment.added"]},
                 "attention.raised": {
                     "data_keys": [
                         "reason",
@@ -1881,7 +1951,11 @@ async def domain_resource() -> str:
                 "assignees": "list[str] — user/profile ids (e.g. agent:prepare)",
                 "labels": "list[str] — label ids (board-scoped)",
                 "checklists": "list[{id, title, items: [{text, done}]}]",
-                "attachments": "list[{url, title}] — link-only",
+                "attachments": (
+                    "list[{id, url, title, file}] — links and stored files in one list; `file` "
+                    "is set only on a stored file: {name, size, content_type, sha256, text, "
+                    "extractor}. Write with add_attachment / remove_attachment, never update_card"
+                ),
                 "archived": "bool — soft-delete (archive first, then delete)",
                 "created_at": "iso8601|null",
                 "updated_at": "iso8601|null",

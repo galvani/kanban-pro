@@ -265,6 +265,39 @@ sibling of `default` — under `default` it is ignored without a word, and the s
 as a small grey bubble on the first screenshot. Seen at 1440 px; at 400 px the whole card
 dialog is clipped on the left, which predates this and is not the chat's.
 
+## 2026-09-25 — attachments: links and files in one list, and text an agent can read
+
+Jan asked for attachments with a UI, merged with the link attachments cards already carry.
+One list, two shapes: a link has no `file`; a stored file has `file: {name, size,
+content_type, sha256, text, extractor}` and a `url` pointing at the server's own download
+route. That url is the merge: board.html, copy.py, verde's `wake/rules.py` and every other
+reader of `attachments[].url` keep working with no special case, and the Jira `/browse/`
+link cards are born with stays exactly as it was.
+
+Writes go through `core/attachments.py` only. `update_card` refuses `attachments` in
+`core/protected.py`, beside the checks and work-report guards, because the tempting design —
+add the field to the patch — lets a client holding a stale card wipe every file added since.
+`create_card` refuses a stored-file entry for the same reason in the other direction: the
+entry is minted by the upload that stored the bytes, never supplied whole.
+
+Blobs are content-addressed and live beside the db (`kanban.db` → `kanban-attachments/`).
+That settles copy and remove together: a copy shares the blob, so removing an entry cannot
+delete bytes another card still points at, and nothing reclaims orphaned blobs yet. A write
+the scope refuses discards a blob it had just stored, so a read-only key cannot fill the disk.
+
+Text renditions came from a live failure mid-build: a worker handed a PDF could not read it —
+no PDF input on its model, a locked shell — and asked Jan to paste the page. PDFs go through
+`pdftotext -layout`, then `pypdf`; text and Markdown are their own rendition. A scanned PDF
+records `extractor: none` rather than an empty text, so `get_card` says what is readable
+before anyone tries. `read_attachment` is on the worker surface for that reason.
+
+`add_attachment(file_path=…)` makes the server read a path, and the server runs as Jan on the
+host while some agents run in cages. Unfenced, it would let a caged agent read any host file
+onto a card and back out through `read_attachment`. So it is off unless
+`$KANBAN_PRO_ATTACHMENT_ROOTS` names the directories it may read, checked after resolving
+symlinks. Downloads carry `CSP: sandbox` and serve only PDFs, raster images and plain text
+inline, because a stored HTML file would otherwise run in the board's own origin.
+
 ## 2026-09-23 — a worklog view: what Jan owes Jira, per ticket
 
 Jan asked for day-by-day "logged vs logged to Jira". It is built per ticket instead, with

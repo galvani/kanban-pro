@@ -17,6 +17,7 @@ from kanban_pro.core.actor_policy import (
 )
 from kanban_pro.core.addressing import GRANTABLE_OPERATIONS
 from kanban_pro.core.augment import AugmentingBackend, fulfilments
+from kanban_pro.core.blobs import BlobStore
 from kanban_pro.core.board_scope import BoardScopeBackend, ScopedChangeLog, ScopeViolation
 from kanban_pro.core.card_links import URL_EXT_KEY, CardLinks, card_url, ui_base
 from kanban_pro.core.changelog import ChangeEvent, ChangeLog, WaitResult
@@ -77,6 +78,7 @@ __all__ = [
     "HUMAN_GATES_RELAY_EXT_KEY",
     "AugmentingBackend",
     "ChangeEvent",
+    "BlobStore",
     "ChangeLog",
     "Claim",
     "ClaimStore",

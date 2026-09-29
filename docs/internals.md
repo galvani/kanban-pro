@@ -17,7 +17,7 @@ Every interface calls `core/`. Nothing calls an adapter directly. That is what m
 guards and the audit trail unbypassable.
 
 ```
-mcp/  ──┐                            (51 tools + 9 kanban:// resources)
+mcp/  ──┐                            (55 tools + 9 kanban:// resources)
 api/  ──┼──▶  ActorPolicyBackend     outermost: an unidentified connection may read,
 cli/  ──┘         │                  but its writes are refused (default-deny)
  (🔜)             ▼
@@ -144,7 +144,7 @@ process* (a different harness, the UI, the dispatcher) never fires this process'
 `wait_since` caps each internal wait at `min(2.0, remaining)` and re-queries. That is the
 entire explanation for the "~2s for foreign writes" you see in the docs.
 
-**The 26 event kinds** — this is the complete set a consumer can ever see:
+**The 28 event kinds** — this is the complete set a consumer can ever see:
 
 ```
 board.created  board.updated  board.deleted
@@ -157,7 +157,12 @@ relation.added relation.deleted
 attention.raised attention.cleared
 work_report.updated
 check.declared check.resolved check.retracted
+attachment.added attachment.removed
 ```
+
+`attachment.*` rows carry `card_id`, `attachment_id`, `kind` (`link`/`file`), `url`, `title`,
+and for a file `name`, `size`, `sha256` — enough to see what was attached or dropped without
+the card.
 
 The three `check.*` kinds are the audit trail of the verification contract (`core/checks.py`):
 who said what must be proven, who claimed to have proven it and with what evidence, and — the

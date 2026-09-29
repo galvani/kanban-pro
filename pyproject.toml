@@ -19,6 +19,8 @@ dependencies = [
     # because uvx resolves from this metadata and never sees uv.lock.
     "mcp>=1.28.1,<2",
     "pyyaml>=6.0.3",
+    "pypdf>=6.19.0",
+    "python-multipart>=0.0.32",
 ]
 
 [dependency-groups]

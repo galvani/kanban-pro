@@ -241,6 +241,8 @@ the [configuration guide](docs/configuration.md) covers each in full.
 | Who is writing | `--actor <kind:name>` / `KANBAN_PRO_ACTOR` | none — **required for writes** (per-board opt-out: `ext["anonymous_writes"] = "allow"`) |
 | Where the board lives | `KANBAN_PRO_DB` | `~/.local/share/kanban-pro/kanban.db` |
 | Where the board UI answers | `KANBAN_PRO_UI_URL` | unset — cards carry no link |
+| Where `add_attachment(file_path=…)` may read | `KANBAN_PRO_ATTACHMENT_ROOTS` (`:`-separated) | unset — only UI/REST uploads |
+| Attachment size / text caps | `KANBAN_PRO_ATTACHMENT_MAX_BYTES` / `KANBAN_PRO_ATTACHMENT_TEXT_MAX` | 25 MiB / 100 000 chars |
 | What a card id looks like | `board.id_scheme` (per board) | `short:6` — 6 readable chars |
 | Which moves are legal | `set_flow` / `set_transitions` (per board) | none — free movement |
 | Who may connect at all | `--keys [file]` / `KANBAN_PRO_KEYS` (HTTP only) | off — no authentication |
@@ -573,7 +575,7 @@ suite (native, memory, hermes, and a Jira adapter, whitelisted per project, writ
 nothing but a comment or a new issue and only where a route allows it),
 per-board routing so several of them share one process and one change-log, per-operation
 ACL on top of board scope, the augmenting layer (WIP enforcement, comments/relations
-polyfill, honest capability reporting), the MCP server (51 tools + 9 resources), actor
+polyfill, honest capability reporting), the MCP server (55 tools + 9 resources), actor
 identity + the append-only change-log with both the `list_changes` pull feed and the
 `wait_changes` long-poll, the state machine engine (per-board transitions, inline
 per-card machines, free-roam, audited force), structured work reports with

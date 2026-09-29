@@ -26,11 +26,13 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import (
     HTMLResponse,
     JSONResponse,
+    PlainTextResponse,
     RedirectResponse,
     StreamingResponse,
 )
@@ -55,6 +57,7 @@ from kanban_pro.auth import (
     default_keys_path,
 )
 from kanban_pro.config import ACTOR_ENV, PROFILE_ENV, build_backend, prefs_path
+from kanban_pro.core import attachments as attachments_core
 from kanban_pro.core import worklog as worklog_core
 from kanban_pro.core import worklog_jira
 from kanban_pro.core.recording import ATTENTION_EXT_KEY, ATTENTION_HELD_EXT_KEY
@@ -67,7 +70,7 @@ from kanban_pro.core.work_report import (
     open_questions,
     record_work_report,
 )
-from kanban_pro.domain import Board, Card, CardPatch, Comment, RelationKind
+from kanban_pro.domain import Attachment, Board, Card, CardPatch, Comment, RelationKind
 from kanban_pro.ports import Conflict, KanbanBackend, KanbanError, NotFound, NotSupported
 from kanban_pro.rpc import STATUS_BY_CODE, RpcRequest, encode_result, invoke, service_operations
 
@@ -661,6 +664,26 @@ class MoveRequest(BaseModel):
 class CommentRequest(BaseModel):
     body: str
     author: str | None = None  # defaults to the server's actor
+
+
+class LinkRequest(BaseModel):
+    url: str
+    title: str | None = None
+
+
+#: served inline; anything else downloads, so a stored HTML or SVG never runs in the board's origin
+_INLINE_TYPES = frozenset(
+    {"application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "text/plain"}
+)
+
+
+def _download_headers(name: str, content_type: str | None) -> dict[str, str]:
+    disposition = "inline" if content_type in _INLINE_TYPES else "attachment"
+    return {
+        "Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(name, safe='')}",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "sandbox",
+    }
 
 
 class ChatSendRequest(BaseModel):
@@ -1524,6 +1547,50 @@ def create_app(
     async def update_card_api(card_id: str, patch: CardPatch) -> Card:
         be = await _backend()
         return await be.update_card(card_id, patch)
+
+    @app.post("/api/cards/{card_id}/attachments")
+    async def add_link_attachment(card_id: str, body: LinkRequest) -> Attachment:
+        return await attachments_core.add_link(await _backend(), card_id, body.url, body.title)
+
+    @app.post("/api/cards/{card_id}/attachments/upload")
+    async def upload_attachment(
+        card_id: str,
+        file: UploadFile = File(...),  # noqa: B008
+        title: str | None = Form(None),  # noqa: B008
+    ) -> Attachment:
+        cap = attachments_core.max_upload_bytes()
+        data = await file.read(cap + 1)
+        if len(data) > cap:
+            raise HTTPException(
+                status_code=413,
+                detail=f"file is over the attachment limit of {cap} bytes "
+                f"({attachments_core.MAX_BYTES_ENV} sets it)",
+            )
+        return await attachments_core.add_file(
+            await _backend(), card_id, data, file.filename, file.content_type, title
+        )
+
+    @app.delete("/api/cards/{card_id}/attachments/{attachment_id}")
+    async def delete_attachment(card_id: str, attachment_id: str) -> Attachment:
+        return await attachments_core.remove_attachment(await _backend(), card_id, attachment_id)
+
+    @app.get("/api/cards/{card_id}/attachments/{attachment_id}")
+    async def download_attachment(card_id: str, attachment_id: str) -> Response:
+        meta, data = await attachments_core.file_of(await _backend(), card_id, attachment_id)
+        return Response(
+            content=data,
+            media_type=meta.content_type or "application/octet-stream",
+            headers=_download_headers(meta.name, meta.content_type),
+        )
+
+    @app.get("/api/cards/{card_id}/attachments/{attachment_id}/text")
+    async def attachment_text(
+        card_id: str, attachment_id: str, max_chars: int | None = None
+    ) -> PlainTextResponse:
+        text = await attachments_core.read_attachment_text(
+            await _backend(), card_id, attachment_id, max_chars
+        )
+        return PlainTextResponse(text)
 
     @app.get("/api/cards/{card_id}/transitions")
     async def card_transitions(card_id: str, board_id: str | None = None) -> core.TransitionInfo:

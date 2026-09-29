@@ -43,6 +43,7 @@ __all__ = [
     "internal_write",
     "is_human",
     "refuse_held_role",
+    "refuse_forged_files",
     "refuse_malformed_ext",
     "refuse_protected_fields",
 ]
@@ -83,6 +84,13 @@ def refuse_protected_fields(patch: CardPatch) -> None:
             "worker's job), remove one with retract_check (reasoned + audited)."
         )
 
+    if patch.attachments is not None:
+        raise Conflict(
+            "update_card may not write `attachments` — it would REPLACE the whole list, so a "
+            "caller holding a stale copy would drop every link and file added since. Use "
+            "add_attachment (a link or a file) and remove_attachment (one entry by id)."
+        )
+
     if patch.ext is not None and WORK_REPORT_EXT_KEY in patch.ext:
         # `ext` merges at the TOP LEVEL only, so this patch would REPLACE the whole report — every
         # section already filed, deleted. A builder did exactly that on 2026-07-13: it stamped its
@@ -96,6 +104,18 @@ def refuse_protected_fields(patch: CardPatch) -> None:
             "checks, verdict, handoff). Use record_work_report(card_id, '<section>', {...}): it "
             "upserts one section (or item) at a time and merges. update_card is for `assignees` "
             "and for other ext namespaces (ext.session, ext.work)."
+        )
+
+
+def refuse_forged_files(card: Card) -> None:
+    """A stored-file entry is minted by the upload that stored its bytes, never supplied whole."""
+    if _INTERNAL.get():
+        return
+    if any(a.file is not None for a in card.attachments):
+        raise Conflict(
+            "a card cannot be created carrying a stored-file attachment — the file entry is "
+            "written by the upload that stores its bytes. Create the card with its link "
+            "attachments, then add each file with add_attachment."
         )
 
 

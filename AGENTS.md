@@ -25,7 +25,7 @@ kanban_pro/
   adapters/   # one module per backend, each implements the port
   core/       # the one service: augmenting dispatch (adapter + overlay), dedupe,
               # change-log, the state machine, work reports
-  mcp/        # MCP server (PRIMARY interface) — 51 tools + 9 resources
+  mcp/        # MCP server (PRIMARY interface) — 55 tools + 9 resources
   api/        # FastAPI: serves the web UI (snapshot + SSE + card detail). Secondary.
   migrate.py  # kanban-pro-migrate — copy any profile into any other
   config.py   # profile selection + per-profile settings
@@ -144,3 +144,8 @@ Record notable decisions in [JOURNAL.md](JOURNAL.md) (newest-first, what + why).
   different counters. Anything that "resets" a stuck card must clear both, or the dispatcher
   re-blocks it on the very next tick (this is what made the UI's Retry button a placebo).
 - **UI prefs, the worklog draft included, live on the server (`/api/prefs`), not in the browser.** A headless browser driven against the live UI on :8747 writes into Jan's real draft; test a click-through on a copy, or remove what the run added.
+- **`Card`'s `extra="allow"` does not reach NESTED models.** A process predating `Attachment.file`
+  parses a card's attachments with the old nested class and writes them back without `file`, which
+  turns a stored file into a dead link. `Attachment` and `AttachmentFile` now allow extras too; any
+  new nested model on `Card` needs the same, and every long-lived server must restart before the
+  first file is uploaded.

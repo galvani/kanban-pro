@@ -11,9 +11,10 @@ So a copy carries the WORK STATEMENT and nothing about who was doing it or how f
 got. Copied: title, description, checklists (items reset to not-done — you want their
 definition of done, not their progress), dates, labels (remapped by NAME into the target
 board's registry, since label ids are board-scoped; unmatched labels are dropped),
-attachments. Dropped: comments, work report, attention flag, claim, assignees, `ext`, and
-the change-log. The new card mints a **fresh id from the target board's scheme** and starts
-clean.
+attachments (a stored file is shared, not duplicated: the copy's entry points at the same
+blob, which never changes). Dropped: comments, work report, attention flag, claim, assignees,
+`ext`, and the change-log. The new card mints a **fresh id from the target board's scheme**
+and starts clean.
 
 The only tie is a `duplicates` relation (the copy is the redundant one; the original is the
 one to keep) — pure metadata for traceability. Nothing propagates in either direction. If
@@ -22,9 +23,12 @@ you want propagation, you wanted `add_placement`.
 
 from __future__ import annotations
 
+from kanban_pro.core.attachments import download_url
+from kanban_pro.core.protected import internal_write
 from kanban_pro.domain import (
     Attachment,
     Card,
+    CardPatch,
     Checklist,
     ChecklistItem,
     Placement,
@@ -78,10 +82,24 @@ async def copy_card(
             )
             for cl in origin.checklists
         ],
-        attachments=[Attachment(url=a.url, title=a.title) for a in origin.attachments],
+        attachments=[Attachment(url=a.url, title=a.title, file=a.file) for a in origin.attachments],
         placements=[Placement(board_id=to_board_id, column_id=to_column_id, position=position)],
     )
-    created = await backend.create_card(copy)
+    with internal_write():
+        created = await backend.create_card(copy)
+        if any(a.file for a in created.attachments):
+            # a file's url names its card, and the copy's id exists only now
+            created = await backend.update_card(
+                created.id,
+                CardPatch(
+                    attachments=[
+                        a.model_copy(update={"url": download_url(created.id, a.id)})
+                        if a.file
+                        else a
+                        for a in created.attachments
+                    ]
+                ),
+            )
     if link:
         try:
             await backend.add_relation(

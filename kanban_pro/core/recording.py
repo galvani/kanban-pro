@@ -16,8 +16,14 @@ import asyncio
 from datetime import UTC, datetime
 from typing import Any
 
+from kanban_pro.core.blobs import BlobStore
 from kanban_pro.core.changelog import ChangeEvent, ChangeLog
-from kanban_pro.core.protected import enforce_hold, refuse_held_role, refuse_protected_fields
+from kanban_pro.core.protected import (
+    enforce_hold,
+    refuse_forged_files,
+    refuse_held_role,
+    refuse_protected_fields,
+)
 from kanban_pro.core.spend import spend_brief
 from kanban_pro.domain import (
     Board,
@@ -131,12 +137,14 @@ class RecordingBackend:
         actor: str,
         claims: ClaimStore | None = None,
         dedupe: DedupeStore | None = None,
+        blobs: BlobStore | None = None,
     ) -> None:
         self._inner = inner
         self.changelog = changelog
         self.actor = actor
         self.claims = claims or ClaimStore()
         self.dedupe = dedupe or DedupeStore()
+        self.blobs = blobs or BlobStore()
         self.capabilities: frozenset[Capability] = inner.capabilities
 
     def fulfilments(self) -> dict[Capability, Fulfilment]:
@@ -520,6 +528,7 @@ class RecordingBackend:
     ) -> Card:
         if idempotency_key and (hit := await self.dedupe.get("card", idempotency_key)):
             return Card.model_validate_json(hit)
+        refuse_forged_files(card)
         created = await self._inner.create_card(card, overwrite=overwrite)
         if idempotency_key:
             await self.dedupe.put("card", idempotency_key, created.model_dump_json())
