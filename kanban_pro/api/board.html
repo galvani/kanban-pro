@@ -1940,6 +1940,11 @@
   .attBtn:hover { color: var(--text); border-color: oklch(0.45 0.02 260); text-decoration: none; }
   .attBtn.attSure { color: #fff; background: var(--danger); border-color: var(--danger); }
   .attEmpty { font-size: 12.5px; color: var(--dim); margin: 0 0 12px; }
+  .attShots { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 12px; }
+  .attShots a { display: block; border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+    background: oklch(0.16 0.01 260); }
+  .attShots a:focus-visible { outline: 2px solid var(--accent, #6aa0ff); outline-offset: 2px; }
+  .attShots img { display: block; max-height: 240px; max-width: min(100%, 520px); object-fit: contain; }
   .attAdd { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .attAdd input[type=url] { flex: 1 1 260px; min-width: 0; font: inherit; font-size: 12.5px;
     padding: 6px 9px; border-radius: 8px; border: 1px solid var(--border-hi);
@@ -10770,9 +10775,12 @@ function attachmentsHtml(card) {
       <span class="attActs">${textUrl ? `<a class="attBtn" href="${esc(textUrl)}" target="_blank" rel="noopener" title="the text an agent reads">text</a>` : ""}<button type="button" class="attBtn" data-att-rm="${esc(a.id)}" title="remove from this card">remove</button></span>
     </li>`;
   }).join("");
+  const shots = atts.filter(a => a.file && /^image\//.test(a.file.content_type || "")).map(a =>
+    `<a href="${esc(a.url)}" target="_blank" rel="noopener" title="${esc(a.file.name)}"><img src="${esc(a.url)}" alt="${esc(a.title || a.file.name)}" loading="lazy"></a>`).join("");
   return `<section class="attBox" data-att-card="${esc(card.id)}">
-    <div class="attHead"><h5>Attachments</h5><span class="attHint">drop files here to upload</span></div>
-    ${rows ? `<ul class="attList">${rows}</ul>` : `<p class="attEmpty">Nothing attached. Paste a link or upload a file.</p>`}
+    <div class="attHead"><h5>Attachments</h5><span class="attHint">drop files here, or paste a screenshot with Ctrl+V</span></div>
+    ${shots ? `<div class="attShots">${shots}</div>` : ""}
+    ${rows ? `<ul class="attList">${rows}</ul>` : `<p class="attEmpty">Nothing attached. Paste a link, upload a file or paste a screenshot.</p>`}
     <form class="attAdd">
       <input type="url" name="url" placeholder="Paste a link" aria-label="link to attach" required>
       <button type="submit">Add link</button>
@@ -10781,6 +10789,21 @@ function attachmentsHtml(card) {
     </form>
   </section>`;
 }
+/* A pasted image goes to the attachments of the card on screen, unless the paste is meant for
+   a text field other than the attachment link box. */
+document.addEventListener("paste", ev => {
+  const files = [...(ev.clipboardData ? ev.clipboardData.files : [])].filter(f => /^image\//.test(f.type));
+  if (!files.length) return;
+  const t = document.activeElement;
+  const typing = t && (t.isContentEditable || /^(TEXTAREA|INPUT|SELECT)$/.test(t.tagName));
+  if (typing && !(t.closest && t.closest(".attBox"))) return;
+  const scope = document.body.classList.contains("spOpen") ? $("spPage") : $("dlgAttachments");
+  const box = scope && scope.querySelector(".attBox");
+  if (!box || !box._attUpload || box.offsetParent === null) return;
+  ev.preventDefault();
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  box._attUpload(files.map((f, i) => new File([f], `screenshot-${stamp}${files.length > 1 ? "-" + (i + 1) : ""}.${(f.type.split("/")[1] || "png").replace("jpeg", "jpg")}`, { type: f.type })));
+});
 function wireAttachments(root, onChange) {
   const box = root && root.querySelector(".attBox");
   if (!box) return;
@@ -10799,6 +10822,7 @@ function wireAttachments(root, onChange) {
     setBusy("");
     onChange();
   };
+  box._attUpload = upload;
   box.querySelector(".attAdd").addEventListener("submit", async ev => {
     ev.preventDefault();
     const input = box.querySelector("input[type=url]");
