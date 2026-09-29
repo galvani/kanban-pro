@@ -1918,7 +1918,8 @@
              border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
   .sp-numCell { min-width: 0; padding: 12px 16px; background: var(--panel); }
   @container (max-width: 420px) { .sp-nums { grid-template-columns: 1fr; } }
-  @container (min-width: 1000px) { .sp-nums { grid-template-columns: 2fr 1fr 1fr 1.4fr; } }
+  @container (min-width: 421px) and (max-width: 999px) { .sp-nums > .sp-numCell:last-child:nth-child(odd) { grid-column: 1 / -1; } }
+  @container (min-width: 1000px) { .sp-nums { grid-template-columns: 1.8fr 1fr 1fr 1.2fr 1.4fr; } }
   .sp-bar { position: relative; height: 6px; margin: 8px 0 4px; border-radius: 3px; background: oklch(0.3 0.02 260); overflow: hidden; }
   .sp-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--ok); }
   .sp-bar.notify i { background: var(--accent); }
@@ -9405,9 +9406,9 @@ function spRefresh() { if (pageCardId) fetchAndRenderSituationPage(pageCardId); 
 async function fetchAndRenderSituationPage(cardId) {
   const host = $("spPage");
   if (host && !spData) host.innerHTML = `<div class="sp-wrap"><p class="sp-numSub" style="padding:40px 0">loading…</p></div>`;
-  let d, trans, activity, times, sessions, spend, why;
+  let d, trans, activity, times, sessions, spend, why, jira;
   try {
-    [d, trans, activity, times, sessions, spend, why] = await Promise.all([
+    [d, trans, activity, times, sessions, spend, why, jira] = await Promise.all([
       api(`/api/cards/${cardId}`),
       api(`/api/cards/${cardId}/transitions?board_id=${encodeURIComponent(boardId)}`).catch(() => null),
       api(`/api/cards/${cardId}/activity`).catch(() => []),
@@ -9415,6 +9416,7 @@ async function fetchAndRenderSituationPage(cardId) {
       api(`/api/cards/${cardId}/sessions`).catch(() => []),
       api(`/api/cards/${cardId}/spend`).catch(() => null),
       api(`/api/cards/${cardId}/why`).catch(() => null),
+      api(`/api/cards/${cardId}/jira-time`).catch(() => null),
     ]);
   } catch (e) {
     if (pageCardId === cardId && host)
@@ -9441,7 +9443,7 @@ async function fetchAndRenderSituationPage(cardId) {
   const family = await spFetchFamily(cardId);
   if (pageCardId !== cardId) return;
   spData = { card, claim, trans, activity: activity || [], sessions: sessions || [],
-             relations: d.relations || [], comments: d.comments || [], logTail, live, family, spend, why };
+             relations: d.relations || [], comments: d.comments || [], logTail, live, family, spend, why, jira };
   renderSituationPage();
   if (live && live.live && logEof >= 0) spStartLiveTail(cardId, live.role, logEof);
 }
@@ -10077,11 +10079,31 @@ function spNumbers(ctx) {
   const jan = janTime(card);
   cells.push(`<div class="sp-numCell"><div class="sp-numLbl">Jan</div><div class="sp-numVal${jan ? "" : " dim"}">${jan ? esc(fmtDuration(jan.total * 60000)) : "—"}</div>
     <div class="sp-numSub">${jan ? esc(janConfirmedLine(jan)) : "nothing recorded on this ticket"}</div></div>`);
+  cells.push(spJiraCell(ctx.jira));
   cells.push(spSpendCell(ctx.spend));
   return `<div class="sp-block">
-    ${spHeader("numbers", "Numbers", promoted ? "promoted — never summed" : "three clocks and the bill, never summed")}
+    ${spHeader("numbers", "Numbers", promoted ? "promoted — never summed" : "three clocks, Jira and the bill, never summed")}
     <div class="sp-nums">${cells.join("")}</div>
   </div>`;
+}
+
+/* The ticket as Jira records it: logged by everyone against its estimate, and Jan's share by day.
+   Read live through kanban-pro's own Jira adapter; never summed with the clocks beside it. */
+function spJiraCell(j) {
+  const cell = (val, sub, extra = "", dim = false) =>
+    `<div class="sp-numCell"><div class="sp-numLbl">Jira</div><div class="sp-numVal${dim ? " dim" : ""}">${val}</div><div class="sp-numSub">${sub}</div>${extra}</div>`;
+  if (!j || !j.key) return cell("—", j ? "no ticket in the title" : "Jira could not be reached", "", true);
+  const link = `<a href="${esc(j.url || "#")}" target="_blank" rel="noopener">${esc(j.key)}</a>`;
+  if (j.error) return cell("—", `${esc(j.key)}: Jira read failed — ${esc(clip(j.error, 80))}`, "", true);
+  if (j.unreadable) return cell("—", `${esc(j.key)} is not on a Jira site kanban-pro reads`, "", true);
+  const logged = Number(j.logged_minutes) || 0, est = Number(j.estimate_minutes) || 0;
+  const mine = Number(j.jan_logged_minutes) || 0, left = Number(j.remaining_minutes) || 0;
+  const val = est ? `${esc(fmtMinutes(logged))} of ${esc(fmtMinutes(est))}` : esc(fmtMinutes(logged));
+  const sub = [link, logged ? (mine === logged ? "all logged by you" : `yours ${esc(fmtMinutes(mine))}`) : "nothing logged",
+    est ? (left ? `${esc(fmtMinutes(left))} remaining` : "no estimate left") : "no estimate in Jira"].join(" · ");
+  const days = (j.jan_days || []).map(d => `<tr><td class="mono">${esc(d.date)}</td><td class="mono">${esc(fmtMinutes(d.minutes))}</td></tr>`).join("");
+  const extra = days ? `<details><summary>your days</summary><table class="sp-tbl"><tr><th>day</th><th>logged</th></tr>${days}</table></details>` : "";
+  return cell(val, sub, extra, !logged && !est);
 }
 
 /* The bill, from the model proxy's own log: every run's calls, per role, killed runs included.
@@ -11145,7 +11167,7 @@ function renderSituationPage() {
   const onDeskItems = [...ownItems, ...spFamilyAsks(family)];
   const estimateSrc = spEstimateSource(wr, family);
 
-  const ctx = { card, ext, wr, claim, trans, activity, sessions, relations, comments, logTail, live: spData.live, situation, promote, onDeskItems, estimateSrc, family, spend: spData.spend };
+  const ctx = { card, ext, wr, claim, trans, activity, sessions, relations, comments, logTail, live: spData.live, situation, promote, onDeskItems, estimateSrc, family, spend: spData.spend, jira: spData.jira };
   const { order, custom } = spRenderOrder(situation, tmpl, interrupt, promote, onDeskItems.length > 0);
   const spans = spLoadSpans(situation);
   const spanOf = id => Math.max(1, Math.min(4, parseInt(spans[id], 10) || 4));

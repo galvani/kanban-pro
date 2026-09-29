@@ -348,14 +348,18 @@ SURFACES: dict[str, _Surface] = {
 mcp = FastMCP("kanban_pro", instructions=INSTRUCTIONS)
 
 
-def _one_text_block(result):
+def _one_text_block(result: Any) -> Any:
     """A list is one JSON document. FastMCP's own conversion emits one text block PER
     ITEM for a list return, which a client cannot parse back — one card and an empty
     list are indistinguishable from a card and from nothing, and joined blocks are not
     JSON. With structured output off, the text is the only copy, so it must round-trip."""
     if isinstance(result, list | tuple):
-        return [TextContent(type="text", text=pydantic_core.to_json(
-            list(result), fallback=str, indent=2).decode())]
+        return [
+            TextContent(
+                type="text",
+                text=pydantic_core.to_json(list(result), fallback=str, indent=2).decode(),
+            )
+        ]
     return _fastmcp_convert(result)
 
 
@@ -802,9 +806,11 @@ async def declare_checks(
     refining the contract mid-flight never resets a check somebody ran green. Checks are the ONLY
     card state that gates the flow — a checklist does not, however many boxes are ticked.
     """
-    return _card_receipt(await _call(
-        _declare_checks(await _get_backend(), card_id, checks, idempotency_key=idempotency_key)
-    ))
+    return _card_receipt(
+        await _call(
+            _declare_checks(await _get_backend(), card_id, checks, idempotency_key=idempotency_key)
+        )
+    )
 
 
 @mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
@@ -851,16 +857,18 @@ async def record_check_result(
     was opened for still unverified (AIR-2915). If the contract is wrong, say so; don't route
     around it.
     """
-    return _card_receipt(await _call(
-        _record_check_result(
-            await _get_backend(),
-            card_id,
-            key,
-            status,
-            evidence,
-            idempotency_key=idempotency_key,
+    return _card_receipt(
+        await _call(
+            _record_check_result(
+                await _get_backend(),
+                card_id,
+                key,
+                status,
+                evidence,
+                idempotency_key=idempotency_key,
+            )
         )
-    ))
+    )
 
 
 @mcp.tool(annotations=_DESTRUCTIVE, structured_output=False)
@@ -927,19 +935,21 @@ async def finish_card(
 
     Your claim is released on success.
     """
-    return _card_receipt(await _call(
-        _finish_card(
-            await _get_backend(),
-            card_id,
-            outcome,
-            board_id=board_id,
-            report=report,
-            checks=checks or (),
-            next_role=next_role,
-            reason=reason,
-            idempotency_key=idempotency_key,
+    return _card_receipt(
+        await _call(
+            _finish_card(
+                await _get_backend(),
+                card_id,
+                outcome,
+                board_id=board_id,
+                report=report,
+                checks=checks or (),
+                next_role=next_role,
+                reason=reason,
+                idempotency_key=idempotency_key,
+            )
         )
-    ))
+    )
 
 
 @mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
@@ -959,9 +969,9 @@ async def move_card(
     """
     backend = await _get_backend()
     if force and core.unwrap(backend, (core.RecordingBackend, core.AugmentingBackend)):
-        return _card_receipt(await _call(
-            backend.move_card(card_id, to_board_id, to_column_id, position, force=True)
-        ))
+        return _card_receipt(
+            await _call(backend.move_card(card_id, to_board_id, to_column_id, position, force=True))
+        )
     return _card_receipt(
         await _call(backend.move_card(card_id, to_board_id, to_column_id, position))
     )

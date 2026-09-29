@@ -237,6 +237,46 @@ async def cached_ticket_lookup(key: str, *, fresh: bool = False) -> dict[str, An
     return result
 
 
+_ticket_time_cache: dict[str, tuple[float, dict[str, Any] | None]] = {}
+
+
+async def cached_ticket_time(
+    key: str, *, tz: str = "Europe/Prague", fresh: bool = False
+) -> dict[str, Any] | None:
+    """`cached_ticket_lookup` plus Jan's own share of what is logged. ->
+    the lookup's fields with `jan_logged_minutes` and `jan_days` (`[{"date", "minutes"}]`,
+    oldest first), `None` off the whitelist, `{"not_found": True}` for an unknown key.
+    Raises like `cached_ticket_lookup` when a read fails."""
+    now = time.monotonic()
+    if not fresh:
+        hit = _ticket_time_cache.get(key)
+        if hit and now - hit[0] < _TTL_S:
+            return hit[1]
+    ticket = await cached_ticket_lookup(key, fresh=fresh)
+    if ticket is None or ticket.get("not_found"):
+        return ticket
+    site = _site_for_key(key)
+    if site is None:
+        return None
+    client = _client_for(site)
+    account_id = await _bounded(client.myself())
+    worklogs = await _bounded(client.worklogs(key))
+    days: dict[str, int] = {}
+    for w in worklogs or []:
+        if str((w.get("author") or {}).get("accountId") or "") != account_id:
+            continue
+        day = _worklog_day(w, tz)
+        if day:
+            days[day] = days.get(day, 0) + int(w.get("timeSpentSeconds") or 0) // 60
+    result = {
+        **ticket,
+        "jan_logged_minutes": sum(days.values()),
+        "jan_days": [{"date": d, "minutes": m} for d, m in sorted(days.items())],
+    }
+    _ticket_time_cache[key] = (now, result)
+    return result
+
+
 _copy_cache: dict[str, tuple[float, str | None]] = {}
 _COPY_RE = re.compile(r"^\s*\[([A-Z][A-Z0-9]+-\d+)\]")
 
@@ -289,6 +329,7 @@ def invalidate() -> None:
     global _sites_cache
     _my_worklogs_cache.clear()
     _ticket_cache.clear()
+    _ticket_time_cache.clear()
     _copy_cache.clear()
     _sites_cache = None
 
@@ -296,6 +337,7 @@ def invalidate() -> None:
 __all__ = [
     "cached_my_worklogs",
     "cached_ticket_lookup",
+    "cached_ticket_time",
     "invalidate",
     "site_label",
 ]

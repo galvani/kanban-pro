@@ -206,8 +206,9 @@ def _signal_matches(text: str, tokens: list[str]) -> bool:
 
 def _signal_row(card: Card, lane_names: Mapping[str, str]) -> dict[str, Any]:
     ext = card.ext if isinstance(card.ext, dict) else {}
-    sig = ext.get("estes.signal") if isinstance(ext.get("estes.signal"), dict) else {}
-    att = ext.get(ATTENTION_EXT_KEY) if isinstance(ext.get(ATTENTION_EXT_KEY), dict) else {}
+    raw_sig, raw_att = ext.get("estes.signal"), ext.get(ATTENTION_EXT_KEY)
+    sig: dict[str, Any] = raw_sig if isinstance(raw_sig, dict) else {}
+    att: dict[str, Any] = raw_att if isinstance(raw_att, dict) else {}
     lane = next((p.column_id for p in card.placements if p.column_id in lane_names), "")
     return {
         "id": card.id,
@@ -1437,7 +1438,7 @@ def create_app(
                     and ev.op == "moved"
                     and (ev.data or {}).get("column_id") == col
                 ):
-                    return ev.ts.isoformat()
+                    return str(ev.ts.isoformat())
             return card.created_at.isoformat() if card.created_at else None
 
         async def _node(cid: str) -> dict[str, object] | None:
@@ -1654,6 +1655,26 @@ def create_app(
         card = await be.get_card(card_id)
         return await asyncio.to_thread(card_spend_with_progress, card_id, card.ext)
 
+    @app.get("/api/cards/{card_id}/jira-time")
+    async def card_jira_time_route(card_id: str) -> dict[str, Any]:
+        """The Jira side of the card's ticket: estimate, logged by everyone, remaining, and
+        Jan's own share per day. The ticket is the first key in the card title. `key` is
+        null when the title names none, `unreadable` when the key is off the whitelist or
+        unknown, `error` when the read failed."""
+        be = await _backend()
+        card = await be.get_card(card_id)
+        m = _TICKET_KEY_RE.search(card.title or "")
+        if not m:
+            return {"key": None}
+        key = m.group(1)
+        try:
+            data = await worklog_jira.cached_ticket_time(key)
+        except (KanbanError, RuntimeError, ValueError) as exc:
+            return {"key": key, "error": str(exc)}
+        if data is None or data.get("not_found"):
+            return {"key": key, "unreadable": True}
+        return data
+
     @app.get("/api/boards/{board_id}/spend")
     async def board_spend_route(board_id: str) -> dict[str, BoardSpendRow]:
         """Every card on the board that ever made a model call: its spend and how far along
@@ -1835,7 +1856,8 @@ def create_app(
                 if not isinstance(part, dict) or part.get("type") != "tool":
                     continue
                 state = part.get("state") or {}
-                arg = state.get("input") if isinstance(state.get("input"), dict) else {}
+                raw_arg = state.get("input")
+                arg: dict[str, Any] = raw_arg if isinstance(raw_arg, dict) else {}
                 first = next((str(v) for v in arg.values() if isinstance(v, (str, int))), "")
                 tool = str(part.get("tool") or "")
                 activity.append(
@@ -2437,7 +2459,8 @@ def create_app(
             }
             if have is not None:
                 actor = _prefs_actor()
-                current = (await prefs_store.get_all(actor)).get(worklog_core.PUBLISHED_PREF) or []
+                stored = (await prefs_store.get_all(actor)).get(worklog_core.PUBLISHED_PREF)
+                current = stored if isinstance(stored, list) else []
                 entry = {
                     "key": body.key,
                     "date": body.date,
