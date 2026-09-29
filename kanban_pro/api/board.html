@@ -367,7 +367,7 @@
   .tRow.sub::before { content: "└"; flex: none; margin: -3px 0 0 -6px;
                       font-size: 11px; color: oklch(0.46 0.02 260); }
   .tRow.sub .tTitle { font-size: 12px; font-weight: 500; color: oklch(0.79 0.008 260); }
-  .tRowAsk { padding: 0 14px 6px calc(14px + 24px * var(--depth, 1) + 112px); margin-top: -3px;
+  .tRowAsk { padding: 0 14px 0 calc(14px + 24px * var(--depth, 1) + 118px); margin: -3px 0 6px;
              font-size: 11.5px; line-height: 1.4; color: oklch(0.66 0.03 45); cursor: pointer;
              display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .tFam.folded .tRowAsk { display: none; }
@@ -376,6 +376,11 @@
   .tVerdict.fromChild { cursor: pointer; }
   .tVerdict.sub { width: auto; padding: 1px 8px; font-size: 10px; }
   .tRowAsk.onYou { color: oklch(0.85 0.12 70); font-weight: 600; }
+  @media (max-width: 760px) {
+    .tRow.sub, .tRow.tHead { flex-wrap: wrap; row-gap: 3px; }
+    .tRow.sub .tTitle, .tRow.tHead .tTitle { flex: 1 1 100%; order: 9; white-space: normal; padding-left: 8px; }
+    .tRowAsk { padding-left: calc(20px + 12px * var(--depth, 1)); }
+  }
   .tAskLink { margin-left: 8px; color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
   .tAskLink:hover { text-decoration: underline; }
   .tRow .tPill { flex: none; min-width: 74px; justify-content: center; }
@@ -395,7 +400,7 @@
               border: 1px solid oklch(0.58 0.12 var(--v-h, 260) / 0.55); }
   /* the status sentence + the move: when it is YOURS it becomes an action strip — the one
      block of warm light on the card, impossible to miss and still there when folded */
-  .tNext { margin: 0 14px 9px 128px; padding: 0; font-size: 12.5px; line-height: 1.5;
+  .tNext { margin: 0 14px 9px 150px; padding: 0; font-size: 12.5px; line-height: 1.5;
            color: oklch(0.74 0.02 260); cursor: pointer;
            display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .tNext.onYou { padding: 7px 12px; border-radius: 9px; font-weight: 600;
@@ -439,6 +444,7 @@
   .tFam .famAnim img.agentArt { width: 76px; height: 76px; border-radius: 16px; }
   .tFam.hasAnim .tRow.tHead { padding-right: 108px; }
   .tFam.hasAnim .tNext { margin-right: 108px; }
+  @media (max-width: 760px) { .tNext, .tFam.hasAnim .tNext { margin: 0 14px 9px; } }
   /* a short card (folded, or no child rows) must still fit the whole animal: 12 top + 76 + 12 */
   .tFam.hasAnim { min-height: 100px; }
   /* the blocked lane's confession: flags standing in other lanes */
@@ -1600,9 +1606,23 @@
     background: oklch(0.36 0.1 var(--v-h, 260) / 0.55); color: oklch(0.88 0.14 var(--v-h, 260));
     border: 1px solid oklch(0.58 0.12 var(--v-h, 260) / 0.55); }
   .sp-mastSpacer { flex: 1; }
+  /* one pill per card state: the same word, hue and glyph on every surface */
+  .stPill { display: inline-flex; align-items: center; gap: 5px; flex: none; padding: 2px 9px 2px 7px;
+    border-radius: 20px; font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em;
+    white-space: nowrap; background: oklch(0.36 0.1 var(--p-h, 260) / 0.55);
+    color: oklch(0.88 0.14 var(--p-h, 260)); border: 1px solid oklch(0.58 0.12 var(--p-h, 260) / 0.55); }
+  .stPillIcon { width: 12px; height: 12px; flex: none; }
+  .stPill .sp-emoji { font-size: 11px; line-height: 1; }
+  .stPill.tVerdict { width: 126px; justify-content: flex-start; }
+  .stPill.tVerdict.sub { width: auto; }
+  .tFromChild { flex: none; color: var(--dim); font-size: 12px; margin-left: -4px; }
+  .stNote { display: block; margin-top: 2px; font-size: 11px; font-weight: 500; color: oklch(0.72 0.07 70); }
+  .sp-whyNote { display: block; margin-top: 3px; font-size: 12px; color: oklch(0.74 0.07 70); }
+  .stLine { margin: 2px 0 4px; font-size: 11.5px; line-height: 1.4; color: oklch(0.8 0.06 var(--p-h, 260));
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .sp-why { --why-h: 260; --why-c: 0.02; display: flex; align-items: center; gap: 12px; margin: 12px 0 16px;
-    padding: 10px 16px 10px 12px; border: 1px solid oklch(0.42 calc(var(--why-c) * 3) var(--why-h) / 0.55);
-    border-left: 4px solid oklch(0.7 calc(var(--why-c) * 7) var(--why-h)); border-radius: 10px;
+    padding: 14px 20px 14px 16px; border: 1px solid oklch(0.5 calc(var(--why-c) * 4) var(--why-h) / 0.85);
+    border-left: 5px solid oklch(0.7 calc(var(--why-c) * 7) var(--why-h)); border-radius: 12px;
     background: linear-gradient(90deg, oklch(0.27 calc(var(--why-c) * 2.5) var(--why-h) / 0.75), var(--panel) 60%); }
   .sp-why-jan { --why-h: 70; --why-c: 0.02; }
   .sp-why-verde { --why-h: 150; --why-c: 0.02; }
@@ -3276,11 +3296,7 @@ function wireCopyId(el, id) {
 function actorChips(card) {
   const ext = card.ext || {};
   const chips = [];
-  // attention leads, always: it is the one badge that means "a human or agent must act"
-  if (ext["kanban_pro.attention"]) {
-    const sev = ext["kanban_pro.attention"].severity || "block";
-    chips.push(`<span class="chip attn"><span class="cdot"></span>${esc(sev)}</span>`);
-  }
+  chips.push(statePill(cardState(card)));
   /* The claim chip and the assignee chip were BOTH rendered even when they name the same agent
      (the normal case: a worker claims the card it is assigned to). That duplicate is what pushed
      the badges onto a second row. One agent → one chip; the ▶ says it is running. */
@@ -3375,8 +3391,9 @@ function cardEl(card) {
   el.className = "card"; el.draggable = true; el.dataset.id = card.id;
   const ext = card.ext || {};
   const chips = actorChips(card);
-  const pay = payChip(card);
-  if (pay) chips.unshift(pay);
+  const st = cardState(card);
+  const pay = (st.action || {}).kind === "estimate" ? "" : payChip(card);
+  if (pay) chips.splice(1, 0, pay);
   // first-class card.priority (0-10, higher = more urgent) wins; the ext.hermes/ext.work
   // priorities are the older backend-supplied ones, kept as a fallback for legacy cards.
   const prio = card.priority || ((ext.hermes || {}).priority ?? (ext.work || {}).priority);
@@ -3419,10 +3436,9 @@ function cardEl(card) {
     }
   }
 
-  // the card's accent = its primary agent's hue (attention overrides to amber): the left edge
-  // alone tells you who owns the card, without reading a word of it
+  // the card's accent = its primary agent's hue, or the state's when it needs you
   const primary = (card.assignees || [])[0] || (ext._claim || {}).owner;
-  const accH = ext["kanban_pro.attention"] ? 70 : (primary ? agentHue(primary) : 260);
+  const accH = st.state === "needs_you" ? st.hue : (primary ? agentHue(primary) : 260);
   el.style.setProperty("--acc-h", accH);
   el.style.opacity = ageOpacity(card.updated_at || card.created_at);
 
@@ -3430,6 +3446,7 @@ function cardEl(card) {
   const mr = cardMrLink(card);
   el.innerHTML = `<div class="badges">${chips.join("")}</div>
                   <div class="t">${esc(card.title)}</div>
+                  ${["queued", "not_started", "done"].includes(st.state) || !st.sentence ? "" : `<div class="stLine" style="--p-h:${st.hue}">${esc(st.sentence)}</div>`}
                   ${ext._last_comment ? `<div class="preview">${esc(stripMd(ext._last_comment))}</div>` : ""}
                   ${mr ? `<a class="mrTile${isCreateForm(mr) ? " isForm" : ""}" href="${esc(mr)}"
                             target="_blank" rel="noopener"
@@ -3728,11 +3745,11 @@ const TASK_FOLD_KEY = "kanban-pro-tasks-folded";
    hidden when empty (an always-present "needs you" whose steady state is "nothing" trains
    the eye to skip it); folds persist per section, not per board. */
 const TASK_SECTIONS = [
-  ["needs",   "needs you",          70],
-  ["working", "working",            150],
+  ["needs",   "needs you",          45],
   ["stuck",   "stuck",              25],
-  ["waiting", "waiting on someone", 45],
-  ["triage",  "triage",             220],
+  ["working", "working",            220],
+  ["waiting", "waiting",            290],
+  ["later",   "not started",        250],
   ["done",    "done",               150],
 ];
 const SECTION_FOLD_KEY = "kanban-pro-tasks-sections";
@@ -3865,7 +3882,7 @@ function renderTasks(root, snap, f) {
    won't-do is worth a glance the way a finished card is not. */
 function sectionCount(key, group) {
   if (key !== "done") return String(group.length);
-  const done = group.filter(p => p.loud.label === "done").length, wont = group.length - done;
+  const wont = group.filter(p => p.loud.text === "Won't do.").length, done = group.length - wont;
   return [done ? `✓ ${done}` : "", wont ? `✕ ${wont}` : ""].filter(Boolean).join(" · ");
 }
 
@@ -3995,35 +4012,9 @@ function dedupeTitle(title, rootTitle) {
   return rest || title;
 }
 
-// what to do next when neither the flag nor the worker's handoff says — derived from the rank
-const NEXT_BY_RANK = {
-  1: "waits on the flagged actor",
-  2: "send it for another pass",
-  4: "have the required checks run",
-  5: "waits for dispatch — nothing needed from you yet",
-  6: "advance or archive it",
-};
 
-/* Per-card verdict for this view. statusLine() is the dialog's one-sentence synthesis
-   (question > flag > running claim > checks > verdict); this wraps it with the one thing it
-   cannot see — the LANE: a human-gate lane is "waiting on you" even with no flag raised, and a
-   started lane with no live claim and a day of silence is "stalled", whatever the lane's name
-   promises (LETU-348 sat four days in `running` wearing a BLOCK flag). Rank 0 is loudest; a
-   family speaks with its loudest member's voice. */
-/* THE single source of "what makes this card actionable by a human" — an open question, a
-   block-severity attention flag, a drafted reply still awaiting send, an open need, or an
-   unclaimed human-gate lane. taskVerdict's rank-0 labels ("needs you" / "on you") and the
-   situation page's "On your desk" block both read this SAME list.
-   Before this, taskVerdict counted a drafted handoff.proposed_comment and an open need
-   toward "you must act" ONLY in the "next" text of a lower rank — never toward the rank/act
-   decision itself — while no block on the situation page ever showed either. The pill said
-   NEEDS YOU and the page said nothing about why (2kjra9s7, Jan). The invariant this buys:
-   a rank-0 label may appear ONLY when this list is non-empty, and — since taskVerdict's own
-   rank-0 branches are now themselves the direct producers of the draft/need items — the
-   converse holds too: draft or an open need ⇒ rank 0.
-   `state !== "draft"` (discarded/posted/ordered) and a RESOLVED need are deliberately NOT
-   actionable — a canceled question, a resolved need and a discarded draft are exactly as
-   settled as an answered one; only genuinely open items count. */
+/* Every open item a human could act on, for the desk. The desk shows only the one the card's
+   state names, and only on a needs_you card. */
 function pendingDraft(card) {
   const ho = (((card.ext || {}).work_report || {}).handoff);
   const pc = ho && typeof ho === "object" ? ho.proposed_comment : null;
@@ -4144,201 +4135,43 @@ function routeSkipsEstimate(card, board) {
   const est = new Set(((board || lastBoard || {}).columns || []).filter(c => /^estimate$/i.test(c.name || "")).map(c => c.id));
   return est.size > 0 && !Object.values(transitions).some(ds => ds.some(d => est.has(d)));
 }
-function routingState(card) {
-  const ext = card.ext || {};
-  const col = cardColumn(card) || {};
-  const key = String(col.id || "").split(":").pop();
-  const who = (card.assignees || []).filter(Boolean);
-  if (ext._claim) return null;
-  if (!dispatchInfo.lanes.includes(key)) return null;
-  if (ext["verde.local_epic"]) return { kind: "epic" };
-  if (!who.length) return { kind: "unassigned", lane: col.name || key };
-  const role = who.find(a => dispatchInfo.roles[a]) || who[0];
-  return { kind: "armed", role, lane: col.name || key };
+/* ONE STATE PER CARD. The server decides it (core/card_state.py) and stamps it on every card
+   payload as ext._state {state, label, sentence, who, note, action}; every widget here renders
+   that and derives nothing. One word, one hue and one glyph per state. */
+const CARD_STATE = {
+  needs_you:      { hue: 45,  icon: "hand",      group: "needs",   rank: 0 },
+  stuck:          { hue: 25,  icon: "stop",      group: "stuck",   rank: 1 },
+  sent_back:      { hue: 340, icon: "undo",      group: "working", rank: 2 },
+  plumbing:       { hue: 100, icon: "wrench",    group: "waiting", rank: 3 },
+  working:        { hue: 220, icon: "clock",     group: "working", rank: 4 },
+  queued:         { hue: 260, icon: "dot",       group: "working", rank: 5 },
+  waiting_person: { hue: 290, icon: "hourglass", group: "waiting", rank: 6 },
+  waiting_card:   { hue: 195, icon: "link",      group: "waiting", rank: 7 },
+  on_test:        { hue: 170, icon: "flask",     group: "waiting", rank: 8 },
+  not_started:    { hue: 250, icon: "ring",      group: "later",   rank: 9 },
+  done:           { hue: 150, icon: "check",     group: "done",    rank: 10 },
+};
+function cardState(card) {
+  const s = ((card || {}).ext || {})._state;
+  const st = s && CARD_STATE[s.state] ? s
+    : { state: "not_started", label: "not started", sentence: "", who: "nobody", note: "", action: null };
+  return { ...CARD_STATE[st.state], ...st };
 }
-function postedAsk(card) {
-  const pc = (((card.ext || {}).work_report || {}).handoff || {}).proposed_comment;
-  if (!pc || String(pc.state || "").toLowerCase() !== "posted" || !pc.text) return null;
-  return { who: spDraftAddressee(pc.text) || "them", target: pc.target || "the ticket",
-           url: pc.url || "", at: pc.posted_at || card.updated_at || card.created_at };
-}
+const statePill = (st, cls = "") =>
+  `<span class="stPill${cls ? ` ${cls}` : ""}" style="--p-h:${st.hue};--v-h:${st.hue}" title="${esc(st.sentence || st.label)}">${spStatusIcon(st.icon, "stPillIcon")}${esc(st.label)}</span>`;
+/* The list rows' view of the state: the section it files under, how loud it is, its sentence,
+   and where the ask was made when it waits on a person. */
 function taskVerdict(card) {
+  const st = cardState(card);
   const ext = card.ext || {};
-  const col = cardColumn(card) || {};
-  const sl = statusLine(card, ext, ext._claim, []);
-  const when = age(card.updated_at || card.created_at);
-  const idleMs = Date.now() - new Date(card.updated_at || card.created_at || Date.now()).getTime();
-  const gate = (((lastBoard || {}).ext || {}).human_gates || {})[col.id];
-  // lead with the QUESTION/REASON itself, not the fact that there is one — the generic sentence
-  // (or the dialog's "answer it above") makes you open the card to learn what this line could say
-  const q = (((ext.work_report || {}).questions) || []).find(isOpenQuestion);
-  const need = (((ext.work_report || {}).needs) || []).find(isOpenNeed);
-  const att = ext["kanban_pro.attention"];
-  const who = String((q && q.for_actor) || (need && need.for_actor)
-                     || (att && att.for) || "").split(":").pop();
-  const detail = stripMd(String((q && (q.question || q.text)) || (att && att.reason)
-                                || (need && (need.need || need.text)) || "")).slice(0, 220);
-  /* A WAITING LANE: the card waits on someone outside the board, by name, and the lane
-     itself says so — never "needs you", never "stalled". The stamp carries how long. */
-  const waitingLanes = new Set(((lastBoard || {}).ext || {})["kanban_pro.waiting_columns"] || []);
-  const stamp = ext["kanban_pro.waiting"];
-  if (col.id && waitingLanes.has(col.id)) {
-    const where = askUrl(card, q || need || att, stamp);
-    const on = String((stamp && stamp.on) || who || "someone").split(":").pop();
-    const days = stamp && stamp.since ? Math.floor((Date.now() - new Date(stamp.since).getTime()) / 86400000) : null;
-    /* WHAT we wait for is the row's whole point (Jan, 2026-09-07: "where is the question? i cannot
-       see it anywhere") — a waiting row goes quiet only when the card records no ask at all */
-    return { rank: 1, label: "waiting", group: "waiting", h: 45, act: false, quiet: !detail && days != null && days < 3,
-             where,
-             text: `Waiting on ${on}${days != null ? ` for ${days} day${days === 1 ? "" : "s"}` : ""}${detail ? `: ${detail}` : ""}`,
-             next: days != null && days >= 3 ? `chase ${on}` : "" };
-  }
-  // machinery: verde's own plumbing, not a task decision — files under "waiting on someone",
-  // never under "needs you", whatever the flag's `for` names
-  if (sl.machinery)
-    return { rank: 1, label: "machinery", group: "waiting", h: 45, act: false, quiet: false,
-             where: askUrl(card, q || need || att, ext["kanban_pro.waiting"]),
-             text: sl.text, next: "" };
-  if (sl.act)
-    return { rank: 0, label: "needs you", group: "needs", h: 70, act: true, quiet: false,
-             text: detail ? `Waiting on your answer: ${detail}` : sl.text,
-             next: sl.next || "" };
-  // A drafted reply outranks a flag that names nobody: the flag reads "blocked — waiting on
-  // an agent" while the only thing left is the reply he has to send.
-  const draft = pendingDraft(card);
-  if (draft)
-    return { rank: 0, label: "needs you", group: "needs", h: 70, act: true, quiet: false,
-             text: `A reply to ${spDraftAddressee(draft.text) || "them"} on ${draft.target || "the ticket"} `
-                   + "is drafted — read it and send it.",
-             next: "send the drafted reply" };
-  /* An ask on ANOTHER PERSON is a wait, whatever lane the card sits in — the same row a
-     waiting lane draws, so Jan's own question to Adam is filed under "waiting on someone"
-     and not under "needs you". */
-  if (sl.other) {
-    const idleDays = Math.floor(idleMs / 86400000);
-    return { rank: 1, label: "waiting", group: "waiting", h: 45, act: false, quiet: false,
-             where: askUrl(card, q || need || att, ext["kanban_pro.waiting"]),
-             text: `Waiting on ${who || "someone"}${idleDays ? ` for ${idleDays} day${idleDays === 1 ? "" : "s"}` : ""}${detail ? `: ${detail}` : ""}`,
-             next: idleDays >= 3 ? `chase ${who || "them"}` : "" };
-  }
-  // a live claim means the answer is being worked; the posted ask is history until it ends
-  const posted = !ext._claim && postedAsk(card);
-  if (posted) {
-    const idleDays = Math.floor((Date.now() - new Date(posted.at).getTime()) / 86400000);
-    return { rank: 1, label: "waiting", group: "waiting", h: 45, act: false, quiet: false,
-             where: posted.url ? { url: posted.url, label: "open the comment" } : null,
-             text: `Asked ${posted.who} on ${posted.target}${idleDays ? ` ${idleDays} day${idleDays === 1 ? "" : "s"} ago` : ""} — awaiting the reply`,
-             next: idleDays >= 3 ? `chase ${posted.who}` : "" };
-  }
-  if (col.category === "done" || col.category === "canceled")
-    return { rank: 7, label: col.category === "done" ? "done" : "won't do", group: "done",
-             h: col.category === "done" ? 150 : 25, act: false, quiet: true, text: "", next: "" };
-  if (att || q)
-    return { rank: 1, label: "blocked", group: "stuck", h: 45, act: false, quiet: false,
-             text: detail ? `Blocked — waiting on ${who || "an agent"}: ${detail}` : sl.text,
-             next: sl.next || NEXT_BY_RANK[1] };
-  /* THE INBOX IS NOT A QUESTION WITH YOUR NAME ON IT. Triage is a human gate too, but a
-     ticket nobody has looked at is not on the same footing as an agent waiting on an
-     answer — it files under its own section, one quiet line per card. */
-  if (col.category === "triage" && !ext._claim)
-    return { rank: 5, label: "triage", group: "triage", h: 220, act: false, quiet: true, text: "", next: "" };
-  /* A LANE GATE IS NOT A CLAIM ABOUT A PERSON once the card's own record closes the ask.
-     `triage`, `waiting-for-mr` and `estimate` ARE the gate — nothing else records them, so
-     the lane speaking for them is right. `blocked` is different: its label points at a
-     question or a flag, and by here we know neither exists. A card whose questions are all
-     ANSWERED and whose needs are all closed is not waiting on him — it is waiting on
-     somebody to move it, and saying "Waiting on you — your answer" sends him to open a card
-     with nothing in it (Jan, 2026-08-31: "says blocked on question, i see no question when i
-     open"). Rank 2, because a card stuck one lane behind its own answer is real work. */
   const wr = ext.work_report || {};
-  const settled = ((wr.questions || []).length || (wr.needs || []).length)
-    && !(wr.questions || []).some(isOpenQuestion) && !(wr.needs || []).some(isOpenNeed);
-  if (gate && !ext._claim && settled && /answer|question/i.test(String(gate)))
-    return { rank: 2, label: "answered", group: "stuck", h: 60, act: false, quiet: false,
-             text: "Answered — nothing is open on this card and nothing moved it out of "
-                   + `${col.name || "this lane"}.`,
-             next: "route it, or say what it is still waiting for" };
-  // a gate that asks for an answer, on a card that recorded no question at all, is a misroute
-  if (gate && !ext._claim && /answer|question/i.test(String(gate)))
-    return { rank: 2, label: "misrouted", group: "stuck", h: 25, act: false, quiet: false,
-             text: `In ${col.name || "this lane"} with nothing to answer — route it.`,
-             next: "move it to the lane its state matches" };
-  if (gate && !ext._claim)
-    return { rank: 0, label: "on you", group: "needs", h: 300, act: true, quiet: false, text: `Waiting on you — ${gate}.`, next: "" };
-  if (ext._claim)
-    return { rank: 3, label: "running", group: "working", h: 150, act: false, quiet: false, text: sl.text, next: "" };
-  const route = routingState(card);
-  if (route && route.kind === "unassigned")
-    return { rank: 2, label: "unassigned", group: "stuck", h: 25, act: false, quiet: false,
-             text: `Unassigned in ${route.lane} — nothing picks it up. Assign a role to start.`,
-             next: "assign builder-coder (or the role the item needs)" };
-  if (route && route.kind === "epic")
-    return { rank: 5, label: "epic", group: "working", h: 260, act: false, quiet: false,
-             text: `Local epic in ${col.name || "ready"} — verde reads the plan and creates the cards under it, then parks it.`, next: "" };
-  if (route && route.kind === "armed")
-    return { rank: 4, label: "armed", group: "working", h: 220, act: false, quiet: false,
-             text: `Assigned to ${roleWho(route.role)} — verde-wake starts a run within a minute, once a slot is free.`, next: "" };
-  if (col.category === "done" || col.category === "canceled")
-    return { rank: 7, label: col.category === "done" ? "done" : "won't do", group: "done",
-             h: col.category === "done" ? 150 : 25, act: false, quiet: true, text: "", next: "" };
-  /* A DRAFTED REPLY or an OPEN NEED is exactly as much "you must act" as an open question or a
-     flag — see spActionables. Only reached once question/attention/gate/claim/terminal are all
-     ruled out, so what's left here (if anything) is a bare draft and/or open need. */
-  const bare = spActionables(card).filter(a => a.type === "draft"
-    || (a.type === "need" && needIsOnHuman(a.n)));
-  if (bare.length) {
-    const draftItem = bare.find(a => a.type === "draft");
-    const needCount = bare.filter(a => a.type === "need").length;
-    return { rank: 0, label: "needs you", group: "needs", h: 70, act: true, quiet: false,
-             text: draftItem
-               ? "A drafted reply is waiting on your send — review it on the card."
-               : `${needCount} open need${needCount > 1 ? "s" : ""} — something only you can supply.`,
-             next: "" };
-  }
-  const otherNeed = spActionables(card).find(a => a.type === "need" && askOnOther(needActor(a.n)));
-  if (otherNeed) {
-    const idleDays = Math.floor(idleMs / 86400000);
-    const on = needActor(otherNeed.n).split(":").pop();
-    return { rank: 1, label: "waiting", group: "waiting", h: 45, act: false, quiet: false,
-             where: askUrl(card, otherNeed.n, ext["kanban_pro.waiting"]),
-             text: `Waiting on ${on}${idleDays ? ` for ${idleDays} day${idleDays === 1 ? "" : "s"}` : ""}: `
-               + stripMd(String(otherNeed.n.need || otherNeed.n.text || "")).slice(0, 220),
-             next: idleDays >= 3 ? `chase ${on}` : "" };
-  }
-  const agentNeed = spActionables(card).find(a => a.type === "need" && !needIsOnHuman(a.n));
-  if (agentNeed)
-    return { rank: 1, label: "blocked", group: "stuck", h: 45, act: false, quiet: false,
-             text: `Blocked — waiting on ${needActor(agentNeed.n).split(":").pop()}: `
-               + stripMd(String(agentNeed.n.need || agentNeed.n.text || "")).slice(0, 220),
-             next: NEXT_BY_RANK[1] };
-  /* "Stalled" is a MECHANICAL smell (started lane, no claim, a day of silence) — but a card
-     whose own report tells a real story (plan complete, verified, checks failed) is NOT stalled,
-     it is finished-and-parked, and "re-dispatch it" would be wrong advice (LETU-347 was parked
-     on purpose, waiting on the customer, while this line demanded a re-dispatch). The lane's
-     silence only wins when the report says nothing; otherwise the report speaks and the parking
-     is confessed beside it. */
-  const idle = col.category === "started" && idleMs > 24 * 3600 * 1000;
-  if (idle && sl.h === 260)
-    return { rank: 2, label: "stalled", group: "stuck", h: 25, act: false, quiet: false,
-             text: `Stalled — parked in "${col.name || "?"}" for ${when} with nobody on it.`,
-             next: "re-dispatch it, or move it back to ready" };
-  const ownMr = deriveMrInfo((ext.work_report || {}).handoff || {}, card);
-  const laneKey = String(col.id || "").split(":").pop();
-  if (laneKey === "staging" && ownMr.mrLink && /merged/i.test(String(ownMr.mrState)))
-    return { rank: 5, label: "on test", group: "waiting", h: 280, act: false, quiet: true,
-             text: `MR${ownMr.mrIid ? ` !${ownMr.mrIid}` : ""} merged — on test; the reporter verifies, then it closes on the ticket.`, next: "" };
-  const rank = sl.h === 15 ? 2 : sl.h === 200 ? 3 : sl.h === 150 ? 6 : sl.h === 70 ? 4 : 5;
-  const label = { 2: "needs fix", 3: "in progress", 4: "unverified", 5: "waiting", 6: "verified" }[rank];
-  /* DENSITY (Jan, "looks so full while there is almost no work to do"): the ONLY sentence-less,
-     one-line-row case is the truly generic fallback — rank 5, statusLine's own "waits for
-     dispatch, nothing needed from you" bucket. Every other rank (needs fix / in progress /
-     unverified / verified) still carries information a one-line row would hide, so it keeps its
-     sentence. A drafted reply or open need no longer reaches this far — see the bare-actionables
-     branch above, which now claims rank 0 for both instead of merely riding along as "next" text. */
-  const quiet = rank === 5;
-  return { rank, label, group: rank === 2 || (rank === 4 && !ext._claim) ? "stuck" : "working", h: sl.h, act: false, quiet,
-           text: idle ? `${sl.text} Parked in "${col.name || "?"}" for ${when}.` : sl.text,
-           next: sl.next || NEXT_BY_RANK[rank] || "" };
+  const ask = st.state === "waiting_person"
+    ? [...(wr.questions || []).filter(isOpenQuestion), ...(wr.needs || []).filter(isOpenNeed)][0] || ext["kanban_pro.attention"]
+    : null;
+  return { st, rank: st.rank, label: st.label, group: st.group, h: st.hue, icon: st.icon,
+           act: st.state === "needs_you", quiet: ["queued", "not_started", "done"].includes(st.state),
+           text: st.sentence || "", note: st.note || "", who: st.who || "", next: "",
+           where: st.state === "waiting_person" ? askUrl(card, ask, ext["kanban_pro.waiting"]) : null };
 }
 
 function rollupHtml(children) {
@@ -4364,14 +4197,14 @@ function famHeader(p, kids, f) {
   // their lane signal (it already shows every child's lane); a single card gets its own lane pill,
   // unless the verdict already IS the lane's name (triage, done, won't do).
   const own = children.length ? null : cardColumn(card);
-  const col = own && String(own.name || "").toLowerCase() !== v.label ? own : null;
+  const col = own;
   // the family wears its loudest member's verdict; when that member is a subcard, the pill says
   // so and opens the subcard — the head's own click still opens the head
   const fromChild = p.loudCard && p.loudCard.id !== card.id;
   el.innerHTML = `
     ${(children.length || far > 0) ? `<span class="tCaret" title="fold this task">▾</span>` : `<span class="tCaret pad"></span>`}
-    <span class="tVerdict${fromChild ? " fromChild" : ""}" style="--v-h:${v.h}"${fromChild ? ` title="on subcard: ${esc(p.loudCard.title)} — click opens it"` : ""}>${esc(v.label)}${fromChild ? " ↳" : ""}</span>
-    ${payChip(card)}
+    ${statePill(v.st, `tVerdict${fromChild ? " fromChild" : ""}`)}${fromChild ? `<span class="tFromChild" title="on subcard: ${esc(p.loudCard.title)}">↳</span>` : ""}
+    ${(v.st.action || {}).kind === "estimate" ? "" : payChip(card)}
     ${col ? `<span class="tLane" style="--lane-h:${laneHue(col)}">${esc(col.name || "?")}</span>` : ""}
     <span class="tTitle" title="${esc(card.title)}">${esc(card.title)}</span>
     ${kin.parent && !kin.parent_on_board ? `<span class="chip kinSub" title="This is a piece of a card on another board."><span class="cdot"></span>↳ part of another board's card</span>` : ""}
@@ -4441,6 +4274,12 @@ function famNext(p) {
   }
   el.appendChild(document.createTextNode(line));
   if (v.where) el.appendChild(askLink(v.where));
+  if (v.note) {
+    const note = document.createElement("span");
+    note.className = "stNote";
+    note.textContent = v.note;
+    el.appendChild(note);
+  }
   el.addEventListener("click", () => openUnlessSelecting(owner.id));
   return el;
 }
@@ -4464,12 +4303,9 @@ function taskRow(card, depth, p, f) {
   if (f.stale === "dim" && isStale(card)) el.classList.add("stale");
   const col = cardColumn(card);
   const chips = [];
-  const pay = payChip(card);
+  const cv = taskVerdict(card);
+  const pay = (cv.st.action || {}).kind === "estimate" ? "" : payChip(card);
   if (pay) chips.push(pay);
-  if (ext["kanban_pro.attention"]) {
-    const sev = ext["kanban_pro.attention"].severity || "block";
-    chips.push(`<span class="chip attn"><span class="cdot"></span>${esc(sev)}</span>`);
-  }
   if (ext._claim) chips.push(`<span class="chip live"><span class="cdot"></span>▶ ${esc(String(ext._claim.owner).split(":").pop())}</span>`);
   const mr = cardMrLink(card);
   el.innerHTML = `
@@ -4489,15 +4325,8 @@ function taskRow(card, depth, p, f) {
   el.addEventListener("click", () => openUnlessSelectingPage(card.id));
   const mrEl = el.querySelector(".mrTile");
   if (mrEl) mrEl.addEventListener("click", ev => ev.stopPropagation());
-  const cv = taskVerdict(card);
-  if (cv.rank === 0) {
-    const pill = document.createElement("span");
-    pill.className = "tVerdict sub";
-    pill.style.setProperty("--v-h", cv.h);
-    pill.textContent = cv.label;
-    el.querySelector(".tTitle").before(pill);
-  }
-  if (!((cv.group === "waiting" || cv.rank === 0) && cv.text)) return el;
+  el.querySelector(".tTitle").insertAdjacentHTML("beforebegin", statePill(cv.st, "tVerdict sub"));
+  if (cv.quiet || !cv.text) return el;
   const frag = document.createDocumentFragment();
   frag.appendChild(el);
   const ask = document.createElement("div");
@@ -4505,6 +4334,12 @@ function taskRow(card, depth, p, f) {
   ask.style.setProperty("--depth", depth);
   ask.textContent = cv.text;
   if (cv.where) ask.appendChild(askLink(cv.where));
+  if (cv.note) {
+    const note = document.createElement("span");
+    note.className = "stNote";
+    note.textContent = cv.note;
+    ask.appendChild(note);
+  }
   ask.addEventListener("click", () => openUnlessSelectingPage(card.id));
   frag.appendChild(ask);
   return frag;
@@ -4741,7 +4576,7 @@ function renderChatTray(refs) {
       <button type="button" id="trayFocus" class="${chatFocusOn ? "on" : ""}">${chatFocusOn ? "show all" : "only these"}</button></div>` +
     refs.map(c => {
       const v = taskVerdict(c), col = cardColumn(c) || {};
-      const st = spNodeState({ card: c, lane: { name: col.name, category: col.category } }, null);
+      const st = spNodeState({ card: c });
       const key = ((c.ext || {}).jira || {}).key || (String(c.title).match(/\b([A-Z]{2,}-\d+)\b/) || [])[1] || "";
       return `<div class="trayRow" data-id="${esc(c.id)}" style="--st-h:${st.hue}">${spStatusIcon(st.icon, "sp-treeIcon")}
         <span class="trayTitle">${key ? `<small>${esc(key)}</small>` : ""}${esc(c.title)}</span>
@@ -5185,16 +5020,11 @@ const NOTHING_NEEDED = /^\W*(none|nothing|n\/a|no (open )?needs?|nothing (is )?n
 const isOpenNeed = n => !!n && !n.answer
   && !NEED_CLOSED.has(String(n.status || "").toLowerCase())
   && !!(n.need || n.text) && !NOTHING_NEEDED.test(String(n.need || n.text));
-/* Who a need waits on. Unnamed means a human, the same reading a question gets. */
-const needActor = n => String((n && (n.for_actor || n.needed_from)) || "");
 /* WHO an ask is on. Unnamed, `human`, or anything naming Jan is his; `human:adam`, `human:ivo`
    or a free-text party ("someone with Strapi CMS access", "AIR-2609 owner") is another
    person; an `agent:` / `verde:` / role-prefixed actor is a machine. Before this every
    `human:*` read as "needs you", so a question Jan himself asked Adam sat in his own inbox. */
 const askOnJan = w => !w || /jan/i.test(String(w)) || /^human:?$/i.test(String(w));
-const askOnMachine = w => /^(agent|verde|jira|slack|system|codehost|kanban)[-\w]*:/i.test(String(w || ""));
-const askOnOther = w => !!w && !askOnJan(w) && !askOnMachine(w);
-const needIsOnHuman = n => askOnJan(needActor(n));
 
 /* A question's `options` used to be bare strings only — a decision with no word on what
    happens after you pick one. Each entry is NOW either a str (unchanged) or an object
@@ -5210,100 +5040,6 @@ function optionsHtml(options) {
     return `<li><b>${esc(label)}</b>${then ? `<div class="optThen">→ ${esc(then)}</div>` : ""}</li>`;
   }).join("");
   return `<ol class="optList">${items}</ol>`;
-}
-
-/* ONE SENTENCE: where does this task stand, and must I act?
-   The report shows a verdict, a plan and some checks and leaves you to work out what they add
-   up to — "is this done, is it waiting on me, is it for the next pass?". This says it, in the
-   order that matters: a blocking flag beats a running agent beats a broken verification beats a
-   verdict. `act` is true only when the answer is genuinely YOURS to give. */
-function statusLine(card, ext, claim, missing) {
-  const att = ext["kanban_pro.attention"];
-  const wr = ext.work_report || {};
-  /* "Blocked — waiting on X" tells you the STATE and not the MOVE. The card usually already says
-     what it wants doing — the handoff's instruction, or the reason on the flag — and burying that
-     two panes away is what makes a card feel like it suggests nothing. */
-  const ho = wr.handoff && typeof wr.handoff === "object" ? wr.handoff : {};
-  // stripMd: this sentence is plain text (esc'd on render), so raw `**`/backticks would show
-  const short = t => clip(stripMd(t), 150);
-  const doNext = ho.explicit_instruction || ho.instruction || ho.next || ho.text || "";
-  const nextActor = ho.next_actor ? String(ho.next_actor).split(":").pop() : "";
-  /* The gate is `card.checks` — the declared contract, resolved with evidence. `wr.checks` is
-     legacy narrative the worker wrote about itself, and reading it here is what let a card look
-     verified while its required check had never run (AIR-2915). Fall back to it ONLY for cards
-     that predate the contract, so their history still renders. */
-  const checks = Array.isArray(card.checks) && card.checks.length
-    ? card.checks
-    : (Array.isArray(wr.checks) ? wr.checks : []);
-  const name = c => c.key || c.name || c.id;
-  const plan = Array.isArray(wr.plan) ? wr.plan : [];
-  const openQ = (wr.questions || []).filter(isOpenQuestion).length;
-  const failed = checks.filter(c => checkFailed(c.status || c.outcome));
-  //: `required !== false` — a legacy report check has no `required` field and still counts.
-  const unrun = checks.filter(c => c.required !== false
-    && !checkPassed(c.status || c.outcome) && !checkFailed(c.status || c.outcome));
-  const doing = plan.find(p => p.status === "doing");
-  const verdict = typeof wr.verdict === "string" ? wr.verdict : (wr.verdict || {}).status;
-
-  /* An open question directed at a human is the strongest "you must act" signal and is itself the
-     block — surface it even when NO attention flag is set. An automated callback can clear the flag
-     while the question stays open (AIR-2732: a report-repair pass dropped the flag), and gating this
-     banner on the flag alone then hid a still-unanswered question. The question's own open→answered
-     lifecycle is the source of truth, not the transient flag. This branch runs before the flag one
-     (identical wording when both are present, so no regression). */
-  if (openQ) {
-    const oq = (wr.questions || []).find(isOpenQuestion) || {};
-    const qFor = oq.for_actor || (att && att.for) || "";
-    const who = qFor ? String(qFor).split(":").pop() : "you";
-    return { h: 15, act: askOnJan(qFor), other: askOnOther(qFor),
-             text: `Blocked — an agent asked a question and is waiting on ${who}. Answer it above and the card resumes.`,
-             next: doNext || "", nextActor };
-  }
-  if (att && (att.severity || "block") === "block") {
-    // machinery: verde's own plumbing, not a task decision — never Jan's lane, whoever `for` names
-    if (att.kind === "machinery") {
-      return { h: 15, act: false, other: true, machinery: true,
-               text: `Waiting on verde's maintainer — ${short(att.reason)}`,
-               next: doNext || "", nextActor };
-    }
-    const who = att.for ? String(att.for).split(":").pop() : "you";
-    return { h: 15, act: askOnJan(att.for), other: askOnOther(att.for),
-             text: `Blocked — waiting on ${who}: ${short(att.reason)}`,
-             next: doNext || "", nextActor };
-  }
-  if (claim) {
-    return { h: 200, act: false,
-             text: `Running now — ${String(claim.owner).split(":").pop()} holds the lease${doing ? `, working on: ${doing.text}` : ""}. Nothing for you to do.` };
-  }
-  if (missing.length) {
-    return { h: 70, act: false,
-             text: `Report incomplete — the route requires ${missing.join(", ")}, and the worker never filed ${missing.length > 1 ? "them" : "it"}. It goes back for another pass.` };
-  }
-  if (failed.length) {
-    return { h: 15, act: false,
-             text: `Needs another pass — ${failed.length} check${failed.length > 1 ? "s" : ""} failed (${failed.map(name).join(", ")}).` };
-  }
-  if (unrun.length) {
-    const ran = !!(ext["kanban_pro.sessions"] || wr.verdict || wr.findings);
-    if (!ran)
-      return { h: 260, act: false,
-               text: `Not started — ${unrun.length} check${unrun.length > 1 ? "s" : ""} declared (${unrun.map(name).join(", ")}), none run yet.` };
-    return { h: 70, act: false,
-             text: `Unverified — ${unrun.length} required check${unrun.length > 1 ? "s" : ""} not yet passed (${unrun.map(name).join(", ")}), so any verdict above is unproven.` };
-  }
-  if (verdict && /pass|approve|ok|complete|done/i.test(verdict)) {
-    return { h: 150, act: false, next: doNext, nextActor,
-             text: `Verified — verdict "${verdict}", all ${checks.length} checks passed. Done unless you disagree.` };
-  }
-  if (verdict) {
-    return { h: 70, act: false, next: doNext, nextActor,
-             text: `Verdict "${verdict}" — not a pass, so this is for a next pass, not a merge.` };
-  }
-  if (doing) return { h: 200, act: false, text: `In progress — plan step "${doing.text}" is underway; no agent holds the lease right now.` };
-  if (plan.length && plan.every(p => p.status === "done")) {
-    return { h: 150, act: false, text: `Plan complete — every step is done, but no verdict has been filed yet.` };
-  }
-  return { h: 260, act: false, text: `Waiting — no agent has claimed it and nothing has been reported yet.` };
 }
 
 /* ONE classifier for a verdict's status → outcome hue, shared by the typed "Verdict" section
@@ -6825,9 +6561,8 @@ async function openCard(id, opts = {}) {
     $("dlgAttention").innerHTML = `
       <div class="attention" style="--sev-h:${SEV_HUE[sev] ?? 70}">
         <div class="attnTop">
-          <span class="sevPill">${esc(sev.toUpperCase())}</span>
-          ${machinery ? `<span class="kindPill">MACHINERY</span>` : ""}
-          <span class="attnWho">waiting on ${machinery ? "<b>verde's maintainer</b>"
+          <span class="sevPill">${sev === "block" ? "flag" : "note"}</span>
+          <span class="attnWho">for ${machinery ? "<b>verde</b>"
             : effAtt.for ? agentChip(effAtt.for) : "<b>you</b>"}</span>
           <span class="attnBy">raised by ${agentChip(effAtt.raised_by || "?")}</span>
         </div>
@@ -7114,19 +6849,21 @@ async function openCard(id, opts = {}) {
         the verification contract appear here once one does.</div></div>`;
   }
 
-  // the one-sentence verdict on the WHOLE card (see statusLine)
   const missingNow = reportRequiredFor(card).filter(sec => isReportSectionEmpty((ext.work_report || {})[sec]))
                                             .map(sec => REPORT_SECTION_LABELS[sec] || sec);
-  const st = statusLine(card, ext, d.claim, missingNow);
+  const st = cardState(card);
+  const dho = ((ext.work_report || {}).handoff && typeof ext.work_report.handoff === "object") ? ext.work_report.handoff : {};
+  const doNext = dho.explicit_instruction || dho.instruction || dho.next || "";
   $("dlgStatus").innerHTML =
-    `<div class="statusLine" style="--s-h:${st.h}">
-       <span class="sdot"></span>
-       <span class="stext">${esc(st.text)}</span>
-       ${st.act ? `<span class="sact">needs you</span>` : ""}
+    `<div class="statusLine" style="--s-h:${st.hue}">
+       ${statePill(st)}
+       <span class="stext">${esc(st.sentence)}</span>
      </div>
-     ${st.next ? `<div class="nextLine"><span class="nlabel">next</span>
-        ${st.nextActor ? agentChip(st.nextActor) : ""}
-        <span class="ntext">${md(String(st.next))}</span></div>` : ""}`;
+     ${st.note ? `<div class="stNote">${esc(st.note)}</div>` : ""}
+     ${missingNow.length ? `<div class="stNote">The report lacks ${esc(missingNow.join(", "))}, which the route requires.</div>` : ""}
+     ${doNext ? `<div class="nextLine"><span class="nlabel">handoff</span>
+        ${dho.next_actor ? agentChip(dho.next_actor) : ""}
+        <span class="ntext">${md(String(doNext))}</span></div>` : ""}`;
   renderComments(d.comments);
 
   /* Same digest as the dashboard feed — one card's history should read the same way the fleet's
@@ -7242,35 +6979,22 @@ const CHECK_HUE = { passed: 150, failed: 15, blocked: 40, skipped: 260 };
 const openQuestionOn = card =>
   (((card.ext || {}).work_report || {}).questions || []).find(isOpenQuestion);
 
-/* An open QUESTION outranks every severity. A block without a question still has an owner who can
-   keep digging; a question is an agent parked until Jan types a sentence only he can type, and it
-   is the single thing on this board that nobody else can unstick. */
+/* The cards whose state is needs_you (the server files them), questions first: a question is
+   an agent parked until Jan types a sentence only he can type. */
 function attentionCards() {
   return fleet.attention
-    // machinery flags are verde's plumbing, and a flag addressed to someone else (verde, an agent,
-    // another person) waits on them — the same askOnJan rule the board's own lanes use
-    .filter(c => {
-      const a = (c.ext || {})["kanban_pro.attention"];
-      if (!a || a.kind === "machinery") return false;
-      const q = openQuestionOn(c);
-      return askOnJan((q && (q.for_actor || q.needed_from)) || a.for);
-    })
+    .filter(c => cardState(c).state === "needs_you")
     .sort((a, b) => {
       const asked = c => (openQuestionOn(c) ? 0 : 1);
-      const rank = c => ({ block: 0, warn: 1, info: 2 }[(c.ext["kanban_pro.attention"].severity) || "block"]);
-      return asked(a) - asked(b) || rank(a) - rank(b)
-             || String(b.updated_at ?? "").localeCompare(String(a.updated_at ?? ""));
+      return asked(a) - asked(b) || String(b.updated_at ?? "").localeCompare(String(a.updated_at ?? ""));
     });
 }
 
-/* The count is the BLOCKING flags only. A warn/info badge that inflates the number teaches you
-   to ignore the badge, which is exactly what the severity split exists to prevent. */
 function refreshAttnBadge() {
-  const blocking = attentionCards().filter(c =>
-    ((c.ext["kanban_pro.attention"].severity) || "block") === "block").length;
+  const count = attentionCards().length;
   const badge = $("hdrAttn");
-  badge.hidden = !blocking;
-  badge.textContent = blocking;
+  badge.hidden = !count;
+  badge.textContent = count;
   paintAttnHead();
   // the live running count, mirrored onto the header button (see .runCount) — a live claim == working
   const running = fleet.running.length;
@@ -7289,7 +7013,7 @@ function paintAttnHead() {
   $("dashAttnCount").textContent = items.length;
   const head = $("dashAttnBreak");
   if (head) head.textContent = items.length
-    ? [asked ? `${asked} waiting on an answer` : "", items.length - asked ? `${items.length - asked} flagged` : ""]
+    ? [asked ? `${asked} waiting on an answer` : "", items.length - asked ? `${items.length - asked} other` : ""]
         .filter(Boolean).join(" · ")
     : "";
 }
@@ -7309,8 +7033,8 @@ function renderAttnRail() {
   host.innerHTML = "";
   let group = null;
   for (const card of items) {
-    const a = card.ext["kanban_pro.attention"];
-    const sev = a.severity || "block";
+    const a = card.ext["kanban_pro.attention"] || {};
+    const st = cardState(card);
     // an unanswered work-report question is the actual thing being asked — show it verbatim
     const q = openQuestionOn(card);
     // the rail is sorted questions-first (see attentionCards), so the heading changes at most once
@@ -7319,30 +7043,30 @@ function renderAttnRail() {
       group = g;
       host.insertAdjacentHTML("beforeend", q
         ? `<div class="railGroup" style="--g-h:250">Waiting on your answer</div>`
-        : `<div class="railGroup" style="--g-h:15">Flagged for you</div>`);
+        : `<div class="railGroup" style="--g-h:${CARD_STATE.needs_you.hue}">Your move</div>`);
     }
     const el = document.createElement("div");
     el.className = q ? "attnCard asked" : "attnCard";
-    el.style.setProperty("--sev-h", SEV_HUE[sev] ?? 70);
+    el.style.setProperty("--sev-h", st.hue);
     el.innerHTML = `
       <div class="row">
-        <span class="sevPill">${esc(sev.toUpperCase())}</span>
+        ${statePill(st)}
         ${(card.assignees || []).map(x => agentChip(x)).join("")}
         <span class="dashColNote">${esc(((card.ext || {})._board || {}).name || "")}</span>
         <span class="age">${age(card.updated_at || card.created_at)}</span>
       </div>
       <div class="key" title="${esc(card.id)}">${esc(shortId(card.id))}</div>
       <div class="ttl">${esc(card.title)}</div>
-      <div class="why">${md(a.reason || "")}</div>
+      <div class="why">${q ? md(a.reason || "") : esc(st.sentence)}</div>
       ${q ? `<div class="q">${md(q.question || q.text || "")}${askCostLine(card)}${optionsHtml(q.options)}</div>` : ""}
       <div class="reply">
         <textarea rows="1" placeholder="${q ? "Answer the agent…" : "Reply to the agent…"}"></textarea>
         <button type="button" class="flowBtn send" style="--lane-h:250"><span class="cdot"></span>${q ? "Answer" : "Send"}</button>
       </div>
       <div class="foot">
-        <span>raised by</span>${agentChip(a.raised_by || "?")}
+        ${a.raised_by ? `<span>raised by</span>${agentChip(a.raised_by)}` : ""}
         ${a.for ? `<span>for</span>${agentChip(a.for)}` : ""}
-        <button type="button" class="flowBtn resolve" style="--lane-h:150"><span class="cdot"></span>Resolve</button>
+        ${a.reason ? `<button type="button" class="flowBtn resolve" style="--lane-h:150"><span class="cdot"></span>Resolve</button>` : ""}
       </div>`;
     const open = () => { $("dashDlg").close(); openCard(card.id); };
     el.querySelector(".key").onclick = open;
@@ -7372,7 +7096,7 @@ function renderAttnRail() {
     ta.addEventListener("keydown", ev => {           // ⌘/Ctrl+Enter sends; Enter alone is a newline
       if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); send(); }
     });
-    el.querySelector(".resolve").onclick = async () => {
+    if (el.querySelector(".resolve")) el.querySelector(".resolve").onclick = async () => {
       try {
         await api(`/api/cards/${card.id}/attention/clear`, { method: "POST",
           headers: {"content-type": "application/json"}, body: JSON.stringify({}) });
@@ -9259,27 +8983,24 @@ window.addEventListener("online", refresh);
    the block inventory / template registry / interrupt+promotion rules this implements verbatim.
    ================================================================================================ */
 
-/* --- situation derivation: precedence order, exactly as taskVerdict()/statusLine() already
-   synthesize for the tasks view, but reduced to ONE label that picks a template. --- */
-function spDeriveSituation(card, ext, claim, sessions) {
-  const wr = ext.work_report || {};
-  if ((wr.questions || []).some(isOpenQuestion)) return "question";
-  const att = ext["kanban_pro.attention"];
-  if (att && (att.severity || "block") === "block") return "blocked";
-  if (claim || (sessions || []).some(s => s.live)) return "running";
-  const col = cardColumn(card) || {};
-  // the lane a worker holds a card in while it works: here with no claim and no live session, the run is gone
-  if (String(col.id || "").split(":").pop() === "running") return "stalled";
-  if (taskVerdict(card).act) return "needs";
-  if (col.category === "triage") return "triage";
-  if (col.category === "done") return "done";
-  if (col.category === "canceled") return "wontdo";
-  if (col.category === "started") {
-    const gates = ((lastBoard || {}).ext || {}).human_gates;
-    const gate = humanGateFor(col, gates);
-    if (gate || /review|waiting-for-mr|estimate/i.test(col.name || "")) return "review";
+/* The page layout for a card, picked from its server state; the key also names the widths
+   and order remembered per layout. */
+function spDeriveSituation(card) {
+  const st = cardState(card), col = cardColumn(card) || {};
+  const flag = !!(card.ext || {})["kanban_pro.attention"];
+  const kind = (st.action || {}).kind;
+  switch (st.state) {
+    case "needs_you":
+      return kind === "question" ? "question" : kind === "flag" ? "blocked" : kind === "triage" ? "triage"
+        : ["estimate", "merge", "gate"].includes(kind) ? "review" : "needs";
+    case "working": return "running";
+    case "stuck": return flag ? "blocked" : "stalled";
+    case "plumbing": return "blocked";
+    case "waiting_card": return flag ? "blocked" : "backlog";
+    case "on_test": case "sent_back": return "review";
+    case "done": return card.archived || col.category !== "canceled" ? "done" : "wontdo";
+    default: return "backlog";
   }
-  return "backlog";
 }
 
 const SP_SPINE = ["links", "brief", "numbers", "verification", "work", "record", "family", "trail", "comments", "footer"];
@@ -9429,7 +9150,7 @@ async function fetchAndRenderSituationPage(cardId) {
   noteVisit(card);
   spStopLiveTail();
   let logTail = [], live = null, logEof = -1;
-  if (["running", "stalled"].includes(spDeriveSituation(card, ext, claim, sessions))) {
+  if (["running", "stalled"].includes(spDeriveSituation(card))) {
     live = spLiveSession(sessions || [], claim);
     if (live) {
       try {
@@ -9530,21 +9251,12 @@ function spEstimateSource(wr, family) {
   return { estimate: null, from: null };
 }
 function spFamilyAsks(family) {
-  const gates = ((lastBoard || {}).ext || {}).human_gates;
   const out = [];
   for (const child of (family && family.children) || []) {
-    const ext = child.ext || {}, wr = ext.work_report || {};
-    const col = cardColumn(child) || {};
-    const gate = humanGateFor(col, gates);
-    const asks = (wr.questions || []).filter(isOpenQuestion).map(q => stripMd(q.question || q.text || ""));
-    const att = ext["kanban_pro.attention"];
-    // machinery flags are verde's own plumbing — never surface as something ON JAN'S DESK
-    if (att && (att.severity || "block") === "block" && att.kind !== "machinery" && att.reason) {
-      const reason = stripMd(att.reason);
-      if (!asks.some(a => a.slice(0, 40) === reason.slice(0, 40))) asks.push(reason);
-    }
-    if (!asks.length && gate && !ext._claim && taskVerdict(child).act) asks.push(`waits in ${col.name}`);
-    if (asks.length) out.push({ type: "child", child, what: asks[0], more: asks.length - 1, lane: col.name || "", gate: gate || "" });
+    const st = cardState(child);
+    if (st.state !== "needs_you") continue;
+    const col = cardColumn(child) || familyCardColumn(child) || {};
+    out.push({ type: "child", child, what: st.sentence, more: 0, lane: col.name || "", gate: "" });
   }
   return out;
 }
@@ -9813,7 +9525,7 @@ function spLive(ctx) {
   const { card, wr, ext, claim, logTail, live } = ctx;
   const plan = planRows(wr.plan || []);
   const doing = plan.find(p => p.status === "doing");
-  const nowLine = doing ? (doing.text || doing.summary || "") : statusLine(card, ext, claim, []).text;
+  const nowLine = doing ? (doing.text || doing.summary || "") : cardState(card).sentence;
   const tail = logTail || [];
   const sessionState = spSessionState(live);
   return `<div class="sp-block sp-lead sp-liveBlock">
@@ -9829,25 +9541,23 @@ function spLive(ctx) {
   </div>`;
 }
 
-/* The orchestrator's own sentence on why the card is or is not moving (verde's why view). */
-const SP_WHY_ICON = {
+const SP_WHO_ICON = {
   jan: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>',
   verde: '<path d="M5 19c0-8 5-13 15-14-1 10-6 15-14 15"/><path d="M5 19l7-7"/>',
-  maintainer: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>',
   worker: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/>',
   nobody: '<path d="M6 2h12M6 22h12M7 2c0 5 10 5 10 10S7 17 7 22M17 2c0 5-10 5-10 10s10 5 10 10"/>',
   done: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
 };
 
-/* The orchestrator's own sentence on why the card is or is not moving (verde's why view). */
-function spWhyHtml(why) {
-  if (!why || !why.text) return "";
-  const who = String(why.who || "nobody");
-  const kind = why.lane === "done" ? "done" : SP_WHY_ICON[who] ? who : "worker";
-  const whose = { jan: "your move", verde: "verde's move", nobody: "", done: "done", maintainer: "verde's maintainer, not yours" }[kind] ?? `${who} is on it`;
-  return `<div class="sp-why sp-why-${kind}" title="verde's why, judged ${esc(why.at || "")}">
-    <span class="sp-whyIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${SP_WHY_ICON[kind]}</svg></span>
-    <span class="sp-whyText">${md(String(why.text))}</span>
+/* Under the masthead: the card's state sentence and whom it waits on. */
+function spStateBanner(card) {
+  const st = cardState(card);
+  const who = String(st.who || "nobody");
+  const kind = st.state === "done" ? "done" : SP_WHO_ICON[who] ? who : "worker";
+  const whose = { jan: "your move", verde: "verde's move", nobody: "", done: "" }[kind] ?? `on ${who}`;
+  return `<div class="sp-why sp-why-${kind}" style="--why-h:${st.hue};--why-c:0.03">
+    <span class="sp-whyIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${SP_WHO_ICON[kind]}</svg></span>
+    <span class="sp-whyText">${esc(st.sentence)}${st.note ? `<span class="sp-whyNote">${esc(st.note)}</span>` : ""}</span>
     ${whose ? `<span class="sp-whyWho">${esc(whose)}</span>` : ""}</div>`;
 }
 
@@ -9857,9 +9567,9 @@ function spStall(ctx) {
   const last = live && live.last_write ? ` The last run, ${esc(live.role)}, last wrote ${esc(age(live.last_write))}.` : "";
   const tail = logTail || [];
   return `<div class="sp-block sp-lead sp-liveBlock">
-    ${spHeader("stall", "Stalled", `in ${esc(col.name || "?")}`)}
+    ${spHeader("stall", "Nothing is working it", `in ${esc(col.name || "?")}`)}
     <div class="sp-liveTop">
-      <p class="sp-liveNow"><b>Nothing is working this card:</b> it sits in <b>${esc(col.name || "?")}</b> with no claim and no live session.${last}</p>
+      <p class="sp-liveNow">It sits in <b>${esc(col.name || "?")}</b> with no claim and no live session.${last}</p>
       <button type="button" class="sp-sideBtn" id="spSessionLogBtn" data-role="${esc(live ? live.role : "")}">session log ⧉</button>
     </div>
     ${tail.length ? `<div class="sp-liveLog"><div class="sp-logtail">${esc(tail.join("\n"))}</div></div>` : ""}
@@ -9909,10 +9619,7 @@ function spBlocker(ctx) {
       ? ` <b>${heldLink(onJan)} waits for your answer:</b> ${esc(stripMd(spAskOnJan(onJan.card)))} <b>→ ${heldLink(onJan)}</b>`
       : ""} The flag's words below date from when it was raised.</div>`
     : "";
-  const sl = statusLine(card, ext, claim, []);
-  const conclusion = stale
-    ? `<div class="sp-conclusion">${esc(sl.text)}${sl.next ? ` <b>→ ${esc(sl.next)}</b>` : ""}</div>`
-    : "";
+  const conclusion = stale ? `<div class="sp-conclusion">${esc(cardState(card).sentence)}</div>` : "";
 
   // ALL needs render — open ones bold, everything else (resolved/external) dimmed. status is the
   // only signal used for that (never inferred from the text), per work_report.py's own status:
@@ -9929,12 +9636,12 @@ function spBlocker(ctx) {
   const retryConseq = `cancels open questions, clears the flag, resets retry attempts, moves to ready — a dispatcher may then pick it up`;
 
   return `<div class="sp-block sp-lead sp-blocker">
-    ${spHeader("blocker", stale ? "Flag — possibly stale" : holds.length ? "Held on another card" : `Blocked — ${esc(sev)}`,
+    ${spHeader("blocker", holds.length && !att ? "Held on another card" : sev === "block" ? "Flag" : "Note",
       stale ? "the question it raised is settled"
         : onJan ? `it waits on your answer on ${esc(onJan.card.id)}`
         : holds.length ? "nothing is needed from you until it lands"
-        : att && att.kind === "machinery" ? "waiting on verde's maintainer"
-        : (att && att.for ? `waiting on ${esc(String(att.for).split(":").pop())}` : ""))}
+        : att && att.kind === "machinery" ? "raised for verde's plumbing"
+        : (att && att.for ? `raised for ${esc(String(att.for).split(":").pop())}` : ""))}
     <div class="sp-cols">
       <div>${heldLine}${conclusion}${reason}${spContextPanel(ctx)}${needsHtml}</div>
       <div class="sp-side">
@@ -10462,6 +10169,11 @@ function spFamMemberLabel(c, card, family) {
 }
 
 const SP_STATUS_ICONS = {
+  undo: `<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-4"/>`,
+  wrench: `<path d="M15 4a5 5 0 0 0-5 6.5L3.5 17a2 2 0 0 0 3 3l6.5-6.5A5 5 0 0 0 20 9l-3 3-3-1-1-3z"/>`,
+  link: `<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1.5 1.5"/><path d="M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1.5-1.5"/>`,
+  flask: `<path d="M10 3v6l-5.5 10a2 2 0 0 0 1.8 3h11.4a2 2 0 0 0 1.8-3L14 9V3M8.5 3h7M7 15h10"/>`,
+  check: `<circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/>`,
   hand: `<path d="M8 11V5.5a1.5 1.5 0 0 1 3 0V10M11 10V4a1.5 1.5 0 0 1 3 0v6M14 10V5.5a1.5 1.5 0 0 1 3 0V12M8 11l-1.6 1.5a2 2 0 0 0-.4 2.3L8 18.5A4 4 0 0 0 11.6 21H15a5 5 0 0 0 5-5v-4"/>`,
   stop: `<polygon points="8 2 16 2 22 8 22 16 16 22 8 22 2 16 2 8"/><line x1="8" y1="8" x2="16" y2="16"/><line x1="16" y1="8" x2="8" y2="16"/>`,
   clock: `<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>`,
@@ -10474,6 +10186,11 @@ const SP_STATUS_ICONS = {
 };
 // Lucide (ISC), vendored: the nine state glyphs, nothing loaded from anywhere at runtime
 const SP_LUCIDE = {
+  undo: `<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>`,
+  wrench: `<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>`,
+  link: `<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>`,
+  flask: `<path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/><path d="M6.453 15h11.094"/><path d="M8.5 2h7"/>`,
+  check: `<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>`,
   hand: `<path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>`,
   stop: `<path d="m15 9-6 6"/><path d="M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586z"/><path d="m9 9 6 6"/>`,
   clock: `<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>`,
@@ -10484,7 +10201,7 @@ const SP_LUCIDE = {
   signpost: `<path d="M12 13v8"/><path d="M12 3v3"/><path d="M18 6a2 2 0 0 1 1.387.56l2.307 2.22a1 1 0 0 1 0 1.44l-2.307 2.22A2 2 0 0 1 18 13H6a2 2 0 0 1-1.387-.56l-2.306-2.22a1 1 0 0 1 0-1.44l2.306-2.22A2 2 0 0 1 6 6z"/>`,
   ring: `<path d="M10.1 2.182a10 10 0 0 1 3.8 0"/><path d="M13.9 21.818a10 10 0 0 1-3.8 0"/><path d="M17.609 3.721a10 10 0 0 1 2.69 2.7"/><path d="M2.182 13.9a10 10 0 0 1 0-3.8"/><path d="M20.279 17.609a10 10 0 0 1-2.7 2.69"/><path d="M21.818 10.1a10 10 0 0 1 0 3.8"/><path d="M3.721 6.391a10 10 0 0 1 2.7-2.69"/><path d="M6.391 20.279a10 10 0 0 1-2.69-2.7"/>`,
 };
-const SP_EMOJI = { hand: "✋", stop: "⛔", clock: "🕒", hourglass: "⏳", thumb: "👍", dot: "⚪", off: "🚫", ring: "◌", signpost: "🪧" };
+const SP_EMOJI = { undo: "↩️", wrench: "🔧", link: "🔗", flask: "🧪", check: "✅", hand: "✋", stop: "⛔", clock: "🕒", hourglass: "⏳", thumb: "👍", dot: "⚪", off: "🚫", ring: "◌", signpost: "🪧" };
 const STATE_ICON_SETS = { lucide: "outline (Lucide)", plain: "plain strokes", emoji: "emoji" };
 const stateIconSet = () => { const v = prefGet("state_icons", "lucide"); return STATE_ICON_SETS[v] ? v : "lucide"; };
 const spStatusIcon = (kind, cls = "sp-overallSvg") => {
@@ -10495,89 +10212,24 @@ const spStatusIcon = (kind, cls = "sp-overallSvg") => {
      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 };
 
-const SP_STATE = {
-  needs:   { sev: 0, hue: 45,  icon: "hand",      label: "needs you" },
-  blocked: { sev: 1, hue: 25,  icon: "stop",      label: "blocked" },
-  unassigned: { sev: 1, hue: 25, icon: "ring",    label: "unassigned" },
-  /* every question answered, every need closed, and the card still where it waited: nothing is
-     wrong with it, somebody has to move it — a signpost, not a stop sign */
-  answered: { sev: 1, hue: 60, icon: "signpost",   label: "answered" },
-  working: { sev: 2, hue: 220, icon: "clock",     label: "working" },
-  waiting: { sev: 3, hue: 280, icon: "hourglass", label: "waiting" },
-  queued:  { sev: 4, hue: 260, icon: "dot",       label: "queued" },
-  dropped: { sev: 5, hue: 260, icon: "off",       label: "won't do" },
-  done:    { sev: 6, hue: 150, icon: "thumb",     label: "on track" },
-};
-function spTreeMr(node, tree) {
-  const kids = ((tree || {}).edges || []).filter(e => e.parent === node.card.id).map(e => e.child);
-  const byId = new Map(((tree || {}).nodes || []).map(n => [n.card.id, n.card]));
-  for (const c of [node.card, ...kids.map(id => byId.get(id)).filter(Boolean)]) {
-    const ho = ((c.ext || {}).work_report || {}).handoff;
-    const info = deriveMrInfo(ho && typeof ho === "object" ? ho : {}, c);
-    if (info.mrLink && !isCreateForm(info.mrLink)) return info;
-  }
-  return null;
+function spNodeState(node) {
+  const st = cardState(node.card);
+  return { ...st, says: st.sentence };
 }
-function spNodeState(node, tree) {
-  const cat = (node.lane || {}).category;
-  if (node.card.archived) return { ...SP_STATE.dropped, label: "archived", says: "archived — kept for the record, nothing runs on it" };
-  if (cat === "canceled") return { ...SP_STATE.dropped, says: "" };
-  if (cat === "done") return { ...SP_STATE.done, label: "done", says: "" };
-  const v = taskVerdict(node.card);
-  if (v.label === "needs fix") {
-    const mr = spTreeMr(node, tree);
-    if (mr && /merged/i.test(String(mr.mrState))) {
-      const failed = (node.card.checks || []).filter(c => c.required !== false && String(c.status) === "failed").map(c => c.key);
-      return { ...SP_STATE.done, label: "merged",
-               says: `MR !${mr.mrIid} merged · ${failed.join(", ")} still recorded failed on the card` };
-    }
-  }
-  const key = v.label === "unassigned" ? "unassigned"
-    : v.label === "answered" || v.label === "misrouted" ? "answered"
-    : v.label === "armed" || v.label === "epic" ? "working"
-    : v.group === "needs" ? "needs" : v.group === "stuck" ? "blocked"
-    : v.group === "waiting" ? "waiting" : v.label === "running" || v.label === "in progress" ? "working"
-    : v.label === "verified" ? "done" : v.label === "unverified" ? "waiting" : "queued";
-  return { ...SP_STATE[key], label: v.label || SP_STATE[key].label, says: v.text || "" };
-}
+/* The tile names the card's own state — unless the card is not waiting on Jan and a member of
+   its family is, which is then the thing to see first. */
 function spOverallStatus(ctx) {
-  const { card, family, onDeskItems } = ctx;
-  const desk = spSortDesk(onDeskItems);
-  if (card.archived) return { ...SP_STATE.dropped, label: "archived", reason: "kept for the record — nothing runs on it; unarchive to bring it back" };
-  const ownCat = (cardColumn(card) || {}).category;
-  if (ownCat === "done" || ownCat === "canceled") {
-    const loose = (((family && family.tree) || {}).nodes || [])
-      .filter(n => n.card.id !== card.id && !n.card.archived && !["done", "canceled"].includes((n.lane || {}).category))
-      .map(n => `${spFamMemberLabel(n.card, card, family)}`);
-    const base = ownCat === "done" ? { ...SP_STATE.done, label: "done" } : { ...SP_STATE.dropped };
-    const drafted = (((family && family.tree) || {}).nodes || [])
-      .find(n => !n.card.archived && pendingDraft(n.card));
-    if (drafted) {
-      const pc = pendingDraft(drafted.card);
-      return { ...SP_STATE.needs, label: base.label || "done",
-               reason: `a reply to ${spDraftAddressee(pc.text) || "them"} on ${pc.target || "the ticket"} `
-                       + `is drafted and waits for you to send it — on ${spFamMemberLabel(drafted.card, card, family)}` };
+  const { card, family } = ctx;
+  const own = cardState(card);
+  if (own.state !== "needs_you") {
+    const member = ((((family && family.tree) || {}).nodes) || [])
+      .find(n => n.card.id !== card.id && !n.card.archived && cardState(n.card).state === "needs_you");
+    if (member) {
+      const st = cardState(member.card);
+      return { ...st, reason: `on ${spFamMemberLabel(member.card, card, family)}: ${st.sentence}` };
     }
-    return { ...base, reason: loose.length ? `still open in the family: ${loose.join(", ")}` : "" };
   }
-  if (desk.length) return { ...SP_STATE.needs, reason: spDeskGist(desk[0]) };
-  const nodes = ((family && family.tree) || {}).nodes || [];
-  // a member held on THIS card is waiting for it, not blocking it — as the headline it read
-  // "blocked: held on <this card>" on this card's own page
-  const heldOnMe = new Set((((family && family.tree) || {}).related || [])
-    .filter(r => (r.kind === "blocked_by" && r.from_here === false) || (r.kind === "blocks" && r.from_here === true))
-    .map(r => r.card.id));
-  const worst = nodes.filter(n => (!n.card.archived || n.card.id === card.id) && !heldOnMe.has(n.card.id)).map(n => ({ n, st: spNodeState(n, family.tree) })).sort((a, b) => a.st.sev - b.st.sev)[0];
-  if (worst && worst.st.sev < SP_STATE.dropped.sev) {
-    // the member named FIRST: the tile clamps its reason, and a question that says "this card"
-    // about another card reads as this one's when its name is cut off at the end
-    const where = worst.n.card.id === card.id ? "" : `on ${spFamMemberLabel(worst.n.card, card, family)}: `;
-    return { ...worst.st, reason: where + (worst.st.says || worst.st.label) };
-  }
-  const impl = spImplementedInfo(ctx);
-  const jira = (card.ext || {}).jira || {};
-  const bits = [impl.ok ? impl.text : "", jira.status ? `Jira ${jira.status}` : ""].filter(Boolean);
-  return { ...SP_STATE.done, reason: bits.join(" · ") || "nothing open" };
+  return { ...own, reason: own.sentence };
 }
 function spLastActor(ctx) {
   const ev = [...(ctx.activity || [])].reverse().find(e => e.entity !== "bookkeeping" && e.op !== "heartbeat");
@@ -10669,7 +10321,7 @@ function spOverallTileHtml(ctx) {
 
 function spTreeRow(node, ctx, o) {
   const card = node.card, cext = card.ext || {}, lane = node.lane || {};
-  const st = spNodeState(node, (ctx.family || {}).tree);
+  const st = spNodeState(node);
   const cho = (cext.work_report || {}).handoff;
   const { mrIid, mrState, mrLink } = deriveMrInfo(cho && typeof cho === "object" ? cho : {}, card);
   const mrOk = mrLink && !isCreateForm(mrLink);
@@ -10692,7 +10344,7 @@ function spTreeRow(node, ctx, o) {
     ${mrOk ? `<a class="sp-treeMr" href="${esc(mrLink)}" target="_blank" rel="noopener" title="${esc(String(mrState || ""))}">MR${mrIid ? ` !${esc(String(mrIid))}` : ""}${mrState ? ` ${esc(String(mrState).split(/\s[—–-]\s|\.|,/)[0].slice(0, 24))}` : ""}</a>` : "<span></span>"}
     <span class="sp-treeJira">${jira.status ? `Jira ${esc(jira.status)}` : ""}</span>
     <span class="sp-treeAge" title="${esc(`in ${lane.name || "this lane"} since ${node.lane_since ? fmtDateTime(node.lane_since) : "?"} · last activity ${fmtDateTime(card.updated_at || card.created_at)}`)}">${node.lane_since ? `${esc(age(node.lane_since))} in lane` : ""}${node.lane_since ? " · " : ""}idle ${esc(age(card.updated_at || card.created_at))}</span>
-    <span class="sp-treeSays">${[st.label === String(lane.name || "").toLowerCase() ? "" : `<b>${esc(st.label)}</b>`, st.says ? esc(st.says) : ""].filter(Boolean).join(" · ")}</span>
+    <span class="sp-treeSays"><b>${esc(st.label)}</b>${st.says ? ` ${esc(st.says)}` : ""}</span>
   </div>`;
 }
 function spFamilyStripHtml(ctx) {
@@ -10830,8 +10482,8 @@ function spMasthead(ctx) {
       ${ticketKey ? (jira && jira.url ? `<a href="${esc(jira.url)}" target="_blank" rel="noopener" class="sp-ticket">${esc(ticketKey)}</a>` : `<span class="sp-ticket">${esc(ticketKey)}</span>`) : ""}
       <button type="button" class="sp-idCopy" id="spIdCopy" title="copy the card id">⎘ ${esc(card.id.length > 12 ? card.id.slice(0, 12) : card.id)}</button>
       <span class="lanePill" style="--lane-h:${laneHue(col)}">${esc(col.name || "?")}</span>
-      ${!card.archived && String(v.label).toLowerCase() === String(col.name || "").toLowerCase() ? "" : `<span class="sp-verdict" style="--v-h:${card.archived ? 25 : v.h}">${esc(card.archived ? "archived" : v.label)}</span>`}
-      ${payChip(card)}
+      ${statePill(v.st, "sp-verdict")}
+      ${(v.st.action || {}).kind === "estimate" ? "" : payChip(card)}
       ${card.priority != null && card.priority !== 0 ? `<span class="chip" style="--chip-h:${card.priority >= 7 ? 25 : 250}">p${esc(card.priority)}</span>` : ""}
       <span class="sp-mastSpacer"></span>
       <button type="button" class="sp-detailBtn" id="spChatBtn" title="chat about this card">💬</button>
@@ -10934,6 +10586,20 @@ function spDraftItem(pc, ctx) {
 
 // what is asked of a person leads; the flag explains it; a drafted reply is reading for later
 const SP_DESK_RANK = { need: 0, question: 0, child: 0, attention: 1, gate: 2, draft: 3 };
+/* The one desk item the card's needs_you state names; a lane gate (estimate, merge, triage)
+   has no item of its own and is carried by the banner's sentence. */
+function spStateItems(card) {
+  const st = cardState(card);
+  if (st.state !== "needs_you" || !st.action) return [];
+  const { kind, id } = st.action;
+  const all = spActionables(card, lastBoard);
+  const hit = kind === "question" ? all.find(a => a.type === "question" && String(a.q.id || "") === String(id || ""))
+    : kind === "flag" ? all.find(a => a.type === "attention")
+    : kind === "draft" ? all.find(a => a.type === "draft")
+    : kind === "need" ? all.find(a => a.type === "need" && String(a.n.id || "") === String(id || ""))
+    : null;
+  return hit ? [hit] : [];
+}
 function spOnDesk(ctx) {
   const items = spSortDesk(ctx.onDeskItems);
   if (!items.length) return "";
@@ -11140,11 +10806,11 @@ function renderSituationPage() {
   const { card, claim, trans, activity, sessions, relations, comments, logTail, family } = spData;
   const ext = card.ext || {};
   const wr = ext.work_report || {};
-  const situation = spDeriveSituation(card, ext, claim, sessions);
+  const situation = spDeriveSituation(card);
   spData.situation = situation;
   const tmpl = SP_TEMPLATES[situation] || SP_TEMPLATES.backlog;
   const openQs = (wr.questions || []).filter(isOpenQuestion);
-  const interrupt = openQs.length > 0 && tmpl.lead !== "decision";
+  const interrupt = openQs.length > 0 && tmpl.lead !== "decision" && cardState(card).state === "needs_you";
 
   let promote = [];
   if (openQs.length) {
@@ -11161,9 +10827,7 @@ function renderSituationPage() {
   // itself correctly says something else — that would just be the SAME coherence bug, inverted
   // (mxk2sp5a: a "done" card still carrying an old "confirm and close Jira" need would otherwise
   // show "On your desk" under a DONE pill).
-  const ownItems = taskVerdict(card).rank === 0
-    ? spActionables(card, lastBoard).filter(a => a.type !== "gate")
-    : [];
+  const ownItems = spStateItems(card);
   const onDeskItems = [...ownItems, ...spFamilyAsks(family)];
   const estimateSrc = spEstimateSource(wr, family);
 
@@ -11197,7 +10861,7 @@ function renderSituationPage() {
       ${adjusted ? `<button type="button" class="sp-reset" id="spResetLayout">reset layout</button>` : ""}
     </div>
     ${spMasthead(ctx)}
-    ${spWhyHtml(spData.why)}
+    ${spStateBanner(spData.card)}
     ${spFamilyStripHtml(ctx)}
     <div class="sp-blocks" id="spBlocks">${blocks}</div>
   </div>`;

@@ -1,5 +1,35 @@
 # kanban-pro — Journal
 
+## 2026-09-29 — one state per card, decided on the server
+
+Jan approved an eleven-state list after an inventory showed the board saying different things
+about one card on different surfaces: the list row, the masthead pill, the tile, the banner
+(verde's why file) and the desk each derived their own status, with bugs of their own (warn
+flags read as blocked, REQUEST_CHANGES read as unverified, a stale posted ask on a parked card,
+a question to Adam filed as Jan's).
+
+- **`core/card_state.py`** decides, first match wins: done, working, needs_you, waiting_person,
+  waiting_card, on_test, sent_back, queued, plumbing, stuck, not_started. It returns
+  `{state, label, sentence, who, note, action}`; `stuck` always names the fix, warn/info flags
+  are only a `note`, a posted ask counts only in a waiting lane, a gate is found by column id,
+  lane key or name.
+- **`api/states.py`** gathers the facts (live claim, a running session whose log still moves,
+  `blocked_by` and child cards, board gates and waiting lanes, the dispatcher's lanes, verde's
+  why file for the lane it was written in) and stamps `ext["_state"]` on the board snapshot,
+  the card detail, every `/tree` node and the dashboard. The dashboard's "needs you" list is
+  now the `needs_you` cards, so an open question without a flag reaches it.
+- **The UI renders it.** `statusLine`, `routingState`, `postedAsk` and the old `taskVerdict`
+  precedence are gone; `taskVerdict` is a thin adapter over the server state for the list's
+  sections. One pill (word, hue, glyph) per state on list rows, family headers, lane tiles, the
+  tree, the masthead, the dialog, the dashboard and the chat tray; the banner under the
+  masthead is the state sentence and whose move it is; the desk shows only the item the
+  needs_you action names. The why file is no longer rendered; its facts reach the page through
+  the server state.
+- **Choices the list left open:** plumbing is checked after queued, as the list orders it; a
+  child in awaiting merge still carries its parent's work (a blocker there releases); a started
+  card on a board nobody dispatches reads stuck; a question to an agent in the blocked lane
+  reads stuck with verde as the fix.
+
 ## 2026-09-29 — `list_changes` can read one card's history
 
 - **`card_id` filter** on `list_changes` (MCP) and `GET /api/changes`: only events about that
