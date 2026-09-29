@@ -431,3 +431,23 @@ def test_every_card_payload_carries_the_state() -> None:
             assert [c["id"] for c in dash["attention"]] == [asked.id]
 
     asyncio.run(run())
+
+
+def test_a_triage_card_whose_last_move_is_jans_posted_ask_waits_on_the_people_asked():
+    posted = {
+        "proposed_comment": {
+            "state": "posted",
+            "target": "AIR-3206",
+            "posted_at": "2026-09-29T13:23:43+00:00",
+            "text": "@Adam Kosinar\nberu to tak, ze velke pruchody pojedou proti stagingu",
+        }
+    }
+    got = _state(_card("triage", report={"handoff": posted}))
+    assert got["state"] == "waiting_person"
+    assert got["who"] == "Adam Kosinar"
+    assert "Jan's ask on AIR-3206" in got["sentence"]
+
+
+def test_a_triage_card_with_only_a_draft_still_needs_jan():
+    draft = {"proposed_comment": {"state": "draft", "text": "@Adam Kosinar hi"}}
+    assert _state(_card("triage", report={"handoff": draft}))["state"] == "needs_you"

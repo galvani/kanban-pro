@@ -438,7 +438,14 @@ def card_state(
             {"kind": "merge", "id": iid},
         )
     elif (category == ColumnCategory.TRIAGE.value or key == "triage") and gate:
-        return _out("needs_you", "Decide in triage.", "jan", note, {"kind": "triage"})
+        posted = _posted_ask(report)
+        asked_of = _ADDRESSEE.findall(str((posted or {}).get("text") or ""))
+        if not asked_of:
+            return _out("needs_you", "Decide in triage.", "jan", note, {"kind": "triage"})
+        on = ", ".join(dict.fromkeys(a.strip() for a in asked_of))
+        since = _since(posted.get("posted_at") or card.updated_at, now)
+        what = f"the reply to Jan's ask on {posted.get('target') or 'the ticket'}"
+        return _out("waiting_person", _waiting_sentence(on, since, what), on, note)
     elif (
         gate
         and key not in ("blocked", "estimate")
