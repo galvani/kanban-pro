@@ -1726,7 +1726,11 @@
   .sp-treeRow { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center;
     column-gap: 12px; padding: 4px 16px 4px 10px; min-height: 44px; font-size: 12.5px; cursor: pointer; border-left: 3px solid transparent;
     border-top: 1px solid oklch(0.27 0.01 260 / 0.7); }
-  .sp-treeRow:first-child { border-top-color: transparent; }
+  .sp-treeRow:first-child, .sp-treeHead + .sp-treeRow { border-top-color: transparent; }
+  .sp-treeHead { grid-column: 1 / -1; display: flex; justify-content: flex-end; padding: 2px 16px 4px; }
+  .sp-treeToggle { background: none; border: 1px dashed var(--border); color: var(--dim); border-radius: 20px; padding: 2px 10px; font-size: 11px; cursor: pointer; font-variant-numeric: tabular-nums; }
+  .sp-treeToggle:hover { color: var(--text); border-style: solid; }
+  .sp-treeToggle.on { color: var(--text); border-style: solid; border-color: var(--accent); background: oklch(0.3 0.05 250 / 0.5); }
   .sp-treeRow:hover, .sp-treeRow:focus-visible { background: oklch(0.27 0.02 260); outline: none; }
   .sp-treeRow.sp-treeCur { cursor: default; background: oklch(0.3 0.05 250 / 0.5); border-left-color: var(--accent); }
   .sp-treeRow.sp-treeCur + .sp-treeRow { border-top-color: transparent; }
@@ -10420,6 +10424,10 @@ function spTreeRow(node, ctx, o) {
     <span class="sp-treeSays"><b>${esc(st.label)}</b>${st.says ? ` ${esc(st.says)}` : ""}</span>
   </div>`;
 }
+const SP_HIDE_DONE_KEY = "kanban.spHideDone";
+function spHideDone() {
+  try { return localStorage.getItem(SP_HIDE_DONE_KEY) === "1"; } catch { return false; }
+}
 function spFamilyStripHtml(ctx) {
   const t = (ctx.family || {}).tree;
   if (!t || !t.nodes.length) return "";
@@ -10443,9 +10451,22 @@ function spFamilyStripHtml(ctx) {
     if (!relKinds.has(r.card.id)) { relKinds.set(r.card.id, []); relFirst.set(r.card.id, r); }
     if (!relKinds.get(r.card.id).includes(r.kind)) relKinds.get(r.card.id).push(r.kind);
   }
+  const hideDone = spHideDone();
+  const visMemo = new Map();
+  const isDone = id => { const n = byId.get(id); return !!n && cardState(n.card).state === "done"; };
+  const shown = (id, seen = new Set()) => {
+    if (visMemo.has(id)) return visMemo.get(id);
+    if (seen.has(id)) return false;
+    seen.add(id);
+    const v = id === ctx.card.id || !isDone(id) || (kids.get(id) || []).some(k => shown(k, seen));
+    visMemo.set(id, v);
+    return v;
+  };
+  const hideable = new Set(t.nodes.filter(n => !n.card.archived && !shown(n.card.id)).map(n => n.card.id));
   const walk = (id, prefix, last, depth) => {
     const node = byId.get(id);
     if (!node) return;
+    if (hideDone && hideable.has(id)) return;
     const again = drawn.has(id);
     drawn.add(id);
     if (node.card.archived && node.card.id !== ctx.card.id) return;
@@ -10455,22 +10476,30 @@ function spFamilyStripHtml(ctx) {
       origin: !depth && t.nodes.length > 1 && (node.lane || {}).category !== "canceled", again,
     }));
     if (again) return;
-    const ch = kids.get(id) || [];
+    const ch = (kids.get(id) || []).filter(k => !(hideDone && hideable.has(k)));
     ch.forEach((k, i) => walk(k, depth ? [...prefix, last ? "blank" : "pipe"] : [], i === ch.length - 1, depth + 1));
   };
-  roots.forEach(r => walk(r, [], true, 0));
+  const shownRoots = roots.filter(r => !(hideDone && hideable.has(r)));
+  shownRoots.forEach(r => walk(r, [], true, 0));
   const outside = [...relFirst.keys()].filter(id => !byId.has(id));
   const rel = outside.length
     ? `<div class="sp-treeSep">related, outside the hierarchy</div>` + outside.map(id => spTreeRow(relFirst.get(id), ctx, { rel: relKinds.get(id).join(" · ") })).join("")
     : "";
   return `<div class="sp-famStrip" id="spFamStrip">
     ${spOverallTileHtml(ctx)}
-    <div class="sp-tree">${rows.join("")}${rel}</div>
+    <div class="sp-tree">${hideable.size || hideDone
+      ? `<div class="sp-treeHead"><button type="button" class="sp-treeToggle${hideDone ? " on" : ""}" id="spHideDone" aria-pressed="${hideDone}" title="${hideDone ? "show the done cards again" : "hide done cards that have nothing open under them"}">hide done · ${hideable.size}</button></div>`
+      : ""}${rows.join("")}${rel}</div>
   </div>${spNextStrip(ctx)}`;
 }
 function spWireFamilyStrip() {
   const strip = $("spFamStrip");
   if (!strip) return;
+  const hd = $("spHideDone");
+  if (hd) hd.onclick = () => {
+    try { localStorage.setItem(SP_HIDE_DONE_KEY, spHideDone() ? "0" : "1"); } catch {}
+    renderSituationPage();
+  };
   strip.querySelectorAll("[data-id]").forEach(el => {
     el.addEventListener("click", ev => { if (!ev.target.closest("a")) openSituationPage(el.dataset.id); });
     el.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openSituationPage(el.dataset.id); } });
