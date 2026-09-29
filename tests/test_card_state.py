@@ -1,0 +1,421 @@
+"""One state per card — core/card_state.py."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+
+from kanban_pro.core.card_state import STATES, Neighbour, card_state
+from kanban_pro.domain import (
+    Board,
+    Card,
+    Check,
+    CheckStatus,
+    Column,
+    ColumnCategory,
+    Placement,
+)
+
+NOW = datetime(2026, 9, 29, 12, 0, tzinfo=UTC)
+
+LANES = {
+    "triage": ColumnCategory.TRIAGE,
+    "todo": ColumnCategory.BACKLOG,
+    "waiting": ColumnCategory.BACKLOG,
+    "estimate": ColumnCategory.STARTED,
+    "ready": ColumnCategory.UNSTARTED,
+    "queued": ColumnCategory.UNSTARTED,
+    "running": ColumnCategory.STARTED,
+    "blocked": ColumnCategory.STARTED,
+    "parked": ColumnCategory.STARTED,
+    "review": ColumnCategory.STARTED,
+    "approved": ColumnCategory.STARTED,
+    "waiting-for-mr": ColumnCategory.STARTED,
+    "staging": ColumnCategory.STARTED,
+    "wont-do": ColumnCategory.CANCELED,
+    "done": ColumnCategory.DONE,
+}
+DISPATCH = {"ready", "approved", "new"}
+
+
+def _board() -> Board:
+    return Board(
+        id="b",
+        name="B",
+        columns=[Column(id=f"b:{k}", name=k, category=cat) for k, cat in LANES.items()],
+        ext={
+            "human_gates": {
+                "b:triage": "your call",
+                "b:blocked": "your answer",
+                "b:waiting-for-mr": "approval on the MR, then your merge",
+                "b:estimate": "your approval, then the ticket author's",
+                "estimate-approved": "your approval",
+                "estimate-agreed": "the ticket author's approval",
+            },
+            "kanban_pro.waiting_columns": ["b:waiting"],
+        },
+    )
+
+
+def _card(lane: str, *, report: dict[str, Any] | None = None, **kw: Any) -> Card:
+    ext = dict(kw.pop("ext", {}))
+    if report is not None:
+        ext["work_report"] = report
+    return Card(
+        id="c1",
+        title="T",
+        placements=[Placement(board_id="b", column_id=f"b:{lane}")],
+        ext=ext,
+        updated_at=kw.pop("updated_at", NOW - timedelta(hours=1)),
+        **kw,
+    )
+
+
+def _state(card: Card, **kw: Any) -> dict[str, Any]:
+    kw.setdefault("dispatch_lanes", DISPATCH)
+    return dict(card_state(card, _board(), now=NOW, **kw))
+
+
+def _flag(severity: str = "block", **kw: Any) -> dict[str, Any]:
+    return {"kanban_pro.attention": {"reason": "Something is off", "severity": severity, **kw}}
+
+
+# --- one per state ---------------------------------------------------------------------------
+
+
+def test_done_lane_archived_and_canceled() -> None:
+    assert _state(_card("done"))["sentence"] == "Done."
+    assert _state(_card("wont-do"))["sentence"] == "Won't do."
+    got = _state(_card("running", archived=True))
+    assert (got["state"], got["sentence"], got["who"]) == ("done", "Archived.", "nobody")
+
+
+def test_working_from_a_live_claim() -> None:
+    got = _state(_card("running"), claim={"owner": "verde:builder-coder"})
+    assert got["state"] == "working"
+    assert got["who"] == "builder-coder"
+    assert got["sentence"].startswith("builder-coder is working on it")
+
+
+def test_working_from_a_live_session_without_a_claim() -> None:
+    got = _state(_card("running"), live_session={"role": "reviewer", "since": NOW.isoformat()})
+    assert (got["state"], got["who"]) == ("working", "reviewer")
+
+
+def test_needs_you_for_an_open_question_to_jan() -> None:
+    report = {"questions": [{"id": "q1", "question": "Which endpoint?", "status": "open"}]}
+    got = _state(_card("blocked", report=report))
+    assert got["state"] == "needs_you"
+    assert got["sentence"] == "Answer: Which endpoint?"
+    assert got["who"] == "jan"
+    assert got["action"] == {"kind": "question", "id": "q1"}
+
+
+def test_needs_you_for_a_drafted_reply() -> None:
+    report = {"handoff": {"proposed_comment": {"text": "@Adam Novák díky", "target": "AIR-1"}}}
+    got = _state(_card("parked", report=report))
+    assert got["state"] == "needs_you"
+    assert got["sentence"] == "Send the drafted reply to @Adam Novák on AIR-1."
+
+
+def test_needs_you_for_an_open_need_and_a_flag() -> None:
+    report = {"needs": [{"id": "n1", "need": "Prod DB access", "status": "open"}]}
+    got = _state(_card("running", report=report))
+    assert (got["state"], got["sentence"]) == ("needs_you", "Supply: Prod DB access")
+    got = _state(_card("running", ext=_flag(**{"for": "human:jan"})))
+    assert (got["state"], got["action"]) == ("needs_you", {"kind": "flag"})
+
+
+def test_needs_you_in_the_gate_lanes() -> None:
+    assert _state(_card("triage"))["sentence"] == "Decide in triage."
+    merge = _state(
+        _card("waiting-for-mr", report={"handoff": {"mr": "https://g/x/-/merge_requests/1789"}})
+    )
+    assert (merge["state"], merge["sentence"]) == ("needs_you", "Merge MR !1789.")
+    est = _card(
+        "estimate",
+        report={"estimate": {"effort": {"total_min": 200}}},
+        checks=[Check(key="estimate-approved", text="his word")],
+    )
+    assert _state(est)["sentence"] == "Approve the estimate (3h20m)."
+
+
+def test_waiting_person_in_a_waiting_lane() -> None:
+    since = (NOW - timedelta(days=4)).isoformat()
+    card = _card(
+        "waiting",
+        report={"questions": [{"id": "q1", "question": "Is it live?", "for_actor": "human:ivo"}]},
+        ext={"kanban_pro.waiting": {"on": "human:ivo", "since": since}},
+    )
+    got = _state(card)
+    assert (got["state"], got["who"]) == ("waiting_person", "ivo")
+    assert got["sentence"].startswith("Waiting on ivo since 25 Sep: Is it live?")
+    assert got["sentence"].endswith("— chase?")
+
+
+def test_waiting_person_on_the_ticket_author_after_jans_approval() -> None:
+    card = _card(
+        "estimate",
+        checks=[
+            Check(key="estimate-approved", text="his", status=CheckStatus.PASSED),
+            Check(key="estimate-agreed", text="theirs"),
+        ],
+    )
+    got = _state(card)
+    assert (got["state"], got["who"]) == ("waiting_person", "the ticket author")
+
+
+def test_waiting_card_held_by_a_blocker() -> None:
+    blocker = Neighbour(id="x1", lane="running", lane_key="running", category="started")
+    got = _state(_card("ready", assignees=["builder-coder"]), blockers=[blocker])
+    assert (got["state"], got["who"]) == ("waiting_card", "x1")
+    assert got["sentence"] == "Held until x1 lands (in running now)."
+
+
+def test_a_landed_blocker_holds_nothing() -> None:
+    blocker = Neighbour(id="x1", lane="staging", lane_key="staging", category="started")
+    got = _state(_card("ready", assignees=["builder-coder"]), blockers=[blocker])
+    assert got["state"] == "queued"
+
+
+def test_waiting_card_parked_on_a_child() -> None:
+    kid = Neighbour(id="k1", lane="running", lane_key="running", category="started")
+    got = _state(_card("parked"), children=[kid])
+    assert (got["state"], got["sentence"]) == ("waiting_card", "Parked: k1 carries this work.")
+
+
+def test_on_test_in_staging() -> None:
+    got = _state(_card("staging"))
+    assert (got["state"], got["sentence"]) == ("on_test", "Merged; the reporter checks it on test.")
+
+
+def test_sent_back_on_request_changes() -> None:
+    report = {"verdict": {"status": "REQUEST_CHANGES"}, "findings": [{"id": "f1"}, {"id": "f2"}]}
+    got = _state(_card("ready", report=report, assignees=["builder-coder"]))
+    assert got["state"] == "sent_back"
+    assert got["sentence"] == "Review sent it back (2 findings); builder-coder takes it next."
+
+
+def test_sent_back_on_a_failed_check() -> None:
+    card = _card(
+        "running",
+        assignees=["builder-coder"],
+        checks=[Check(key="static", text="lint", status=CheckStatus.FAILED)],
+    )
+    got = _state(card)
+    assert got["state"] == "sent_back"
+    assert got["sentence"].startswith("1 check failed: static")
+
+
+def test_queued_in_a_dispatch_lane() -> None:
+    got = _state(_card("ready", assignees=["builder-coder"]))
+    assert got["state"] == "queued"
+    assert got["sentence"] == "Queued for builder-coder: starts when a slot is free."
+
+
+def test_plumbing_on_a_machinery_flag() -> None:
+    got = _state(_card("running", ext=_flag(kind="machinery", **{"for": "human:jan"})))
+    assert (got["state"], got["who"]) == ("plumbing", "verde")
+    assert got["sentence"].endswith("Nothing for you.")
+
+
+@pytest.mark.parametrize(
+    ("lane", "kw", "fix"),
+    [
+        ("ready", {}, "Assign a role"),
+        ("blocked", {}, "Move it to ready"),
+        ("running", {}, "re-dispatch"),
+        ("parked", {}, "Move it to ready or close it"),
+    ],
+)
+def test_stuck_always_names_the_fix(lane: str, kw: dict[str, Any], fix: str) -> None:
+    got = _state(_card(lane, **kw))
+    assert got["state"] == "stuck"
+    assert got["sentence"].startswith("Stuck: ")
+    assert fix in got["sentence"]
+
+
+def test_stuck_when_the_question_was_answered_and_nothing_acted() -> None:
+    report = {"questions": [{"id": "q1", "question": "A or B?", "answer": "A"}]}
+    got = _state(_card("blocked", report=report))
+    assert got["state"] == "stuck"
+    assert "q1 was answered" in got["sentence"]
+
+
+def test_stuck_on_the_facts_only_verde_knows() -> None:
+    down = {"text": "... has not polled the board since 10:00 ...", "who": "maintainer"}
+    got = _state(_card("ready", assignees=["builder-coder"]), why={**down, "lane": "ready"})
+    assert (got["state"], got["who"]) == ("stuck", "verde")
+    assert "Restart verde-wake" in got["sentence"]
+    spent = {"text": "`builder-coder` has used its 3 attempts on this card", "who": "jan"}
+    got = _state(_card("ready", assignees=["builder-coder"]), why={**spent, "lane": "ready"})
+    assert (got["state"], got["who"]) == ("stuck", "jan")
+
+
+def test_a_why_file_from_another_lane_is_ignored() -> None:
+    down = {"text": "has not polled", "who": "maintainer", "lane": "running"}
+    got = _state(_card("ready", assignees=["builder-coder"]), why=down)
+    assert got["state"] == "queued"
+
+
+def test_not_started_in_the_backlog() -> None:
+    got = _state(_card("todo"))
+    assert (got["state"], got["sentence"], got["who"]) == ("not_started", "Not started.", "nobody")
+
+
+def test_every_state_is_reachable_and_labelled_once() -> None:
+    assert len(STATES) == 11
+    assert len(set(STATES)) == 11
+
+
+# --- precedence conflicts ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("severity", ["warn", "info"])
+def test_a_warn_or_info_flag_is_never_blocked_only_a_note(severity: str) -> None:
+    got = _state(_card("ready", assignees=["builder-coder"], ext=_flag(severity)))
+    assert got["state"] == "queued"
+    assert got["note"].lower().startswith(severity)
+    assert "blocked" not in got["sentence"].lower()
+
+
+def test_a_machinery_warn_is_a_note_not_plumbing() -> None:
+    got = _state(_card("todo", ext=_flag("warn", kind="machinery")))
+    assert got["state"] == "not_started"
+    assert got["note"]
+
+
+def test_request_changes_is_sent_back_not_unverified() -> None:
+    card = _card(
+        "ready",
+        assignees=["builder-coder"],
+        report={"verdict": "REQUEST_CHANGES"},
+        checks=[Check(key="static", text="lint")],
+    )
+    assert _state(card)["state"] == "sent_back"
+
+
+def test_parked_card_with_an_old_posted_ask_is_held_on_its_child() -> None:
+    report = {
+        "handoff": {"proposed_comment": {"text": "@Ivo hi", "state": "posted", "target": "L-1"}}
+    }
+    kid = Neighbour(id="k1", lane="running", lane_key="running", category="started")
+    got = _state(_card("parked", report=report), children=[kid])
+    assert got["state"] == "waiting_card"
+    assert "awaiting" not in got["sentence"]
+
+
+def test_a_posted_ask_counts_only_in_a_waiting_lane() -> None:
+    report = {
+        "handoff": {"proposed_comment": {"text": "@Ivo hi", "state": "posted", "target": "L-1"}}
+    }
+    assert _state(_card("done", report=report))["state"] == "done"
+    got = _state(_card("waiting", report=report))
+    assert got["state"] == "waiting_person"
+    assert "@Ivo" in got["sentence"]
+
+
+def test_queued_card_with_pending_checks_is_queued() -> None:
+    card = _card("ready", assignees=["builder-coder"], checks=[Check(key="static", text="lint")])
+    assert _state(card)["state"] == "queued"
+
+
+def test_a_question_for_another_person_waits_on_them_not_jan() -> None:
+    report = {"questions": [{"id": "q1", "question": "Deploy?", "for_actor": "human:michal"}]}
+    got = _state(_card("blocked", report=report))
+    assert (got["state"], got["who"]) == ("waiting_person", "michal")
+
+
+def test_a_flag_for_another_person_waits_on_them() -> None:
+    got = _state(_card("running", ext=_flag(**{"for": "human:adam"})))
+    assert (got["state"], got["who"]) == ("waiting_person", "adam")
+
+
+def test_a_machinery_block_flag_is_plumbing_whoever_it_names() -> None:
+    got = _state(_card("blocked", ext=_flag(kind="machinery")))
+    assert got["state"] == "plumbing"
+
+
+def test_a_claim_outranks_an_open_question() -> None:
+    report = {"questions": [{"id": "q1", "question": "Which?"}]}
+    got = _state(_card("running", report=report), claim={"owner": "verde:prepare"})
+    assert got["state"] == "working"
+
+
+def test_a_question_on_jan_outranks_a_blocker() -> None:
+    report = {"questions": [{"id": "q1", "question": "Which?"}]}
+    blocker = Neighbour(id="x1", lane_key="running", category="started")
+    got = _state(_card("blocked", report=report), blockers=[blocker])
+    assert got["state"] == "needs_you"
+
+
+def test_the_gate_is_found_by_lane_name_too() -> None:
+    board = _board()
+    board.ext["human_gates"] = {"triage": "your call"}
+    got = card_state(_card("triage"), board, now=NOW)
+    assert got["state"] == "needs_you"
+
+
+def test_a_closed_placeholder_need_is_not_an_ask() -> None:
+    report = {"needs": [{"id": "n1", "need": "none — all checks passed"}]}
+    assert _state(_card("todo", report=report))["state"] == "not_started"
+
+
+# --- the payloads the UI reads ----------------------------------------------------------------
+
+
+def test_every_card_payload_carries_the_state() -> None:
+    import asyncio
+
+    import httpx
+
+    from kanban_pro.adapters.memory import MemoryBackend
+    from kanban_pro.api import create_app
+    from kanban_pro.core import AugmentingBackend, ChangeLog, RecordingBackend
+    from kanban_pro.core.work_report import record_work_report
+    from kanban_pro.domain import Relation, RelationKind
+
+    async def run() -> None:
+        be = RecordingBackend(AugmentingBackend(MemoryBackend()), ChangeLog(), "human:test")
+        board = await be.create_board(
+            Board(name="B", columns=[Column(name="todo", category=ColumnCategory.BACKLOG)])
+        )
+        lane = board.columns[0].id
+
+        async def card(title: str) -> Card:
+            return await be.create_card(
+                Card(title=title, placements=[Placement(board_id=board.id, column_id=lane)])
+            )
+
+        asked, other, plumbing, idle = [await card(t) for t in ("asked", "other", "pl", "idle")]
+        await record_work_report(be, asked.id, "questions", {"id": "q1", "text": "Which db?"})
+        await be.raise_attention(other.id, "Deploy?", for_actor="human:adam")
+        await be.raise_attention(plumbing.id, "runner died", kind="machinery")
+        await be.add_relation(
+            Relation(from_card=asked.id, to_card=idle.id, kind=RelationKind.PARENT)
+        )
+
+        app = create_app(backend=be, profile="memory", actor="human:test")
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
+            snap = (await client.get(f"/api/boards/{board.id}")).json()
+            states = {c["title"]: c["ext"]["_state"]["state"] for c in snap["cards"]}
+            assert states == {
+                "asked": "needs_you",
+                "other": "waiting_person",
+                "pl": "plumbing",
+                "idle": "not_started",
+            }
+            detail = (await client.get(f"/api/cards/{asked.id}")).json()
+            assert detail["card"]["ext"]["_state"]["sentence"] == "Answer: Which db?"
+            tree = (await client.get(f"/api/cards/{asked.id}/tree")).json()
+            assert {n["card"]["ext"]["_state"]["state"] for n in tree["nodes"]} == {
+                "needs_you",
+                "not_started",
+            }
+            dash = (await client.get("/api/dashboard")).json()
+            assert [c["id"] for c in dash["attention"]] == [asked.id]
+
+    asyncio.run(run())

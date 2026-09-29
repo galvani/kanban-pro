@@ -38,6 +38,13 @@ from pydantic import BaseModel, Field
 
 from kanban_pro import __version__, core
 from kanban_pro.adapters import native
+from kanban_pro.api.states import (
+    STATE_EXT_KEY,
+    StateContext,
+    dispatch_lanes,
+    manifest_path,
+    read_why,
+)
 from kanban_pro.auth import (
     COOKIE_NAME,
     KEYS_ENV,
@@ -959,11 +966,7 @@ def create_app(
         #
         # An absent manifest means no dispatcher, which is a normal way to run kanban-pro — the
         # board simply enforces no contract, exactly as it did before one existed.
-        manifest_path = Path(
-            os.environ.get(
-                "KANBAN_PRO_AGENT_MANIFEST", str(Path.home() / "verde" / "out" / "manifest.json")
-            )
-        )
+        manifest = manifest_path()
         known_assignees: list[str] = []
         report_required_by_assignee: dict[str, list[str]] = {}
         # kanban-pro's own DISPLAY order for the report sections — how a card reads, not what a
@@ -982,20 +985,13 @@ def create_app(
         ]
         max_retries = 5
         try:
-            agents = (json.loads(manifest_path.read_text()) or {}).get("agents") or {}
+            agents = (json.loads(manifest.read_text()) or {}).get("agents") or {}
         except (OSError, ValueError):
             agents = {}
         # WHO WORKS A ROUTED LANE, ON WHAT. The dispatcher's routed lanes and each role's model
         # come from verde's emitted tree; a model's locality from model-pro's generated sheet. All
         # three are optional — without them the page says nothing about routing rather than guess.
-        dispatch: dict[str, object] = {"lanes": [], "roles": {}}
-        try:
-            dispatch["lanes"] = [
-                str(x)
-                for x in (json.loads(manifest_path.read_text()) or {}).get("dispatch_lanes") or []
-            ]
-        except (OSError, ValueError):
-            pass
+        dispatch: dict[str, object] = {"lanes": dispatch_lanes(manifest), "roles": {}}
         locality: dict[str, str] = {}
         try:
             sheet = (Path.home() / ".claude" / "model-pro.generated.md").read_text()
@@ -1127,8 +1123,10 @@ def create_app(
                     "expires_at": claim.expires_at.isoformat(),
                 }
         await _attach_kinship(be, board_id, cards)
+        board = await be.get_board(board_id)
+        await StateContext(be, live).stamp_board(board, cards)
         return BoardSnapshot(
-            board=await be.get_board(board_id),
+            board=board,
             cards=cards,
             cursor=await log.head() if log else 0,
         )
@@ -1169,11 +1167,11 @@ def create_app(
 
     @app.get("/api/dashboard")
     async def dashboard(exclude: str = "") -> dict[str, object]:
-        """What is running and what waits on a human, across every board but the excluded ones.
+        """What is running and what waits on Jan, across every board but the excluded ones.
 
-        `running` is every card holding a live claim; `attention` every card whose flag is work
-        (machinery flags are verde's plumbing and never reach a person). Each card carries
-        `_claim` like the board snapshot, plus `_board` so a tile can name where it lives.
+        `running` is every card holding a live claim; `attention` every card whose state is
+        `needs_you`. Each card carries `_claim` and `_state` like the board snapshot, plus
+        `_board` so a tile can name where it lives.
         """
         be = await _backend()
         skip = {b for b in exclude.split(",") if b}
@@ -1181,6 +1179,7 @@ def create_app(
         live = await claims.live() if claims else {}
         running: dict[str, Card] = {}
         attention: dict[str, Card] = {}
+        states = StateContext(be, live)
         for board in await be.list_boards():
             if board.id in skip:
                 continue
@@ -1188,12 +1187,12 @@ def create_app(
                 cards = await be.list_cards(board.id)
             except KanbanError:
                 continue
+            await states.stamp_board(board, cards)
             for card in cards:
                 if card.id in running or card.id in attention:
                     continue
                 claim = live.get(card.id)
-                flag = card.ext.get(ATTENTION_EXT_KEY)
-                flagged = isinstance(flag, dict) and flag.get("kind") != "machinery"
+                flagged = card.ext[STATE_EXT_KEY]["state"] == "needs_you"
                 if claim is None and not flagged:
                     continue
                 card.ext["_board"] = {"id": board.id, "name": board.name}
@@ -1361,6 +1360,7 @@ def create_app(
         )
         if claim_out is not None:
             card.ext["_claim"] = claim_out
+        await StateContext(be, {card_id: claim} if claim_out and claim else {}).stamp(card)
         return {"card": card, "comments": comments, "relations": relations, "claim": claim_out}
 
     @app.get("/api/boards/{board_id}/signals")
@@ -1421,6 +1421,7 @@ def create_app(
         live = await claims.live() if claims else {}
         log = _changelog(be)
         boards: dict[str, Board | None] = {}
+        states = StateContext(be, live)
 
         async def _lane_since(card: Card) -> str | None:
             if log is None or not card.placements:
@@ -1471,6 +1472,7 @@ def create_app(
                     "name": col.name if col else place.column_id.split(":")[-1],
                     "category": col.category.value if col else None,
                 }
+            await states.stamp(card)
             return {"card": card, "lane": lane, "lane_since": await _lane_since(card)}
 
         nodes: dict[str, dict[str, object]] = {}
@@ -1571,24 +1573,10 @@ def create_app(
         file, and this only serves it through the session-log path guard.
         """
         be = await _backend()
-        card = await be.get_card(card_id)
-        ext = card.ext if isinstance(card.ext, dict) else {}
-        dirs: list[Path] = []
-        for src in _session_sources(ext):
-            try:
-                dirs.append(_session_path(src["log"]).parent)
-            except NotFound:
-                continue
-        if env := os.environ.get("KANBAN_PRO_WHY_DIR"):
-            dirs.append(_session_path(str(Path(env) / "x.log")).parent)
-        for d in dict.fromkeys(dirs):
-            try:
-                got = json.loads((d / f"{card_id}.why.json").read_text())
-            except (OSError, ValueError):
-                continue
-            if isinstance(got, dict):
-                return got
-        raise NotFound(f"no why recorded for card {card_id!r}")
+        got = read_why(await be.get_card(card_id))
+        if got is None:
+            raise NotFound(f"no why recorded for card {card_id!r}")
+        return got
 
     @app.get("/api/cards/{card_id}/report-times")
     async def card_report_times(card_id: str) -> dict[str, dict[str, Any]]:
