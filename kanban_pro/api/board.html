@@ -3226,6 +3226,7 @@ function filterState() {
   try { return JSON.parse(localStorage.getItem(FILTER_KEY)) || {}; } catch { return {}; }
 }
 function isStale(card) {                 // no activity in >7 days
+  if (cardState(card).state === "needs_you") return false;
   const ts = card.updated_at || card.created_at;
   return !!ts && (Date.now() - new Date(ts).getTime()) > STALE_MS;
 }
@@ -4188,7 +4189,7 @@ function famHeader(p, kids, f) {
   const el = document.createElement("div");
   el.className = "tRow tHead";
   el.dataset.id = card.id;
-  if (f.stale === "dim" && isStale(card)) el.classList.add("stale");
+  if (f.stale === "dim" && isStale(card) && !v.act) el.classList.add("stale");
   const children = kids.get(card.id) || [];
   const far = (kin.children_total || 0) - (kin.children || 0);
   const mr = cardMrLink(card);

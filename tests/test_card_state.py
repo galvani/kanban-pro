@@ -451,3 +451,10 @@ def test_a_triage_card_whose_last_move_is_jans_posted_ask_waits_on_the_people_as
 def test_a_triage_card_with_only_a_draft_still_needs_jan():
     draft = {"proposed_comment": {"state": "draft", "text": "@Adam Kosinar hi"}}
     assert _state(_card("triage", report={"handoff": draft}))["state"] == "needs_you"
+
+
+def test_a_block_flag_verde_raised_for_itself_waits_on_verde_not_stuck() -> None:
+    got = _state(_card("blocked", ext=_flag(**{"for": "agent:verde"})))
+    assert got["state"] == "waiting_person"
+    assert got["who"] == "verde"
+    assert "Something is off" in got["sentence"]

@@ -595,11 +595,12 @@ def card_state(
             note,
         )
     if att and blocking_flag:
+        on = _name(att.get("for")) or "verde"
+        since = _since(att.get("raised_at") or card.updated_at, now)
         return _out(
-            "stuck",
-            f"Stuck: a flag for {_name(att.get('for')) or 'an agent'}: "
-            f"{_clip(str(att.get('reason') or ''))}. verde routes it.",
-            "verde",
+            "waiting_person",
+            _waiting_sentence(on, since, _clip(str(att.get("reason") or ""))),
+            on,
             "",
         )
     if key == "estimate" and estimate_ok is CheckStatus.PASSED:
