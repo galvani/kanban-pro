@@ -556,13 +556,14 @@ def card_state(
     failed = [c.key for c in card.checks if c.status is CheckStatus.FAILED]
     verdict = _verdict_status(report)
     builder = _name(card.assignees[0]) if card.assignees else "the builder"
-    if verdict and _SENT_BACK.search(verdict) and key != "review":
+    back_to_review = "review" in builder
+    if verdict and _SENT_BACK.search(verdict) and key != "review" and not back_to_review:
         count = _findings_open(report)
         found = f" ({count} finding{'s' if count != 1 else ''})" if count else ""
         return _out(
             "sent_back", f"Review sent it back{found}; {builder} takes it next.", builder, note
         )
-    if failed:
+    if failed and not back_to_review:
         return _out(
             "sent_back",
             f"{len(failed)} check{'s' if len(failed) != 1 else ''} failed: {', '.join(failed)}; "
@@ -578,7 +579,8 @@ def card_state(
     dispatcher_down = why_who == "maintainer" and "has not polled" in why_text
     budget_flag = att is not None and str(att.get("reason") or "").startswith("stalled:budget")
     spent = budget_flag or (
-        why_who == "jan" and ("attempts" in why_text or "daily cap" in why_text)
+        why_who == "jan"
+        and any(w in why_text for w in ("attempts", "daily cap", "model budget is spent"))
     )
     if in_dispatch and card.assignees and not dispatcher_down and not spent:
         role = _name(card.assignees[0])

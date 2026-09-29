@@ -237,6 +237,25 @@ def test_sent_back_on_a_failed_check() -> None:
     assert got["sentence"].startswith("1 check failed: static")
 
 
+def test_a_fixed_round_handed_to_the_reviewer_is_queued_not_sent_back() -> None:
+    card = _card(
+        "ready",
+        report={"verdict": {"status": "REQUEST_CHANGES"}},
+        assignees=["reviewer"],
+        checks=[Check(key="mr-review", text="review", status=CheckStatus.FAILED)],
+    )
+    got = _state(card)
+    assert got["state"] == "queued"
+    assert got["sentence"].startswith("Queued for reviewer")
+
+
+def test_a_spent_model_budget_is_stuck_on_jan() -> None:
+    why = {"text": "Held: `reviewer`'s model budget is spent.", "who": "jan", "lane": "ready"}
+    got = _state(_card("ready", assignees=["reviewer"]), why=why)
+    assert (got["state"], got["who"]) == ("stuck", "jan")
+    assert "model budget is spent" in got["sentence"]
+
+
 def test_queued_in_a_dispatch_lane() -> None:
     got = _state(_card("ready", assignees=["builder-coder"]))
     assert got["state"] == "queued"
