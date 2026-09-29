@@ -1888,6 +1888,8 @@
   .sp-needDim { opacity: .5; }
   /* --- decision --- */
   .sp-attnReason { margin-bottom: 10px; }
+  .verdesNote { margin-top: 6px; font-size: 12.5px; line-height: 1.45; opacity: 0.8; }
+  .verdesNote > summary { cursor: pointer; }
   /* no reading measure here: a line capped inside a block that spans the row leaves the rest of
      the row empty, and the hole reads worse than the long line does */
   .sp-prose p { margin: 0 0 8px; }
@@ -4080,6 +4082,14 @@ function pendingDraft(card) {
   return pc && typeof pc === "object" && String(pc.state || "draft").toLowerCase() === "draft" && pc.text
     ? pc : null;
 }
+function isVerdesOwn(att) {
+  if (!att) return false;
+  const to = String(att.for || "");
+  return att.kind === "machinery" || to.startsWith("agent:") || to.split(":")[0] === "verde";
+}
+function verdesNoteHtml(att) {
+  return att && att.reason ? `<details class="verdesNote"><summary>verde's own note</summary>${md(att.reason)}</details>` : "";
+}
 function spActionables(card, board) {
   const ext = card.ext || {};
   const wr = ext.work_report || {};
@@ -4094,7 +4104,7 @@ function spActionables(card, board) {
     const w = words(a.q.question || a.q.text).slice(0, 15);
     return w.length >= 6 && w.filter(x => reasonWords.has(x)).length >= w.length * 0.7;
   });
-  if (att && (att.severity || "block") === "block" && att.kind !== "machinery" && !flagIsQuestion)
+  if (att && (att.severity || "block") === "block" && !isVerdesOwn(att) && !flagIsQuestion)
     items.push({ type: "attention", att });
   const pc = pendingDraft(card);
   if (pc) items.push({ type: "draft", pc });
@@ -6625,7 +6635,7 @@ async function openCard(id, opts = {}) {
             : effAtt.for ? agentChip(effAtt.for) : "<b>you</b>"}</span>
           <span class="attnBy">raised by ${agentChip(effAtt.raised_by || "?")}</span>
         </div>
-        <div class="attnWhy" id="attnWhy" title="click to expand / collapse">${md(effAtt.reason || "")}</div>
+        ${isVerdesOwn(effAtt) ? verdesNoteHtml(effAtt) : `<div class="attnWhy" id="attnWhy" title="click to expand / collapse">${md(effAtt.reason || "")}</div>`}
         ${pendingQ ? `<div class="attnQ"><b>Question</b> ${questionHtml(pendingQ.question || pendingQ.text || "")}${optionsHtml(pendingQ.options)}</div>` : ""}
         <div class="attnActs">
           <textarea id="attnReply" rows="3"
@@ -7119,7 +7129,7 @@ function renderAttnRail() {
       </div>
       <div class="key" title="${esc(card.id)}">${esc(shortId(card.id))}</div>
       <div class="ttl">${esc(card.title)}</div>
-      <div class="why">${q ? md(a.reason || "") : esc(st.sentence)}</div>
+      <div class="why">${q ? (isVerdesOwn(a) ? "" : md(a.reason || "")) : esc(st.sentence)}</div>
       ${q ? `<div class="q">${md(q.question || q.text || "")}${askCostLine(card)}${optionsHtml(q.options)}</div>` : ""}
       <div class="reply">
         <textarea rows="1" placeholder="${q ? "Answer the agent…" : "Reply to the agent…"}"></textarea>
@@ -9506,7 +9516,7 @@ function spDecision(ctx, condensed) {
     ${spHeader("decision",
       condensed ? "Decision — a question opened" : onDesk ? "Decision — the context" : `Decision — ${openQs.length} open question${openQs.length > 1 ? "s" : ""}`,
       condensed ? "" : onDesk ? "what led to the question on your desk" : "answers post to the card and clear the flag")}
-    ${att && att.reason ? `<div class="sp-attnReason">${md(att.reason)}</div>` : ""}
+    ${att && att.reason && !isVerdesOwn(att) ? `<div class="sp-attnReason">${md(att.reason)}</div>` : ""}
     ${condensed ? "" : spContextPanel(ctx)}
     ${spDecisionCost(ctx, openQs)}
     ${qHtml}
@@ -9667,7 +9677,7 @@ function spBlocker(ctx) {
   const { card, ext, wr, claim, situation } = ctx;
   const att = ext["kanban_pro.attention"];
   const sev = att ? (att.severity || "block") : "block";
-  const reason = att && att.reason ? md(att.reason) : `<p class="sp-numSub">no reason recorded</p>`;
+  const reason = isVerdesOwn(att) ? verdesNoteHtml(att) : att && att.reason ? md(att.reason) : `<p class="sp-numSub">no reason recorded</p>`;
 
   // STALE-FLAG HONESTY: a flag with no open question left is not a live demand — it is a state
   // that was true when it was raised and may no longer be. Lead with the synthesized conclusion
@@ -10292,7 +10302,7 @@ function spOverallStatus(ctx) {
       return { ...st, reason: `on ${spFamMemberLabel(member.card, card, family)}: ${st.sentence}` };
     }
   }
-  return { ...own, reason: own.sentence };
+  return { ...own, reason: own.state !== "needs_you" && isVerdesOwn((card.ext || {})["kanban_pro.attention"]) ? "" : own.sentence };
 }
 function spLastActor(ctx) {
   const ev = [...(ctx.activity || [])].reverse().find(e => e.entity !== "bookkeeping" && e.op !== "heartbeat");

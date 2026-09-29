@@ -294,10 +294,10 @@ def test_a_warn_or_info_flag_is_never_blocked_only_a_note(severity: str) -> None
     assert "blocked" not in got["sentence"].lower()
 
 
-def test_a_machinery_warn_is_a_note_not_plumbing() -> None:
+def test_a_machinery_warn_is_not_plumbing_and_carries_no_note() -> None:
     got = _state(_card("todo", ext=_flag("warn", kind="machinery")))
     assert got["state"] == "not_started"
-    assert got["note"]
+    assert got["note"] == ""
 
 
 def _held(*reasons: str) -> list[dict[str, Any]]:
@@ -536,3 +536,14 @@ def test_a_live_claim_outranks_a_budget_stall_flag() -> None:
     card = _card("queued", assignees=["builder-architect"], ext=flag)
     got = _state(card, claim={"owner": "builder-architect"})
     assert got["state"] == "working"
+
+
+def test_verdes_own_flags_leave_no_note() -> None:
+    assert _state(_card("running", ext=_flag("warn", kind="machinery")))["note"] == ""
+    assert _state(_card("running", ext=_flag("warn", **{"for": "agent:verde"})))["note"] == ""
+    assert _state(_card("running", ext=_flag("warn", **{"for": "verde:builder"})))["note"] == ""
+
+
+def test_a_warn_flag_for_jan_keeps_its_note() -> None:
+    got = _state(_card("running", ext=_flag("warn", **{"for": "human:jan"})))
+    assert got["note"] == "Warn: Something is off"

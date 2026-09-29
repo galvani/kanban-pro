@@ -281,11 +281,16 @@ def _out(
     }
 
 
+def is_verdes_own(att: Mapping[str, Any]) -> bool:
+    target = str(att.get("for") or "")
+    return att.get("kind") == "machinery" or target.startswith("agent:") or target.split(":")[0] == "verde"
+
+
 def _note(att: Mapping[str, Any] | None, held: object = None) -> str:
     if att and str(att.get("severity") or "block") == "block":
         rows = [h for h in held if isinstance(h, dict)] if isinstance(held, list) else []
         att = rows[-1] if rows else None
-    if not att or str(att.get("severity") or "block") == "block":
+    if not att or str(att.get("severity") or "block") == "block" or is_verdes_own(att):
         return ""
     reason = _clip(str(att.get("reason") or ""), 200)
     return f"{str(att.get('severity')).capitalize()}: {reason}" if reason else ""
