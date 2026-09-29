@@ -178,9 +178,16 @@ def test_waiting_person_on_the_ticket_author_after_jans_approval() -> None:
 
 def test_waiting_card_held_by_a_blocker() -> None:
     blocker = Neighbour(id="x1", lane="running", lane_key="running", category="started")
-    got = _state(_card("ready", assignees=["builder-coder"]), blockers=[blocker])
+    got = _state(_card("todo"), blockers=[blocker])
     assert (got["state"], got["who"]) == ("waiting_card", "x1")
     assert got["sentence"] == "Held until x1 lands (in running now)."
+
+
+def test_a_blocker_does_not_hold_an_assigned_card_in_a_dispatch_lane() -> None:
+    blocker = Neighbour(id="x1", lane="ready", lane_key="ready", category="unstarted")
+    got = _state(_card("queued", assignees=["builder-coder"]), blockers=[blocker])
+    assert got["state"] == "queued"
+    assert got["sentence"].endswith("Merges after x1.")
 
 
 def test_a_landed_blocker_holds_nothing() -> None:

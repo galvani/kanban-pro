@@ -522,7 +522,8 @@ def card_state(
 
     # 5 waiting on a card
     held = [b for b in blockers if not b.finished]
-    if held:
+    runs_anyway = (key in dispatch or key == "queued") and bool(card.assignees)
+    if held and not runs_anyway:
         first = held[0]
         if first.asks_jan:
             sentence = f"Held until {first.id} lands; it waits for your answer there."
@@ -581,7 +582,8 @@ def card_state(
     )
     if in_dispatch and card.assignees and not dispatcher_down and not spent:
         role = _name(card.assignees[0])
-        return _out("queued", f"Queued for {role}: starts when a slot is free.", role, note)
+        after = f" Merges after {held[0].id}." if held else ""
+        return _out("queued", f"Queued for {role}: starts when a slot is free.{after}", role, note)
 
     if budget_flag and card.assignees:
         role = _name(card.assignees[0])
