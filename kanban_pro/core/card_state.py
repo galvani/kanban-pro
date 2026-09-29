@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, TypedDict
 
 from kanban_pro.core.human_gates import gates_of
@@ -48,6 +48,8 @@ LABELS: dict[str, str] = {
     "stuck": "stuck",
     "not_started": "not started",
 }
+
+ANSWER_GRACE = timedelta(minutes=5)
 
 #: Lanes whose card has landed as far as a card holding on it cares.
 _LANDED_LANES = frozenset({"waiting-for-mr", "staging", "done", "wont-do"})
@@ -564,10 +566,24 @@ def card_state(
     why_text = str((why_here or {}).get("text") or "")
     why_who = str((why_here or {}).get("who") or "")
     dispatcher_down = why_who == "maintainer" and "has not polled" in why_text
-    spent = why_who == "jan" and ("attempts" in why_text or "daily cap" in why_text)
+    budget_flag = att is not None and str(att.get("reason") or "").startswith("stalled:budget")
+    spent = budget_flag or (
+        why_who == "jan" and ("attempts" in why_text or "daily cap" in why_text)
+    )
     if in_dispatch and card.assignees and not dispatcher_down and not spent:
         role = _name(card.assignees[0])
         return _out("queued", f"Queued for {role}: starts when a slot is free.", role, note)
+
+    if budget_flag and card.assignees:
+        role = _name(card.assignees[0])
+        return _out(
+            "stuck",
+            f"Stuck: {role} hit its run limit on this card, so it will not start. "
+            "Answer the re-arm question, or re-arm it on the host "
+            f"(verde budget reset {role} {card.id}).",
+            "jan",
+            note,
+        )
 
     # 9 plumbing
     if att and blocking_flag and att.get("kind") == "machinery":
@@ -615,14 +631,25 @@ def card_state(
             note,
         )
     if key == "blocked":
+        acted = ext.get("verde.answer_actions")
+        acted = acted if isinstance(acted, dict) else {}
         answered = [
             q
             for q in report.get("questions") or []
             if isinstance(q, dict)
             and (q.get("answer") or str(q.get("status") or "").lower() == "answered")
+            and str(q.get("id") or "") not in acted
         ]
         if answered:
             qid = str(answered[-1].get("id") or "the question")
+            at = _parse(answered[-1].get("answered_at"))
+            if at is not None and timedelta(0) <= now - at < ANSWER_GRACE:
+                return _out(
+                    "queued",
+                    f"Your answer to {qid} is in; verde acts on it on its next pass.",
+                    "verde",
+                    note,
+                )
             return _out(
                 "stuck",
                 f"Stuck: {qid} was answered and nothing acted on it. "

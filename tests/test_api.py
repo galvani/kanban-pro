@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import time
+from datetime import datetime
 
 import httpx
 import pytest
@@ -234,6 +235,7 @@ async def _answer_work_report_question() -> None:
         (question,) = detail["card"]["ext"]["work_report"]["questions"]
         assert question["status"] == "answered"
         assert question["answer"] == "Postgres"
+        assert datetime.fromisoformat(question["answered_at"])
         assert detail["comments"][-1]["body"] == "Answer to q1: Postgres"
 
 

@@ -489,3 +489,50 @@ def test_a_block_flag_verde_raised_for_itself_waits_on_verde_not_stuck() -> None
     assert got["state"] == "waiting_person"
     assert got["who"] == "verde"
     assert "Something is off" in got["sentence"]
+
+
+def _answered(at: datetime | None, qid: str = "q1") -> dict[str, Any]:
+    row: dict[str, Any] = {"id": qid, "question": "A or B?", "answer": "A"}
+    if at is not None:
+        row["answered_at"] = at.isoformat()
+    return {"questions": [row]}
+
+
+def test_a_fresh_answer_is_queued_not_stuck() -> None:
+    got = _state(_card("blocked", report=_answered(NOW - timedelta(minutes=1))))
+    assert (got["state"], got["who"]) == ("queued", "verde")
+    assert got["sentence"] == "Your answer to q1 is in; verde acts on it on its next pass."
+
+
+def test_an_answer_older_than_the_grace_is_stuck() -> None:
+    got = _state(_card("blocked", report=_answered(NOW - timedelta(minutes=6))))
+    assert got["state"] == "stuck"
+    assert "q1 was answered" in got["sentence"]
+
+
+def test_an_answer_verde_acted_on_is_not_stuck_on_that_answer() -> None:
+    card = _card(
+        "blocked",
+        report=_answered(NOW - timedelta(hours=1)),
+        ext={"verde.answer_actions": {"q1": {"action": "closed"}}},
+    )
+    assert "was answered" not in _state(card)["sentence"]
+
+
+def test_a_budget_stall_flag_in_a_dispatch_lane_is_stuck_and_names_the_fix() -> None:
+    flag = _flag(
+        "warn",
+        reason="stalled:budget — builder-architect was REFUSED before it started.",
+        kind="machinery",
+    )
+    got = _state(_card("queued", assignees=["builder-architect"], ext=flag))
+    assert (got["state"], got["who"]) == ("stuck", "jan")
+    assert "builder-architect hit its run limit" in got["sentence"]
+    assert "verde budget reset builder-architect c1" in got["sentence"]
+
+
+def test_a_live_claim_outranks_a_budget_stall_flag() -> None:
+    flag = _flag("warn", reason="stalled:budget — refused", kind="machinery")
+    card = _card("queued", assignees=["builder-architect"], ext=flag)
+    got = _state(card, claim={"owner": "builder-architect"})
+    assert got["state"] == "working"

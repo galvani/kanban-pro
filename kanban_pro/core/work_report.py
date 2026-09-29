@@ -626,6 +626,7 @@ async def answer_work_report_question(
     await refuse_agent_closing(
         backend, await backend.get_card(card_id), actor, what="answer_work_report_question"
     )
+    answered_at = answered_at or datetime.now(UTC).isoformat(timespec="seconds")
     card = await record_work_report(
         backend,
         card_id,
@@ -635,7 +636,7 @@ async def answer_work_report_question(
             "status": "answered",
             "answer": answer,
             "answered_by": actor,
-            **({"answered_at": answered_at} if answered_at else {}),
+            "answered_at": answered_at,
         },
         op="upsert",
     )
@@ -652,7 +653,7 @@ async def answer_work_report_question(
             "roles": roles,
             "by": actor,
             "reason": f"{question_id}: {answer}",
-            "at": (answered_at or datetime.now(UTC).isoformat(timespec="seconds")),
+            "at": answered_at,
         }
         card = await backend.update_card(card_id, CardPatch(ext={HOLD_EXT_KEY: hold}))
 
