@@ -17,6 +17,7 @@ from kanban_pro.domain import (
     ColumnCategory,
     Placement,
 )
+from tests.asks import ASK
 
 NOW = datetime(2026, 9, 29, 12, 0, tzinfo=UTC)
 
@@ -402,7 +403,9 @@ def test_every_card_payload_carries_the_state() -> None:
             )
 
         asked, other, plumbing, idle = [await card(t) for t in ("asked", "other", "pl", "idle")]
-        await record_work_report(be, asked.id, "questions", {"id": "q1", "text": "Which db?"})
+        await record_work_report(
+            be, asked.id, "questions", {"id": "q1", "text": "Which db?", **ASK}
+        )
         await be.raise_attention(other.id, "Deploy?", for_actor="human:adam")
         await be.raise_attention(plumbing.id, "runner died", kind="machinery")
         await be.add_relation(

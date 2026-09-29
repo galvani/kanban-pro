@@ -17,6 +17,7 @@ from kanban_pro.core import AugmentingBackend, ChangeLog, RecordingBackend
 from kanban_pro.core.work_report import record_work_report
 from kanban_pro.domain import Board, BoardFlow, Card, CardPatch, Column, Comment, Placement
 from kanban_pro.ports import KanbanBackend
+from tests.asks import ASK, ASK_CONTEXT
 
 
 def _client(backend: KanbanBackend) -> httpx.AsyncClient:
@@ -219,7 +220,7 @@ async def _answer_work_report_question() -> None:
         backend,
         card.id,
         "questions",
-        {"id": "q1", "text": "Which database?", "status": "open"},
+        {"id": "q1", "text": "Which database?", "status": "open", **ASK},
     )
     async with _client(backend) as client:
         res = await client.post(
@@ -253,7 +254,7 @@ async def _work_report_question_options_object_shape() -> None:
         backend,
         card.id,
         "questions",
-        {"id": "q1", "text": "What now?", "status": "open", "options": options},
+        {"id": "q1", "text": "What now?", "status": "open", **ASK_CONTEXT, "options": options},
     )
     async with _client(backend) as client:
         detail = (await client.get(f"/api/cards/{card.id}")).json()
@@ -511,7 +512,7 @@ async def _resolve_need() -> None:
         backend,
         card.id,
         "needs",
-        {"id": "n1", "text": "a mirror ticket", "needed_from": "human:jan"},
+        {"id": "n1", "text": "a mirror ticket", "needed_from": "human:jan", **ASK_CONTEXT},
     )
     async with _client(backend) as client:
         r = await client.post(
@@ -908,7 +909,7 @@ async def _resolve_closes_the_open_question() -> None:
     backend = _stack()
     _, card = await _seed(backend)
     await record_work_report(
-        backend, card.id, "questions", {"id": "q1", "text": "Status: nothing to ask."}
+        backend, card.id, "questions", {"id": "q1", "text": "Status: nothing to ask.", **ASK}
     )
     async with _client(backend) as client:
         resolved = (await client.post(f"/api/cards/{card.id}/attention/clear", json={})).json()
@@ -939,7 +940,7 @@ async def _retry_closes_the_open_question() -> None:
     )
     await backend.raise_attention(card.id, "which auth provider?", for_actor="human:jan")
     await record_work_report(
-        backend, card.id, "questions", {"id": "q1", "text": "which auth provider?"}
+        backend, card.id, "questions", {"id": "q1", "text": "which auth provider?", **ASK}
     )
     async with _client(backend) as client:
         retried = (await client.post(f"/api/cards/{card.id}/retry", json={})).json()

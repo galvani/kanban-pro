@@ -21,6 +21,7 @@ from kanban_pro.core.protected import internal_write
 from kanban_pro.core.work_report import WORK_REPORT_VERSION
 from kanban_pro.domain import Board, Card, CardPatch, CheckStatus, Column, Comment, Placement
 from kanban_pro.ports import Capability
+from tests.asks import ASK, ASK_CONTEXT
 
 
 @pytest.fixture(autouse=True)
@@ -277,7 +278,7 @@ async def _record_work_report_updates_current_state_and_changelog() -> None:
     await kmcp.record_work_report(
         card.id,
         "questions",
-        {"id": "q1", "text": "Which database?", "status": "open"},
+        {"id": "q1", "text": "Which database?", "status": "open", **ASK},
         idempotency_key="prep:q1",
     )
     await kmcp.record_work_report(
@@ -290,6 +291,7 @@ async def _record_work_report_updates_current_state_and_changelog() -> None:
         {
             "id": "q1",
             "text": "Which database?",
+            **ASK,
             "status": "answered",
             "answer": "Postgres",
         }
@@ -394,7 +396,7 @@ async def _answer_work_report_question_mirrors_comment() -> None:
     await kmcp.record_work_report(
         card.id,
         "questions",
-        {"id": "q2", "text": "Which slug?", "status": "open"},
+        {"id": "q2", "text": "Which slug?", "status": "open", **ASK},
     )
     await kmcp.answer_work_report_question(card.id, "q2", "Use the existing estimate slug.")
     updated = await kmcp.get_card(card.id)
@@ -424,7 +426,7 @@ async def _record_work_report_question_options_accept_both_shapes() -> None:
     await kmcp.record_work_report(
         card.id,
         "questions",
-        {"id": "q1", "text": "Which way?", "status": "open", "options": options},
+        {"id": "q1", "text": "Which way?", "status": "open", **ASK_CONTEXT, "options": options},
     )
     (question,) = (await kmcp.get_card(card.id)).ext["work_report"]["questions"]
     assert question["options"] == options  # exact round trip — no coercion either direction

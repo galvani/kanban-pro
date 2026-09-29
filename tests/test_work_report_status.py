@@ -11,6 +11,7 @@ from kanban_pro.core import AugmentingBackend, ChangeLog, RecordingBackend
 from kanban_pro.core.work_report import open_questions, record_work_report
 from kanban_pro.domain import Board, Card, Column, Placement
 from kanban_pro.ports import Conflict
+from tests.asks import ASK, ASK_CONTEXT
 
 
 def _stack() -> RecordingBackend:
@@ -33,7 +34,10 @@ def test_an_answered_question_is_stored_answered_whatever_status_came_with_it() 
         backend = _stack()
         card = await _card(backend)
         card = await record_work_report(
-            backend, card.id, "questions", {"id": "q1", "text": "which db?", "status": "open"}
+            backend,
+            card.id,
+            "questions",
+            {"id": "q1", "text": "which db?", "status": "open", **ASK},
         )
         assert open_questions(card)
         card = await record_work_report(
@@ -64,7 +68,9 @@ def test_closed_shaped_needs_are_stored_resolved_and_known_stays_known() -> None
         card = await record_work_report(
             backend, card.id, "needs", {"id": "k", "text": "SATISFIED", "status": "known"}
         )
-        card = await record_work_report(backend, card.id, "needs", {"id": "o", "text": "still"})
+        card = await record_work_report(
+            backend, card.id, "needs", {"id": "o", "text": "still", **ASK_CONTEXT}
+        )
         by_id = {n["id"]: n for n in _rows(card, "needs")}
         closed = ("done", "closed", "satisfied", "resolved", "Done")
         assert {by_id[s]["status"] for s in closed} == {"resolved"}
@@ -108,7 +114,9 @@ def test_an_answered_question_may_not_be_reworded() -> None:
     async def run() -> None:
         backend = _stack()
         card = await _card(backend)
-        await record_work_report(backend, card.id, "questions", {"id": "q1", "text": "which db?"})
+        await record_work_report(
+            backend, card.id, "questions", {"id": "q1", "text": "which db?", **ASK}
+        )
         await record_work_report(
             backend, card.id, "questions", {"id": "q1", "status": "answered", "answer": "pg"}
         )
@@ -160,12 +168,19 @@ def test_a_need_closed_only_in_prose_is_refused(text: str) -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["none — all declared checks passed; no open questions.", "nothing", "None.", "n/a",
-     "no needs", "nothing needed from anyone — the contract is complete"],
+    [
+        "none — all declared checks passed; no open questions.",
+        "nothing",
+        "None.",
+        "n/a",
+        "no needs",
+        "nothing needed from anyone — the contract is complete",
+    ],
 )
 def test_a_need_that_says_there_is_none_is_stored_none(text: str) -> None:
     """An agent filling the section wrote these as rows; stored open, each one sat on Jan's
     desk as a blank ask with a Resolve button."""
+
     async def run() -> None:
         backend = _stack()
         card = await _card(backend)
@@ -177,14 +192,20 @@ def test_a_need_that_says_there_is_none_is_stored_none(text: str) -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["None of the fixtures load; seed the brands table", "Nothing renders on /admin until the "
-     "API is up", "no-reply address for the mailer", "n/a-rated stock images"],
+    [
+        "None of the fixtures load; seed the brands table",
+        "Nothing renders on /admin until the API is up",
+        "no-reply address for the mailer",
+        "n/a-rated stock images",
+    ],
 )
 def test_a_real_need_that_starts_with_none_stays_open(text: str) -> None:
     async def run() -> None:
         backend = _stack()
         card = await _card(backend)
-        card = await record_work_report(backend, card.id, "needs", {"id": "n1", "text": text})
+        card = await record_work_report(
+            backend, card.id, "needs", {"id": "n1", "text": text, **ASK_CONTEXT}
+        )
         assert _rows(card, "needs")[0].get("status", "open") == "open"
 
     asyncio.run(run())

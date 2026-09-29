@@ -1,5 +1,27 @@
 # kanban-pro — Journal
 
+## 2026-09-29 — an open ask to Jan carries its context, or the board refuses it
+
+Jan, reading his "needs you" items: *"i cannot make decisions to question without context"*. A
+need read "someone with AWS access runs the staging restore … (release plan §0 step 2, §9)"
+with nothing saying it was the rollback rehearsal the production migration cannot go without;
+another card carried a bare flag with no question behind it.
+
+- **`core/work_report.py` `_refuse_bare_ask_to_jan`**, called from `_canonical_row` after the
+  status is settled: a `questions` or `needs` row that ends up OPEN and is addressed to Jan
+  (`for_actor` / `needed_from` = `human:jan`, bare `human`, or unset) needs a non-empty
+  `context`; a question also needs at least one option with a non-empty `then`. The refusal
+  names exactly what to add, so an agent can self-correct.
+- Closing is never refused: answer, cancel, a resolution, `known`, `none`, and `op=remove` all
+  pass, so a context-less ask already on a card can still be closed. CHANGING one while it
+  stays open (adding a `url`, say) is refused until the context is added — that is how the
+  old ones get fixed rather than grandfathered.
+- An ask to someone else (`human:ivo`, `agent:verde`) is not this guard's business.
+- The schema text, the work-reporting skill example and the configuration doc example carry
+  the new fields; test fixtures seeding an open ask on Jan share `tests/asks.py`.
+- verde's library gets the matching prompt rule and a wake sweep that hands every existing
+  context-less ask back to verde to rewrite.
+
 ## 2026-09-29 — one state per card, decided on the server
 
 Jan approved an eleven-state list after an inventory showed the board saying different things

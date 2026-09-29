@@ -71,7 +71,10 @@ verdict — the section must exist, or the card is parked before it reaches the 
 
 Pattern:
 
-1. `record_work_report(card_id, "questions", {"id": "q1", "text": "...", "status": "open"}, idempotency_key="...")`
+1. `record_work_report(card_id, "questions", {"id": "q1", "text": "...", "status": "open", "context": "...", "options": [{"label": "...", "then": "..."}]}, idempotency_key="...")`
+   — an open ask to Jan (`for_actor` human:jan, bare human, or unset) is refused without
+   `context` (what it is, why it is needed, what the answer unblocks) and an option with
+   `then` (what picking it causes); an open `needs` item on Jan needs `context` too.
 2. Add a short comment if useful for the conversation.
 3. `raise_attention(card_id, "1 open question", for_actor="human:jan")`
 

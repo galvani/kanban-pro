@@ -607,6 +607,8 @@ The intended shape of an escalation:
 await record_work_report(card_id, "questions", {          # the content, resolvable
     "id": "q1", "status": "open",
     "text": "Ticket says 'cache it' — per-request or per-user? Affects the schema.",
+    "context": "The cache key decides the table layout, so the build waits on it.",
+    "options": [{"label": "per-user", "then": "keyed on the session id; the build starts"}],
 })
 await raise_attention(card_id, "blocked on q1 (cache scope)", "agent:architect")
 # ... the architect's listener wakes on attention.raised, answers, clears the flag:

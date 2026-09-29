@@ -97,7 +97,10 @@ WORK_REPORT_SCHEMA: dict[str, object] = {
             "an option has a consequence worth naming; a bare label otherwise. Mixed lists (some "
             "str, some object) are fine — nothing here normalises one shape into the other. "
             "`action` is for the orchestrator that carries a person's pick out (e.g. `approve`, "
-            "`rearm:<role>`); the board stores it and acts on nothing itself."
+            "`rearm:<role>`); the board stores it and acts on nothing itself. "
+            "An OPEN question addressed to Jan (`for_actor` human:jan, bare human, or unset) "
+            "is refused without a non-empty `context` — what it is, why it is needed, what the "
+            "answer unblocks — and without at least one option carrying `then`."
         ),
         "findings": (
             "list[{id, summary, verdict?, fix?, severity?, evidence?, status?}] — one item per "
@@ -111,13 +114,16 @@ WORK_REPORT_SCHEMA: dict[str, object] = {
         ),
         "plan": "list[{id, text, status: todo|doing|done|blocked, owner?, evidence?}]",
         "needs": (
-            "list[{id, text, status: open|resolved|known, needed_from?, url?, resolution?}] — "
+            "list[{id, text, status: open|resolved|known, needed_from?, url?, context?, "
+            "resolution?}] — "
             "`needed_from: human:<name>` plus `url` (where they were asked, mentioning them) is "
             "what lets a card enter a waiting lane; a "
             "non-empty `resolution`, or any of done|closed|satisfied|resolved, stores the item "
             "as `resolved`; `known` (met by whoever picks it up, not by a person) stays `known` "
             "and counts as closed; any other status is refused. Only `open` (or no status) "
-            "waits on someone."
+            "waits on someone. An open need on Jan (`needed_from` human:jan, bare human, or "
+            "unset) is refused without a non-empty `context` — what it is, why it is needed, "
+            "what it unblocks."
         ),
         "analysis_log": (
             "bounded list[{id, text, at?, actor?}] of meaningful milestones, not every edit"
@@ -351,6 +357,42 @@ def _status_of(row: Mapping[str, object]) -> str:
     return str(row.get("status") or "").strip().lower()
 
 
+def _is_jan(addressee: object) -> bool:
+    return str(addressee or "").strip().lower() in ("", "human", "human:jan")
+
+
+def _refuse_bare_ask_to_jan(section: str, row: Mapping[str, object]) -> None:
+    """An open ask on Jan must carry what he needs to decide it without opening the card."""
+    if section == "questions":
+        if not _is_jan(row.get("for_actor")) or _status_of(row) not in ("", "open"):
+            return
+    elif not _is_jan(row.get("needed_from")) or _status_of(row) not in ("", "open"):
+        return
+    missing = []
+    if not str(row.get("context") or "").strip():
+        missing.append(
+            "`context` — a non-empty string saying what this is, why it is needed and what "
+            "the answer unblocks, in plain words, glossing any id or internal term"
+        )
+    if section == "questions":
+        options = row.get("options")
+        if not isinstance(options, list) or not any(
+            isinstance(o, Mapping) and str(o.get("then") or "").strip() for o in options
+        ):
+            missing.append(
+                '`options` with at least one {"label": ..., "then": ...} — `then` is one '
+                "plain-words line of what picking that option causes"
+            )
+    if missing:
+        kind = "question" if section == "questions" else "need"
+        raise Conflict(
+            f"{kind} {row.get('id')!r} is an open ask to Jan and is missing "
+            + "; and ".join(missing)
+            + ". Add it to this item and send it again (addressing it to someone else, or "
+            "closing it as answered/canceled/resolved, is not refused)"
+        )
+
+
 def _canonical_row(section: str, old: Mapping[str, object], row: dict[str, Any]) -> dict[str, Any]:
     """The stored shape of a questions/needs row: closed-shaped content closes the status."""
     status = _status_of(row)
@@ -399,6 +441,7 @@ def _canonical_row(section: str, old: Mapping[str, object], row: dict[str, Any])
         return row
     if status:
         row["status"] = status
+    _refuse_bare_ask_to_jan(section, row)
     return row
 
 
