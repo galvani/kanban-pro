@@ -83,6 +83,10 @@ class Neighbour:
     asks_jan: str = ""
 
     @property
+    def closed(self) -> bool:
+        return self.archived or self.category in ("done", "canceled")
+
+    @property
     def finished(self) -> bool:
         return (
             self.archived or self.category in ("done", "canceled") or self.lane_key in _LANDED_LANES
@@ -503,12 +507,12 @@ def card_state(
         else:
             sentence = f"Held until {first.id} lands (in {first.lane or 'its lane'} now)."
         return _out("waiting_card", sentence, first.id, note)
-    open_kids = [c for c in children if not c.finished]
+    open_kids = [c for c in children if not c.closed]
     idle_started = category == ColumnCategory.STARTED.value and not tracker
     if open_kids and (key == "parked" or (idle_started and key not in ("staging", "blocked"))):
         return _out(
             "waiting_card",
-            f"Parked: {open_kids[0].id} carries this work.",
+            ("Parked: " if key == "parked" else "") + f"{open_kids[0].id} carries this work.",
             open_kids[0].id,
             note,
         )

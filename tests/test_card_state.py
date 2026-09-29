@@ -186,6 +186,18 @@ def test_waiting_card_parked_on_a_child() -> None:
     assert (got["state"], got["sentence"]) == ("waiting_card", "Parked: k1 carries this work.")
 
 
+def test_a_child_awaiting_merge_still_carries_the_work() -> None:
+    kid = Neighbour(id="k1", lane="awaiting merge", lane_key="waiting-for-mr", category="started")
+    got = _state(_card("parked"), children=[kid])
+    assert (got["state"], got["who"]) == ("waiting_card", "k1")
+
+
+def test_a_started_card_whose_child_carries_the_work_is_held_not_parked() -> None:
+    kid = Neighbour(id="k1", lane="staging", lane_key="staging", category="started")
+    got = _state(_card("running"), children=[kid])
+    assert (got["state"], got["sentence"]) == ("waiting_card", "k1 carries this work.")
+
+
 def test_on_test_in_staging() -> None:
     got = _state(_card("staging"))
     assert (got["state"], got["sentence"]) == ("on_test", "Merged; the reporter checks it on test.")
