@@ -291,7 +291,7 @@ work report's `plan[]` / `checks[]` for a live to-do list.
 | `hermes` | the hermes adapter |
 | `work`, plus unnamespaced `branch`/`ticket`/`spec`/… | the dispatcher |
 | `session` | the worker/harness |
-| `_claim`, `_last_comment` | injected at read, never stored |
+| `_claim`, `_last_comment`, `_kin`, `_state` | injected at read by the HTTP API, never stored; `_state` is `core/card_state.py`'s answer (`api/states.py`) |
 
 **`board.ext` is a policy bag, not a card bag** — kanban-pro reads two keys off it:
 `anonymous_writes` (`"refuse"` default / `"allow"`, `core/actor_policy.py`) and
