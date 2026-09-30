@@ -2040,6 +2040,24 @@
   .sp-numCell summary { cursor: pointer; font-size: 11px; font-weight: 700; letter-spacing: .05em;
     text-transform: uppercase; color: var(--accent); }
   .sp-detFoot { font-size: 11.5px; color: var(--dim); margin-top: 6px; }
+  .sp-numsMini { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px; background: var(--border);
+                 border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  @container (max-width: 559px) {
+    .sp-numsMini { grid-template-columns: 1fr; }
+    .sp-numsMini .sp-mini { display: grid; grid-template-columns: 5.6em max-content minmax(0, 1fr);
+                            column-gap: 12px; align-items: baseline; padding: 7px 12px; }
+    .sp-numsMini .sp-miniNum { margin: 0; }
+    .sp-numsMini .sp-miniNote { text-align: right; }
+    .sp-numsMini .sp-miniBar { grid-column: 1 / -1; grid-row: 2; margin: 5px 0 0; }
+  }
+  .sp-mini { min-width: 0; padding: 8px 12px; background: var(--panel); }
+  .sp-miniNum { font-family: var(--mono); font-size: 15px; margin: 3px 0 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sp-miniNum.dim { color: var(--dim); }
+  .sp-miniNote { font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sp-miniBar { height: 4px; margin: 4px 0 3px; }
+  .sp-numToggle { display: block; margin: 6px 0 0 auto; background: none; border: 0; padding: 2px 4px; cursor: pointer;
+                  font-size: 11px; font-weight: 700; color: var(--accent); }
+  .sp-numToggle:hover { text-decoration: underline; }
   /* --- generic tables / lists shared by verification / work / record / trail --- */
   .sp-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; margin: 6px 0; }
   .sp-tbl td, .sp-tbl th { padding: 5px 8px 5px 0; border-bottom: 1px solid var(--border);
@@ -9845,7 +9863,8 @@ function spBrief(ctx) {
 function spNumbers(ctx) {
   const { wr, sessions, promote, card } = ctx;
   const promoted = promote.includes("numbers");
-  const cells = [];
+  const detailed = promoted || prefGet(SP_NUMBERS_DETAILED, false);
+  const cells = [], mini = [];
   const { estimate: srcEst, from: estFrom } = ctx.estimateSrc || { estimate: wr.estimate, from: null };
   if (!isReportSectionEmpty(srcEst)) {
     const est = srcEst;
@@ -9875,11 +9894,14 @@ function spNumbers(ctx) {
         ${foot ? `<div class="sp-detFoot">${esc(foot)}</div>` : ""}</details>`;
     }
     const fromLine = estFrom ? `<div class="sp-numSub">filed on the ticket card <a class="sp-openFam" data-id="${esc(estFrom.id)}">${esc(clip(estFrom.title, 60))}</a></div>` : "";
+    mini.push(["Estimate", head || "—", estFrom ? "from the ticket card" : eObj && eObj.confidence ? `confidence ${eObj.confidence}` : ""]);
     cells.push(`<div class="sp-numCell sp-numEst"><div class="sp-numLbl">Estimate</div><div class="sp-numVal${String(head).length > 26 ? " long" : ""}">${esc(head) || "—"}</div>${fromLine}${sub ? `<div class="sp-numSub">${esc(sub)}</div>` : ""}${details}</div>`);
   } else {
+    mini.push(["Estimate", "—", "none filed"]);
     cells.push(`<div class="sp-numCell"><div class="sp-numLbl">Estimate</div><div class="sp-numVal dim">—</div><div class="sp-numSub">no estimate filed</div></div>`);
   }
   const agent = deriveAgentTime(sessions);
+  mini.push(["Agent", agent ? fmtDuration(agent.ms) : "—", agent ? `${agent.runs} run${agent.runs === 1 ? "" : "s"}` : "no runs"]);
   if (agent) {
     const rows = (sessions || []).filter(s => Number(s.seconds_total) > 0).map(s =>
       `<tr><td>${esc(s.role || "")}</td><td class="mono">${esc(String(s.runs || ""))}</td><td class="mono">${esc(fmtDuration((s.seconds_total || 0) * 1000))}</td></tr>`).join("");
@@ -9890,14 +9912,37 @@ function spNumbers(ctx) {
     cells.push(`<div class="sp-numCell"><div class="sp-numLbl">Agent</div><div class="sp-numVal dim">—</div><div class="sp-numSub">no runs recorded</div></div>`);
   }
   const jan = janTime(card);
+  mini.push(["Jan", jan ? fmtDuration(jan.total * 60000) : "—", jan ? janConfirmedLine(jan) : "nothing recorded"]);
+  mini.push(spJiraMini(ctx.jira));
+  mini.push(spSpendMini(ctx.spend));
   cells.push(`<div class="sp-numCell"><div class="sp-numLbl">Jan</div><div class="sp-numVal${jan ? "" : " dim"}">${jan ? esc(fmtDuration(jan.total * 60000)) : "—"}</div>
     <div class="sp-numSub">${jan ? esc(janConfirmedLine(jan)) : "nothing recorded on this ticket"}</div></div>`);
   cells.push(spJiraCell(ctx.jira));
   cells.push(spSpendCell(ctx.spend));
+  const body = detailed ? `<div class="sp-nums">${cells.join("")}</div>`
+    : `<div class="sp-numsMini">${mini.map(([lbl, val, note, extra]) =>
+        `<div class="sp-mini"><div class="sp-numLbl">${esc(lbl)}</div><div class="sp-miniNum${val === "—" ? " dim" : ""}" title="${esc(val)}">${esc(val)}</div>${
+          extra || ""}<div class="sp-miniNote" title="${esc(note)}">${esc(note)}</div></div>`).join("")}</div>`;
   return `<div class="sp-block">
     ${spHeader("numbers", "Numbers", promoted ? "promoted — never summed" : "three clocks, Jira and the bill, never summed")}
-    <div class="sp-nums">${cells.join("")}</div>
+    ${body}
+    ${promoted ? "" : `<button type="button" class="sp-numToggle">${detailed ? "less ▴" : "details ▾"}</button>`}
   </div>`;
+}
+
+const SP_NUMBERS_DETAILED = "sp_numbers_detailed";
+function spJiraMini(j) {
+  if (!j || !j.key || j.error || j.unreadable) return ["Jira", "—", j && j.key ? j.key : "no ticket"];
+  const logged = Number(j.logged_minutes) || 0, est = Number(j.estimate_minutes) || 0;
+  return ["Jira", est ? `${fmtMinutes(logged)} / ${fmtMinutes(est)}` : logged ? fmtMinutes(logged) : "—", j.key];
+}
+function spSpendMini(sp) {
+  if (!sp || !sp.source || !sp.runs || !sp.runs.length) return ["Spend", "—", sp && sp.source ? "no model calls" : "not reachable"];
+  const head = sp.cost_usd != null ? fmtUsd(sp.cost_usd) : fmtTokens(sp.tokens) + " tok";
+  const p = sp.progress;
+  if (!p) return ["Spend", head, `${fmtTokens(sp.tokens)} tokens`];
+  const lvl = spendLevel(p.pct);
+  return ["Spend", head, `${p.pct}% of the estimate`, `<div class="sp-bar sp-miniBar ${lvl}"><i style="width:${Math.min(p.pct, 100)}%"></i></div>`];
 }
 
 /* The ticket as Jira records it: logged by everyone against its estimate, and Jan's share by day.
@@ -11308,6 +11353,9 @@ function spWireBlockActions(ctx) {
   if (chatBtn) chatBtn.onclick = () => openChatDock(cardId, shortRef(cardTitleById(cardId)) || cardId.slice(0, 8));
   document.querySelectorAll("#spBlocks [data-spsrole]").forEach(b => {
     b.onclick = () => { spSessionPick = { cardId, role: b.dataset.spsrole }; writeRoute(); fetchAndRenderSituationPage(cardId); };
+  });
+  document.querySelectorAll("#spBlocks .sp-numToggle").forEach(b => {
+    b.onclick = () => { prefSet(SP_NUMBERS_DETAILED, !prefGet(SP_NUMBERS_DETAILED, false)); renderSituationPage(); };
   });
   const sessBtn = $("spSessionLogBtn");
   if (sessBtn) sessBtn.onclick = () => openCard(cardId, { tab: "session", role: sessBtn.dataset.role || undefined });

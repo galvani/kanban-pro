@@ -1,5 +1,20 @@
 # kanban-pro — Journal
 
+## 2026-09-30 — the Numbers block is compact until asked
+
+On the situation page the Numbers block ran about a screen tall in a side column: five cells, each
+with a sub-line, a breakdown and a role table. Jan: it takes too much space; show it small and
+expand to the detail.
+
+- The compact view shows one figure per clock (Estimate, Agent, Jan, Jira, Spend) with a single
+  short note, plus the spend bar. It is five tiles across at a wide block and one line per figure
+  under 560px of container width.
+- "details ▾" switches to the full view, and "less ▴" switches back. The choice is a server
+  pref (`sp_numbers_detailed`), so it follows Jan across browsers. A block promoted by the
+  situation (the ask is about the numbers) always opens detailed.
+- `spJiraMini` and `spSpendMini` read the same fields as the detailed cells. The compact Jira
+  value writes `logged / estimate` where the cell writes `logged of estimate`.
+
 ## 2026-09-30 — Back and Forward walk the situation pages
 
 The router already put the situation page in the hash (`#board=…&view=tasks&page=<id>`) but
