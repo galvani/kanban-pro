@@ -1,5 +1,18 @@
 # kanban-pro — Journal
 
+## 2026-09-30 — the Live block is the log, with the agents beside it
+
+Jan did not want the chip row under the header, and the "session log ⧉" button that opened the old
+card detail's session tab was redundant once the page can switch sessions itself.
+
+- The Live and Stall blocks drop "session log ⧉". Under the NOW line the log takes about 85% of
+  the width and the sessions stack as buttons in the remaining 15% (`spLiveBody`). A block under
+  560px wide puts the buttons in a wrapping row above the log.
+- The log area always renders: "no log output from <role>" when the chosen session wrote
+  nothing, so choosing a session never makes the block collapse.
+- A long agent label is cut with an ellipsis (`.sessLbl`); the full name, runtime and model are in
+  the tooltip.
+
 ## 2026-09-30 — the Numbers block is compact until asked
 
 On the situation page the Numbers block ran about a screen tall in a side column: five cells, each

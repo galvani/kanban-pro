@@ -1493,6 +1493,7 @@
   .sessPick { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
   .sessState { margin-left: auto; font-size: 11px; font-weight: 600; }
   /* how long since this session's log last moved — the answer to "is it worth watching this one?" */
+  .sessLbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .sessWhen { margin-left: 6px; font-size: 10px; opacity: .65; font-variant-numeric: tabular-nums; }
   .logView { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: #14161a;
              border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-top: 10px;
@@ -2104,8 +2105,19 @@
   .sp-liveTop { display: flex; flex-wrap: wrap; align-items: start; gap: 10px 28px; }
   .sp-liveTop .sp-liveNow { flex: 1 1 320px; margin: 0; }
   .sp-liveTop .sp-sideBtn { width: auto; align-self: center; }
-  .sp-sessPick { margin: 10px 0 0; }
-  .sp-liveLog { position: relative; flex: 1 1 auto; min-height: 18em; margin-top: 8px; }
+  .sp-liveBody { display: grid; grid-template-columns: minmax(0, 85fr) minmax(0, 15fr); gap: 10px;
+                 flex: 1 1 auto; margin-top: 10px; }
+  .sp-liveBody.solo { grid-template-columns: minmax(0, 1fr); }
+  .sp-sessCol { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .sp-sessCol .flowBtn { width: 100%; min-width: 0; }
+  .sp-sessCol .sessWhen { margin-left: auto; flex: none; }
+  .sp-logEmpty { color: var(--dim); font-style: italic; }
+  @container (max-width: 559px) {
+    .sp-liveBody { grid-template-columns: minmax(0, 1fr); }
+    .sp-sessCol { order: -1; flex-direction: row; flex-wrap: wrap; }
+    .sp-sessCol .flowBtn { width: auto; }
+  }
+  .sp-liveLog { position: relative; min-height: 18em; }
   .sp-liveLog .sp-logtail { position: absolute; inset: 0; margin: 0; max-height: none; }
   /* --- family --- */
   .sp-famRow { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content;
@@ -8596,7 +8608,7 @@ function sessionChip(s, on, attr, brief) {
   const detail = brief ? "" : `${s.runtime ? ` · ${esc(s.runtime)}` : ""}${s.model ? ` · ${esc(s.model)}` : ""}`;
   return `<button type="button" class="flowBtn${on ? "" : " off"}"
             style="--lane-h:${agentHue(label)}" ${attr}="${esc(s.role)}" title="${esc(tip)}">
-            <span class="cdot${s.live ? " pulse" : ""}"></span>${esc(label)}${detail}
+            <span class="cdot${s.live ? " pulse" : ""}"></span><span class="sessLbl">${esc(label)}${detail}</span>
             <span class="sessWhen">${esc(when)}</span>
           </button>`;
 }
@@ -9285,10 +9297,13 @@ async function fetchAndRenderSituationPage(cardId) {
   if (live && live.live && logEof >= 0) spStartLiveTail(cardId, live.role, logEof);
 }
 
-function spSessionChips(ctx) {
+function spLiveBody(ctx, tailId) {
   const all = (ctx.sessions || []).filter(s => s.exists !== false);
-  if (all.length < 2) return "";
-  return `<div class="sessPick sp-sessPick">${all.map(s => sessionChip(s, ctx.live && ctx.live.role === s.role, "data-spsrole", true)).join("")}</div>`;
+  const tail = ctx.logTail || [];
+  const log = tail.length ? `<div class="sp-logtail"${tailId ? ` id="${tailId}"` : ""}>${esc(tail.join("\n"))}</div>`
+    : `<div class="sp-logtail sp-logEmpty">${ctx.live ? `no log output from ${esc(ctx.live.role)}` : "no session has run on this card"}</div>`;
+  const chips = all.length ? `<div class="sp-sessCol">${all.map(s => sessionChip(s, ctx.live && ctx.live.role === s.role, "data-spsrole", true)).join("")}</div>` : "";
+  return `<div class="sp-liveBody${chips ? "" : " solo"}"><div class="sp-liveLog">${log}</div>${chips}</div>`;
 }
 
 /* The session worth watching: the one writing now, else the claim holder's, else the most
@@ -9644,11 +9659,10 @@ function spDisposition(ctx) {
 }
 
 function spLive(ctx) {
-  const { card, wr, ext, claim, logTail, live } = ctx;
+  const { card, wr, claim, live } = ctx;
   const plan = planRows(wr.plan || []);
   const doing = plan.find(p => p.status === "doing");
   const nowLine = doing ? (doing.text || doing.summary || "") : cardState(card).sentence;
-  const tail = logTail || [];
   const sessionState = spSessionState(live);
   return `<div class="sp-block sp-lead sp-liveBlock">
     ${spHeader("live", "Live", live ? `${esc(live.role)}${live.model ? ` · ${esc(live.model)}` : ""}` : "")}
@@ -9657,10 +9671,8 @@ function spLive(ctx) {
       ${claim ? `<div><div class="sp-miniLbl">Claim</div><div class="sp-miniVal">${esc(String(claim.owner).split(":").pop())}${
         claim.expires_at ? ` · expires ${esc(age(claim.expires_at))}` : ""}</div></div>` : ""}
       ${live ? `<div><div class="sp-miniLbl">Session</div><div class="sp-miniVal">${esc(live.role)} · <span id="spLiveState" class="${live.live ? "sp-liveOn" : ""}">${esc(sessionState)}</span></div></div>` : ""}
-      <button type="button" class="sp-sideBtn" id="spSessionLogBtn" data-role="${esc(live ? live.role : "")}">session log ⧉</button>
     </div>
-    ${spSessionChips(ctx)}
-    ${tail.length ? `<div class="sp-liveLog"><div class="sp-logtail" id="spLiveTail">${esc(tail.join("\n"))}</div></div>` : ""}
+    ${spLiveBody(ctx, "spLiveTail")}
   </div>`;
 }
 
@@ -9685,18 +9697,15 @@ function spStateBanner(card) {
 }
 
 function spStall(ctx) {
-  const { card, logTail, live } = ctx;
+  const { card, live } = ctx;
   const col = cardColumn(card) || {};
   const last = live && live.last_write ? ` The last run, ${esc(live.role)}, last wrote ${esc(age(live.last_write))}.` : "";
-  const tail = logTail || [];
   return `<div class="sp-block sp-lead sp-liveBlock">
     ${spHeader("stall", "Nothing is working it", `in ${esc(col.name || "?")}`)}
     <div class="sp-liveTop">
       <p class="sp-liveNow">It sits in <b>${esc(col.name || "?")}</b> with no claim and no live session.${last}</p>
-      <button type="button" class="sp-sideBtn" id="spSessionLogBtn" data-role="${esc(live ? live.role : "")}">session log ⧉</button>
     </div>
-    ${spSessionChips(ctx)}
-    ${tail.length ? `<div class="sp-liveLog"><div class="sp-logtail">${esc(tail.join("\n"))}</div></div>` : ""}
+    ${spLiveBody(ctx)}
   </div>`;
 }
 
@@ -11357,8 +11366,6 @@ function spWireBlockActions(ctx) {
   document.querySelectorAll("#spBlocks .sp-numToggle").forEach(b => {
     b.onclick = () => { prefSet(SP_NUMBERS_DETAILED, !prefGet(SP_NUMBERS_DETAILED, false)); renderSituationPage(); };
   });
-  const sessBtn = $("spSessionLogBtn");
-  if (sessBtn) sessBtn.onclick = () => openCard(cardId, { tab: "session", role: sessBtn.dataset.role || undefined });
   const footerCopy = $("spFooterCopy");
   if (footerCopy) footerCopy.onclick = () => copyText(footerCopy);
 }
