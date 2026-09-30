@@ -578,7 +578,7 @@ class RecordingBackend:
         # are other boards' lanes and must not decide whether this move changed anything.
         old_here = next((p for p in old.placements if p.board_id == to_board_id), None)
         old_col = old_here.column_id if old_here else None
-        if force and isinstance(self._inner, AugmentingBackend):
+        if force and isinstance(self._inner, AugmentingBackend | RoutingBackend):
             moved = await self._inner.move_card(
                 card_id, to_board_id, to_column_id, position, force=True
             )
