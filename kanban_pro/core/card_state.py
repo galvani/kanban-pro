@@ -375,6 +375,74 @@ def _waiting_instead(card: Card, stuck: CardState) -> CardState:
                 stuck["note"])
 
 
+MR_KEY = "kanban_pro.mr"
+
+
+def _people(value: Any) -> list[str]:
+    rows = value if isinstance(value, list) else []
+    names = [
+        _name(r.get("name") or r.get("username")) if isinstance(r, dict) else _name(r) for r in rows
+    ]
+    return [n for n in dict.fromkeys(names) if n]
+
+
+def _mr_state(iid: str, raw: Any, note: str) -> CardState:
+    bang = f"MR !{iid}" if iid else "the MR"
+    mr: Mapping[str, Any] = raw if isinstance(raw, dict) else {}
+    if not mr:
+        return _out(
+            "needs_you", f"State of {bang} unknown.", "jan", note, {"kind": "mr-unknown", "id": iid}
+        )
+    reviewers = [r for r in _people(mr.get("reviewers")) if not _on_jan(r)]
+    approved = bool(mr.get("approved")) or bool(_people(mr.get("approved_by")))
+    threads = int(mr.get("unresolved_threads") or 0)
+    pipeline = str(mr.get("pipeline") or "").lower()
+    if mr.get("draft"):
+        return _out(
+            "needs_you",
+            f"Take {bang} out of Draft and set a reviewer.",
+            "jan",
+            note,
+            {"kind": "mr-draft", "id": iid},
+        )
+    if pipeline in ("failed", "failure"):
+        return _out(
+            "needs_you",
+            f"The pipeline on {bang} is red.",
+            "jan",
+            note,
+            {"kind": "mr-pipeline", "id": iid},
+        )
+    if threads:
+        return _out(
+            "needs_you",
+            f"Answer the {threads} unresolved thread{'s' if threads != 1 else ''} on {bang}.",
+            "jan",
+            note,
+            {"kind": "mr-threads", "id": iid},
+        )
+    if approved:
+        if mr.get("mergeable") is False:
+            return _out(
+                "needs_you",
+                f"{bang} is approved but cannot merge.",
+                "jan",
+                note,
+                {"kind": "mr-unmergeable", "id": iid},
+            )
+        return _out("needs_you", f"Merge {bang}.", "jan", note, {"kind": "merge", "id": iid})
+    if reviewers:
+        on = ", ".join(reviewers)
+        return _out("waiting_person", f"Waiting on {on}'s review of {bang}.", on, note)
+    return _out(
+        "needs_you",
+        f"Set a reviewer on {bang}.",
+        "jan",
+        note,
+        {"kind": "mr-no-reviewer", "id": iid},
+    )
+
+
 def _card_state(
     card: Card,
     board: Board | None,
@@ -501,14 +569,7 @@ def _card_state(
             note,
         )
     elif key == "waiting-for-mr" and gate:
-        iid = _mr_iid(card, report)
-        return _out(
-            "needs_you",
-            f"Merge MR !{iid}." if iid else "Merge the MR.",
-            "jan",
-            note,
-            {"kind": "merge", "id": iid},
-        )
+        return _mr_state(_mr_iid(card, report), ext.get(MR_KEY), note)
     elif (category == ColumnCategory.TRIAGE.value or key == "triage") and gate:
         triage_ask = _posted_ask(report) or {}
         asked_of = _ADDRESSEE.findall(str(triage_ask.get("text") or ""))

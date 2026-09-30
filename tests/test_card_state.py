@@ -134,7 +134,7 @@ def test_needs_you_in_the_gate_lanes() -> None:
     merge = _state(
         _card("waiting-for-mr", report={"handoff": {"mr": "https://g/x/-/merge_requests/1789"}})
     )
-    assert (merge["state"], merge["sentence"]) == ("needs_you", "Merge MR !1789.")
+    assert (merge["state"], merge["sentence"]) == ("needs_you", "State of MR !1789 unknown.")
     est = _card(
         "estimate",
         report={"estimate": {"effort": {"total_min": 200}}},
@@ -625,3 +625,53 @@ def test_verdes_own_flags_leave_no_note() -> None:
 def test_a_warn_flag_for_jan_keeps_its_note() -> None:
     got = _state(_card("running", ext=_flag("warn", **{"for": "human:jan"})))
     assert got["note"] == "Warn: Something is off"
+
+
+def _mr_card(**mr: Any) -> Card:
+    return _card(
+        "waiting-for-mr",
+        report={"handoff": {"mr": "https://g/x/-/merge_requests/1841"}},
+        ext={"kanban_pro.mr": mr},
+    )
+
+
+def test_a_draft_mr_with_no_reviewer_is_not_a_merge() -> None:
+    got = _state(_mr_card(draft=True, reviewers=[], approved_by=[], pipeline="success"))
+    assert (got["state"], got["who"]) == ("needs_you", "jan")
+    assert got["sentence"] == "Take MR !1841 out of Draft and set a reviewer."
+    assert got["action"] == {"kind": "mr-draft", "id": "1841"}
+
+
+def test_a_reviewed_mr_waits_on_the_reviewer_by_name() -> None:
+    got = _state(_mr_card(draft=False, reviewers=["Adam Košinar"], approved_by=[]))
+    assert (got["state"], got["who"]) == ("waiting_person", "Adam Košinar")
+    assert got["sentence"] == "Waiting on Adam Košinar's review of MR !1841."
+
+
+def test_unresolved_threads_are_counted_for_jan() -> None:
+    got = _state(_mr_card(draft=False, reviewers=["Adam Košinar"], unresolved_threads=2))
+    assert (got["state"], got["sentence"]) == (
+        "needs_you",
+        "Answer the 2 unresolved threads on MR !1841.",
+    )
+
+
+def test_a_red_pipeline_is_jans() -> None:
+    got = _state(_mr_card(draft=False, reviewers=["Adam Košinar"], pipeline="failed"))
+    assert (got["state"], got["sentence"]) == ("needs_you", "The pipeline on MR !1841 is red.")
+
+
+def test_an_approved_mergeable_mr_is_jans_to_merge() -> None:
+    got = _state(_mr_card(draft=False, reviewers=["Adam Košinar"], approved_by=["Adam Košinar"]))
+    assert (got["state"], got["sentence"]) == ("needs_you", "Merge MR !1841.")
+    assert got["action"] == {"kind": "merge", "id": "1841"}
+
+
+def test_an_mr_with_no_reviewer_asks_jan_to_set_one() -> None:
+    got = _state(_mr_card(draft=False, reviewers=[], approved_by=[]))
+    assert got["sentence"] == "Set a reviewer on MR !1841."
+
+
+def test_missing_mr_data_says_unknown() -> None:
+    got = _state(_card("waiting-for-mr", report={"handoff": {"mr": "MR !1841"}}))
+    assert got["sentence"] == "State of MR !1841 unknown."

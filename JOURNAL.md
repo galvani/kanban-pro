@@ -129,6 +129,18 @@ agent", verde card xfd0nr).
   done today have an open child; three of those edges point the wrong way (a build card recorded
   as the parent of its ticket), which verde's own SOUL teaches.
 
+## 2026-09-30 — waiting-for-mr says whose move it really is (rtppm4)
+
+Jan: "i cannot review my own mr, so if review from eg adam is required as he is marked as reviewer
+there, it is not me it is waiting for". A `waiting-for-mr` card always read "Merge MR !N, your move",
+even for a Draft MR with no reviewer (airstop f1sdrwe3, !1841).
+
+`card_state` now derives the sentence from an MR snapshot in `ext["kanban_pro.mr"]`: draft, red
+pipeline, unresolved threads, approved (merge), reviewers set and unapproved (waiting on them by name),
+no reviewer (set one). No snapshot reads "State of MR !N unknown." and never "Merge". kanban-pro holds
+no MR data of its own, so nothing writes the key yet: until the MR watcher does, these cards show
+"unknown".
+
 ## 2026-09-30 — the Live log carries timestamps
 
 Jan asked for times on the Live block's log lines. Each line is now a row with a 10ch time
