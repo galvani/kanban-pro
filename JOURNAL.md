@@ -1,5 +1,13 @@
 # kanban-pro — Journal
 
+## 2026-09-30 — the Live log carries timestamps
+
+Jan asked for times on the Live block's log lines. Each line is now a row with a 10ch time
+column and a hanging indent, so wrapped text stays clear of the times (`spLogLine` returns
+markup, and the live tail appends rows and trims to `SP_TAIL_MAX`). About a third of a session's entries carry
+a timestamp; the rest continue the message above them and leave the column blank rather than
+repeat or guess a time.
+
 ## 2026-09-30 — the Live block is the log, with the agents beside it
 
 Jan did not want the chip row under the header, and the "session log ⧉" button that opened the old

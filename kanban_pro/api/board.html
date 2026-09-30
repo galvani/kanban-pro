@@ -2111,6 +2111,8 @@
   .sp-sessCol { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   .sp-sessCol .flowBtn { width: 100%; min-width: 0; }
   .sp-sessCol .sessWhen { margin-left: auto; flex: none; }
+  .sp-ll { padding-left: 10ch; text-indent: -10ch; }
+  .sp-llT { display: inline-block; width: 10ch; text-indent: 0; color: oklch(0.6 0.02 150); }
   .sp-logEmpty { color: var(--dim); font-style: italic; }
   @container (max-width: 559px) {
     .sp-liveBody { grid-template-columns: minmax(0, 1fr); }
@@ -9300,7 +9302,7 @@ async function fetchAndRenderSituationPage(cardId) {
 function spLiveBody(ctx, tailId) {
   const all = (ctx.sessions || []).filter(s => s.exists !== false);
   const tail = ctx.logTail || [];
-  const log = tail.length ? `<div class="sp-logtail"${tailId ? ` id="${tailId}"` : ""}>${esc(tail.join("\n"))}</div>`
+  const log = tail.length ? `<div class="sp-logtail"${tailId ? ` id="${tailId}"` : ""}>${tail.join("")}</div>`
     : `<div class="sp-logtail sp-logEmpty">${ctx.live ? `no log output from ${esc(ctx.live.role)}` : "no session has run on this card"}</div>`;
   const chips = all.length ? `<div class="sp-sessCol">${all.map(s => sessionChip(s, ctx.live && ctx.live.role === s.role, "data-spsrole", true)).join("")}</div>` : "";
   return `<div class="sp-liveBody${chips ? "" : " solo"}"><div class="sp-liveLog">${log}</div>${chips}</div>`;
@@ -9314,7 +9316,9 @@ function spLiveSession(sessions, claim) {
     .sort((a, b) => String(b.last_write || "").localeCompare(String(a.last_write || "")));
   return byRecency.find(s => s.live) || byRecency.find(s => s.role === owner) || byRecency[0] || null;
 }
-function spLogLine(e) { return `${e.role ? e.role + ": " : ""}${String(e.text || "").split("\n")[0]}`; }
+function spLogLine(e) {
+  return `<div class="sp-ll"><span class="sp-llT">${esc(logClock(e.ts))}</span>${esc(`${e.role ? e.role + ": " : ""}${String(e.text || "").split("\n")[0]}`)}</div>`;
+}
 /* What a session is doing right now, from the two signals the server has: its log's last write
    and its last model call. A run inside a subagent writes no log for as long as the subagent
    works, so the model call is what keeps it honest. */
@@ -9347,9 +9351,8 @@ function spStartLiveTail(cardId, role, eof) {
     if (!box) { spStopLiveTail(); return; }
     if ((log.entries || []).length) {
       eof = log.eof_offset ?? eof;
-      const lines = box.textContent ? box.textContent.split("\n") : [];
-      lines.push(...log.entries.map(spLogLine));
-      box.textContent = lines.slice(-SP_TAIL_MAX).join("\n");
+      box.insertAdjacentHTML("beforeend", log.entries.map(spLogLine).join(""));
+      while (box.children.length > SP_TAIL_MAX) box.firstElementChild.remove();
       box.scrollTop = box.scrollHeight;
     }
     if (++spLiveTicks % 5 === 0) {   // every 10 s re-stat: a session that has gone quiet stops the poll
