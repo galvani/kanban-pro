@@ -51,8 +51,9 @@ from .augment import AugmentingBackend
 from .augment import fulfilments as _fulfilments
 from .dedupe import DedupeStore
 from .flow import FREE_ROAM, SCHEME_EXT_KEY, TransitionInfo
-from .human_gates import refuse_agent_closing
+from .human_gates import gates_of, refuse_agent_closing
 from .routing import RoutingBackend
+from .verification import SATISFIED, check_gated_columns
 from .work import Claim, ClaimStore, WorkItem, WorkQueue
 
 #: ext key the work report lives under. Duplicated from core.work_report (which imports THIS
@@ -578,6 +579,8 @@ class RecordingBackend:
         # are other boards' lanes and must not decide whether this move changed anything.
         old_here = next((p for p in old.placements if p.board_id == to_board_id), None)
         old_col = old_here.column_id if old_here else None
+        if not force:
+            await self._refuse_self_graded_close(old, to_board_id, to_column_id)
         if force and isinstance(self._inner, AugmentingBackend | RoutingBackend):
             moved = await self._inner.move_card(
                 card_id, to_board_id, to_column_id, position, force=True
@@ -608,6 +611,53 @@ class RecordingBackend:
         if old_col is not None and old_col != to_column_id:
             await self._maybe_decrement_attempts(card_id, old)
         return moved
+
+    async def _refuse_self_graded_close(self, card: Card, board_id: str, column_id: str) -> None:
+        """Refuse a close whose every passed check the mover both declared and graded, one of
+        them declared after another actor had claimed the card. Human-gate keys never count."""
+        board = await self._inner.get_board(board_id)
+        column = next((c for c in board.columns if c.id == column_id), None)
+        if column is None or column.category != ColumnCategory.DONE:
+            return
+        if column_id not in check_gated_columns(board):
+            return
+        passed = [c.key for c in card.checks if c.status is SATISFIED]
+        if not passed:
+            return
+        human_keys = set(gates_of(board))
+        if any(k in human_keys for k in passed):
+            return
+        declared: dict[str, tuple[str, int]] = {}
+        graded: dict[str, str] = {}
+        claims: list[tuple[int, str]] = []
+        for e in await self.changelog.for_card(card.id, limit=100_000):
+            if e.entity == "card" and e.op == "claimed":
+                claims.append((e.seq, e.actor))
+            elif e.entity == "check" and e.op == "declared":
+                for key in e.data.get("keys") or []:
+                    declared.setdefault(key, (e.actor, e.seq))
+            elif e.entity == "check" and e.op == "retracted":
+                declared.pop(e.data.get("key", ""), None)
+                graded.pop(e.data.get("key", ""), None)
+            elif e.entity == "check" and e.op == "resolved":
+                graded[e.data.get("key", "")] = e.actor
+        me = self.actor
+        if not all(declared.get(k, ("", 0))[0] == me and graded.get(k) == me for k in passed):
+            return
+        late = sorted(
+            k for k in passed if any(seq < declared[k][1] and who != me for seq, who in claims)
+        )
+        if not late:
+            return
+        workers = sorted({who for _, who in claims if who != me})
+        raise Conflict(
+            f"{me} declared and passed every check that lets card {card.id!r} into"
+            f" {column.name!r} ({', '.join(late)} declared after {', '.join(workers)} had"
+            " claimed it). The party being gated does not decide what it is gated on: a check"
+            " added after the work began has to be recorded by someone other than its author,"
+            " or declared by someone other than its grader. Leave the card where it is and"
+            " raise_attention, or move it with force=true, which the change-log stamps."
+        )
 
     async def add_placement(self, card_id: str, placement: Placement) -> Card:
         card = await self._inner.add_placement(card_id, placement)

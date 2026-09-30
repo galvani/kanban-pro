@@ -555,9 +555,52 @@ class AugmentingBackend:
             await self._check_wip(to_board_id, to_column_id, card_id)
             await self._check_verified(card_id, to_board_id, to_column_id)
             await self._check_inbox(to_board_id, to_column_id, card.assignees)
+            await self._check_children(card, board, to_column_id)
             ask = self._check_waiting(card, board, to_column_id)
         moved = await self._adapter.move_card(card_id, to_board_id, to_column_id, position)
         return await self._stamp_waiting(moved, board, origin, to_column_id, ask)
+
+    async def _check_children(self, card: Card, board: Board, column_id: str) -> None:
+        """Refuse a move into a done-category column while a child card is still open."""
+        column = next((c for c in board.columns if c.id == column_id), None)
+        if column is None or column.category != ColumnCategory.DONE:
+            return
+        try:
+            relations = await self.list_relations(card.id)
+        except NotSupported:
+            return
+        children = sorted(
+            {
+                r.to_card if r.kind == RelationKind.PARENT else r.from_card
+                for r in relations
+                if (r.kind == RelationKind.PARENT and r.from_card == card.id)
+                or (r.kind == RelationKind.CHILD and r.to_card == card.id)
+            }
+        )
+        closed = {ColumnCategory.DONE, ColumnCategory.CANCELED}
+        open_children: list[str] = []
+        for child_id in children:
+            try:
+                child = await self.get_card(child_id)
+            except NotFound:
+                continue
+            if child.archived:
+                continue
+            lanes = []
+            for p in child.placements:
+                child_board = await self._adapter.get_board(p.board_id)
+                lane = next((c for c in child_board.columns if c.id == p.column_id), None)
+                if lane is not None and lane.category in closed:
+                    break
+                lanes.append(p.column_id)
+            else:
+                open_children.append(f"{child_id} ({', '.join(lanes) or 'no lane'})")
+        if open_children:
+            raise Conflict(
+                f"card {card.id!r} cannot enter {column.name!r} while its child card(s) are open:"
+                f" {'; '.join(open_children)}. Close or cancel them first, or move with"
+                " force=true, which the change-log stamps."
+            )
 
     def _check_waiting(
         self, card: Card, board: Board, column_id: str

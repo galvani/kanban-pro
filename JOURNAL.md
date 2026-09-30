@@ -103,6 +103,32 @@ and the VLM Jira board), and codehost-pro's subscriptions. Rows are built in
 row's left edge carries it. Hiding is the per-user pref `projects_hidden`. When codehost-pro
 can't be read, `watches` is null and the page says "watches unknown", never "not watched".
 
+## 2026-09-30 — force works on the routed server; two new move guards
+
+Jan asked for three board defects to be handed to an agent ("give that kanban-pro work to an
+agent", verde card xfd0nr).
+
+- **`force=true` was dropped on the live server.** `RecordingBackend.move_card` forwarded `force`
+  only when its inner layer was an `AugmentingBackend`. With a routes file configured (the live
+  MCP server sets `KANBAN_PRO_ROUTES`) the inner layer is a `RoutingBackend`, so every forced move
+  reached the flow check unforced and was refused with "use force=true to override". It now
+  accepts either. `list_work` has the same narrow check and answers `not_supported` on the live
+  server; it is left for a separate decision because widening it makes an unscoped queue read the
+  Jira-routed boards.
+- **A close the mover graded alone is refused.** On airstop m47655fv, agent:verde declared
+  `routed-to-build` after verde:prepare had worked the card, passed it seven seconds later and moved
+  the card to done. A move into a check-gated done-category column is now refused when every
+  passed check was declared and passed by the mover and one of them was declared after another
+  actor's claim. Of 430 same-actor declare-and-pass cases in the change log, this rule would have
+  refused 17 closes, all the same shape. prepare's `spec-written`/`plan-complete`, verde's
+  `delivered` declared at mint, the rebaser's `child-pushed` into waiting-for-mr and human-gate
+  keys pass.
+- **A parent does not close over an open child.** m47655fv reached done while its child cncrca23
+  was still queued. A move into a done-category column is now refused while a child is not in a
+  done/canceled column (archived children do not count), naming each open child. Four cards in
+  done today have an open child; three of those edges point the wrong way (a build card recorded
+  as the parent of its ticket), which verde's own SOUL teaches.
+
 ## 2026-09-30 — the Live log carries timestamps
 
 Jan asked for times on the Live block's log lines. Each line is now a row with a 10ch time

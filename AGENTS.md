@@ -150,3 +150,7 @@ Record notable decisions in [JOURNAL.md](JOURNAL.md) (newest-first, what + why).
   turns a stored file into a dead link. `Attachment` and `AttachmentFile` now allow extras too; any
   new nested model on `Card` needs the same, and every long-lived server must restart before the
   first file is uploaded.
+- **`RecordingBackend`'s inner is a `RoutingBackend` whenever a routes file is configured — the live
+  server's case.** A check `isinstance(self._inner, AugmentingBackend)` is false there and silently
+  disables whatever it guards: `force` on `move_card` was dropped this way. Accept
+  `AugmentingBackend | RoutingBackend`; `list_work` still has the narrow check.

@@ -208,6 +208,19 @@ by definition the worker being gated, and `declare_checks` / `retract_check` ref
 builder retract the check it was about to fail, declare a `required: false` replacement, and walk
 into the gated lane with no `force=true` and nothing in the log that looked wrong.
 
+**A close the mover graded alone is refused.** A move into a column that is both check-gated
+and `done`-category is refused when every passed check on the card was declared AND passed by the
+mover, and at least one of them was declared after another actor had claimed the card. A contract
+set before the work (a ticket card's `delivered`, declared at mint) and a self-declared receipt
+into a lane that is not a close (the rebaser's `child-pushed` into `waiting-for-mr`) still pass;
+a key named in the board's `human_gates` is recorded on a person's word and never counts as
+self-graded. `force=true` overrides, stamped.
+
+**A parent does not close over an open child.** A move into a `done`-category column is refused
+while any child card (`parent` edge from it, or `child` edge to it) is not archived and sits in
+no `done`/`canceled` column; the refusal names each open child and its lane. `force=true`
+overrides, stamped.
+
 **Why at the board and not in the dispatcher.** A gate that lives in one consumer is only as good
 as that consumer's coverage — and the dispatcher's own verification backstop, which was correct,
 still let AIR-2915 through because it only inspected *builder* roles. The reviewer's APPROVE was
