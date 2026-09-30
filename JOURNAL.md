@@ -1,5 +1,21 @@
 # kanban-pro — Journal
 
+## 2026-09-30 — Back and Forward walk the situation pages
+
+The router already put the situation page in the hash (`#board=…&view=tasks&page=<id>`) but
+wrote it with `history.replaceState`, so the browser's history never grew and Back left the UI.
+Jan asked for Back and Forward to work between situation pages.
+
+- `writeRoute` pushes a history entry when the place changes (`board`, `card`, `page` or `view`)
+  and replaces it for changes within a place (the modal's tab, the session role). The first
+  write on an empty hash replaces, so Back does not land on a bare URL.
+- `applyRoute` now restores `board` too; before this, Back across boards changed the hash and
+  left the old board on screen.
+- The situation page's picked session is in the route as `role`, so a reload or a pasted link
+  lands on the same session.
+- `openResult` no longer writes the route between switching boards and opening the card, which
+  had left an extra entry (new board, old card) that Back had to step through.
+
 ## 2026-09-30 — the situation page's Live block lets you pick the session
 
 The Live and "Nothing is working it" blocks follow one session: the live one, else the claim

@@ -2720,6 +2720,8 @@ let boardId = null, lastBoard = null, activeTab = 'report', lastHas = null, curs
 //: fetched data (rebuilt whole on every open/refresh, mirroring `reportTimes`' single-active-card
 //: convention), and the debounce timer for live SSE refreshes. null/null = the task list is showing.
 let pageCardId = null, spData = null, spPageRefreshTimer = null;
+//: the session the reader chose on the situation page's chips; unset, spLiveSession decides
+let spSessionPick = { cardId: null, role: null };
 let spRevealId = null;   // "show in list" from the situation page: reveal this one card in the tasks view, once
 
 const A = (paths) => `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg> `;
@@ -6363,6 +6365,7 @@ function writeRoute() {
   } else if (pageCardId) {
     p.set("view", "tasks");
     p.set("page", pageCardId);
+    if (spSessionPick.cardId === pageCardId && spSessionPick.role) p.set("role", spSessionPick.role);
   } else if ($("dashDlg").open) {
     p.set("view", "dash");
   } else if ($("worklogDlg").open) {
@@ -6371,15 +6374,27 @@ function writeRoute() {
     p.set("view", "tasks");
   }
   const next = "#" + p.toString();
-  if (next !== location.hash) history.replaceState(null, "", next);
+  if (next === location.hash) return;
+  // a new place gets its own history entry, so Back and Forward walk it; a tab or session switch
+  // within the place replaces the entry
+  const place = h => { const q = new URLSearchParams(h.replace(/^#/, "")); return ["board", "card", "page", "view"].map(k => q.get(k) || "").join("|"); };
+  if (location.hash && place(next) !== place(location.hash)) history.pushState(null, "", next);
+  else history.replaceState(null, "", next);
 }
 
 async function applyRoute() {
   const p = new URLSearchParams(location.hash.slice(1));
   const card = p.get("card");
   const page = p.get("page");
+  const board = p.get("board");
   routing = true;
   try {
+    if (board && board !== boardId) {
+      boardId = board;
+      $("boardSel").value = board;
+      renderBoardPicker();
+      await refresh();
+    }
     if (p.get("view") === "dash" && !card) { renderDash(); if (!$("dashDlg").open) $("dashDlg").showModal(); }
     if (p.get("view") === "worklog" && !card && !$("worklogDlg").open) { $("worklogDlg").showModal(); loadWorklog(); syncWorklogChat(true); }
     // a shared #view=tasks link lands on the tasks layout; the stored preference otherwise wins
@@ -6393,6 +6408,7 @@ async function applyRoute() {
     }
     // the situation room is independent of the modal — both can name a card in the route
     if (!card && page && page !== pageCardId) {
+      spSessionPick = { cardId: page, role: p.get("role") };
       await openSituationPage(page);
     } else if (!page && pageCardId) {
       closeSituationPage();
@@ -8968,7 +8984,6 @@ async function openResult(r) {
     boardId = r.board_id;
     $("boardSel").value = boardId;
     renderBoardPicker();
-    writeRoute();
     await refresh();
   }
   await openSituationPage(r.id);
@@ -9252,8 +9267,6 @@ async function fetchAndRenderSituationPage(cardId) {
   if (live && live.live && logEof >= 0) spStartLiveTail(cardId, live.role, logEof);
 }
 
-//: the session the reader chose on the situation page's chips; unset, spLiveSession decides
-let spSessionPick = { cardId: null, role: null };
 function spSessionChips(ctx) {
   const all = (ctx.sessions || []).filter(s => s.exists !== false);
   if (all.length < 2) return "";
@@ -11294,7 +11307,7 @@ function spWireBlockActions(ctx) {
   const chatBtn = $("spChatBtn");
   if (chatBtn) chatBtn.onclick = () => openChatDock(cardId, shortRef(cardTitleById(cardId)) || cardId.slice(0, 8));
   document.querySelectorAll("#spBlocks [data-spsrole]").forEach(b => {
-    b.onclick = () => { spSessionPick = { cardId, role: b.dataset.spsrole }; fetchAndRenderSituationPage(cardId); };
+    b.onclick = () => { spSessionPick = { cardId, role: b.dataset.spsrole }; writeRoute(); fetchAndRenderSituationPage(cardId); };
   });
   const sessBtn = $("spSessionLogBtn");
   if (sessBtn) sessBtn.onclick = () => openCard(cardId, { tab: "session", role: sessBtn.dataset.role || undefined });
