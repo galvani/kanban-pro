@@ -1,5 +1,22 @@
 # kanban-pro — Journal
 
+## 2026-09-30 — the situation page's Live block lets you pick the session
+
+The Live and "Nothing is working it" blocks follow one session: the live one, else the claim
+holder's, else whichever wrote last. On a card with several runs that guess is sometimes not the
+one Jan wants, and switching meant opening the old card detail's session tab. Jan asked for the
+modal's picker on the page itself.
+
+- A chip row under the Live/Stall header when the card has two or more sessions. Clicking one
+  re-renders the page on that session: header, state line, the log tail (live-tailed if that
+  session is writing), and the "session log ⧉" button's target. The pick holds per card
+  (`spSessionPick`) and falls back to `spLiveSession` when that session disappears.
+- The chip is one renderer, `sessionChip`, shared with the modal's picker. On the page it
+  shows the role and age; runtime and model go in the tooltip so six chips fit at phone width.
+- Unselected chips now use `.flowBtn.off` (dashed, dimmed). The modal used `.illegal`, which is
+  only styled under `.moveBtns`, so there the selected session did not stand out. A live
+  session's dot stays green when unselected.
+
 ## 2026-09-29 — a warn never silently replaces a block
 
 A card holds one attention flag and the latest `raise_attention` wins. On an airstop card a

@@ -1197,6 +1197,7 @@
   .flowBtn.off { border: 1px dashed oklch(0.3 0.008 260); background: transparent;
                  color: oklch(0.44 0.01 260); }
   .flowBtn.off .cdot { background: oklch(0.4 0.01 260); }
+  .flowBtn.off .cdot.pulse { background: oklch(0.8 0.17 150); }
   .flowBtn.off:hover { background: oklch(0.26 0.01 260 / 0.5); color: oklch(0.6 0.01 260); }
   .watchHint { margin-top: 6px; font-size: 10px; line-height: 1.45; color: var(--dim); }
   /* tabbed detail: the old dialog stacked report+comments+activity+log in one scroll, which is
@@ -2085,6 +2086,7 @@
   .sp-liveTop { display: flex; flex-wrap: wrap; align-items: start; gap: 10px 28px; }
   .sp-liveTop .sp-liveNow { flex: 1 1 320px; margin: 0; }
   .sp-liveTop .sp-sideBtn { width: auto; align-self: center; }
+  .sp-sessPick { margin: 10px 0 0; }
   .sp-liveLog { position: relative; flex: 1 1 auto; min-height: 18em; margin-top: 8px; }
   .sp-liveLog .sp-logtail { position: absolute; inset: 0; margin: 0; max-height: none; }
   /* --- family --- */
@@ -8550,21 +8552,23 @@ let sessClaim = false;
    and waited to see if anything appeared. The server now stamps every session with its log's own
    liveness, so the chip carries it: a pulsing dot for the one that is writing, and how long ago
    the rest last wrote. */
+function sessionChip(s, on, attr, brief) {
+  const label = s.actor || s.role;
+  // model (and where, in the tooltip) when the run stamped them — older sessions have neither
+  const where = runWhere(s);
+  const tip = !s.exists ? "log file missing or refused"
+            : `${s.runtime || s.kind || "session"}${s.model ? ` · ${s.model}${where ? ` (${where})` : ""}` : ""} · last write ${fmtDateTime(s.last_write)}`;
+  const when = s.live ? "live" : s.last_write ? age(s.last_write) : "no log";
+  const detail = brief ? "" : `${s.runtime ? ` · ${esc(s.runtime)}` : ""}${s.model ? ` · ${esc(s.model)}` : ""}`;
+  return `<button type="button" class="flowBtn${on ? "" : " off"}"
+            style="--lane-h:${agentHue(label)}" ${attr}="${esc(s.role)}" title="${esc(tip)}">
+            <span class="cdot${s.live ? " pulse" : ""}"></span>${esc(label)}${detail}
+            <span class="sessWhen">${esc(when)}</span>
+          </button>`;
+}
 function paintSessionPicker(cardId, sessions) {
   const meta = $("dlgSessionMeta");
-  const pick = sessions.map(s => {
-    const label = s.actor || s.role, on = sessionRole === s.role;
-    // model (and where, in the tooltip) when the run stamped them — older sessions have neither
-    const where = runWhere(s);
-    const tip = !s.exists ? "log file missing or refused"
-              : `${s.runtime || s.kind || "session"}${s.model ? ` · ${s.model}${where ? ` (${where})` : ""}` : ""} · last write ${fmtDateTime(s.last_write)}`;
-    const when = s.live ? "live" : s.last_write ? age(s.last_write) : "no log";
-    return `<button type="button" class="flowBtn${on ? "" : " illegal"}"
-              style="--lane-h:${agentHue(label)}" data-srole="${esc(s.role)}" title="${esc(tip)}">
-              <span class="cdot${s.live ? " pulse" : ""}"></span>${esc(label)}${s.runtime ? ` · ${esc(s.runtime)}` : ""}${s.model ? ` · ${esc(s.model)}` : ""}
-              <span class="sessWhen">${esc(when)}</span>
-            </button>`;
-  }).join("");
+  const pick = sessions.map(s => sessionChip(s, sessionRole === s.role, "data-srole")).join("");
   const sel = sessions.find(s => s.role === sessionRole) || {};
   /* Three different states that all used to read as "last session": it is writing right now; it
      holds the lease but has gone quiet (thinking, or a long tool call — worth waiting for); it is
@@ -9228,7 +9232,9 @@ async function fetchAndRenderSituationPage(cardId) {
   spStopLiveTail();
   let logTail = [], live = null, logEof = -1;
   if (["running", "stalled"].includes(spDeriveSituation(card))) {
-    live = spLiveSession(sessions || [], claim);
+    const picked = spSessionPick.cardId === cardId
+      && (sessions || []).find(s => s.role === spSessionPick.role && s.exists !== false);
+    live = picked || spLiveSession(sessions || [], claim);
     if (live) {
       try {
         const log = await api(`/api/cards/${cardId}/session-log?after=-1&role=${encodeURIComponent(live.role)}`);
@@ -9244,6 +9250,14 @@ async function fetchAndRenderSituationPage(cardId) {
              relations: d.relations || [], comments: d.comments || [], logTail, live, family, spend, why, jira };
   renderSituationPage();
   if (live && live.live && logEof >= 0) spStartLiveTail(cardId, live.role, logEof);
+}
+
+//: the session the reader chose on the situation page's chips; unset, spLiveSession decides
+let spSessionPick = { cardId: null, role: null };
+function spSessionChips(ctx) {
+  const all = (ctx.sessions || []).filter(s => s.exists !== false);
+  if (all.length < 2) return "";
+  return `<div class="sessPick sp-sessPick">${all.map(s => sessionChip(s, ctx.live && ctx.live.role === s.role, "data-spsrole", true)).join("")}</div>`;
 }
 
 /* The session worth watching: the one writing now, else the claim holder's, else the most
@@ -9614,6 +9628,7 @@ function spLive(ctx) {
       ${live ? `<div><div class="sp-miniLbl">Session</div><div class="sp-miniVal">${esc(live.role)} · <span id="spLiveState" class="${live.live ? "sp-liveOn" : ""}">${esc(sessionState)}</span></div></div>` : ""}
       <button type="button" class="sp-sideBtn" id="spSessionLogBtn" data-role="${esc(live ? live.role : "")}">session log ⧉</button>
     </div>
+    ${spSessionChips(ctx)}
     ${tail.length ? `<div class="sp-liveLog"><div class="sp-logtail" id="spLiveTail">${esc(tail.join("\n"))}</div></div>` : ""}
   </div>`;
 }
@@ -9649,6 +9664,7 @@ function spStall(ctx) {
       <p class="sp-liveNow">It sits in <b>${esc(col.name || "?")}</b> with no claim and no live session.${last}</p>
       <button type="button" class="sp-sideBtn" id="spSessionLogBtn" data-role="${esc(live ? live.role : "")}">session log ⧉</button>
     </div>
+    ${spSessionChips(ctx)}
     ${tail.length ? `<div class="sp-liveLog"><div class="sp-logtail">${esc(tail.join("\n"))}</div></div>` : ""}
   </div>`;
 }
@@ -11277,6 +11293,9 @@ function spWireBlockActions(ctx) {
   // it if already open) targeted at THIS card, never forcing a target the reader didn't ask for
   const chatBtn = $("spChatBtn");
   if (chatBtn) chatBtn.onclick = () => openChatDock(cardId, shortRef(cardTitleById(cardId)) || cardId.slice(0, 8));
+  document.querySelectorAll("#spBlocks [data-spsrole]").forEach(b => {
+    b.onclick = () => { spSessionPick = { cardId, role: b.dataset.spsrole }; fetchAndRenderSituationPage(cardId); };
+  });
   const sessBtn = $("spSessionLogBtn");
   if (sessBtn) sessBtn.onclick = () => openCard(cardId, { tab: "session", role: sessBtn.dataset.role || undefined });
   const footerCopy = $("spFooterCopy");
