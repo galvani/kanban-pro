@@ -1,5 +1,21 @@
 # kanban-pro — Journal
 
+## 2026-10-01 — Suspend on the Projects page; one tag style everywhere
+
+Jan asked for a suspend button and a page that is pleasant to look at, and called the tags ugly.
+Suspend and Resume confirm inside the row (no browser dialog) and call
+`POST /api/projects/{name}/suspend|unsuspend`. That endpoint runs verde's
+`project suspend|unsuspend --apply` (`KANBAN_VERDE_CMD`), because verde owns what listens for a
+project. It only accepts names that are in the registry and passes the name as an argument, never
+through a shell. The page now has a monogram tile per project, an open/done bar per board,
+stacked contact initials and a state filter.
+
+Tags (`.chip`, `.lanePill`, `.stPill`, `.rpPill`, `.rpTag`, `.sp-rKind`) share one shape: sentence
+case, a tint of the hue with a thin inset ring, 20px high, radius 6. The unpaid-work alarm keeps
+the loudest tint, not a solid fill. Labels that were stored in capitals (`OUTCOME`, `SEV`, the
+`*.toUpperCase()` fallbacks) go through `sentence()`. `.tVerdict` kept its own uppercase rule
+above `.stPill` and overrode it, so it now carries layout only.
+
 ## 2026-10-01 — a Projects page
 
 Jan asked for a page listing every project with its details, state and customer, and a way

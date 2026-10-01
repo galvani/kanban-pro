@@ -246,21 +246,22 @@
   .card .copy.copied, .tRow .copy.copied { border-color: oklch(0.6 0.1 150 / 0.5);
                        background: oklch(0.4 0.08 150 / 0.35); color: oklch(0.82 0.11 150); }
   /* --chip-h: the agent's hue (AGENT_HUE) — same agent, same colour, everywhere */
-  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 5px;
-          font-size: 10px; font-weight: 700; letter-spacing: .03em; white-space: nowrap;
-          background: oklch(0.33 0.06 var(--chip-h, 260) / 0.55);
-          color: oklch(0.85 0.12 var(--chip-h, 260));
-          border: 1px solid oklch(0.55 0.09 var(--chip-h, 260) / 0.45); }
+  .chip { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px;
+          border-radius: 6px; font-size: 11px; font-weight: 600; white-space: nowrap;
+          background: oklch(0.31 0.045 var(--chip-h, 260) / 0.6); color: oklch(0.87 0.08 var(--chip-h, 260));
+          box-shadow: inset 0 0 0 1px oklch(0.62 0.09 var(--chip-h, 260) / 0.22); }
   .chip .cdot { width: 5px; height: 5px; border-radius: 50%; flex: none;
                 background: oklch(0.8 0.14 var(--chip-h, 260)); }
-  .chip.attn { background: var(--warn); color: oklch(0.24 0.06 70); border: 0; text-transform: uppercase;
-               font-weight: 800; letter-spacing: .04em; }
-  .chip.attn .cdot { background: oklch(0.24 0.06 70); border-radius: 1px; transform: rotate(45deg); }
+  .chip.attn { background: oklch(0.42 0.11 70 / 0.45); color: oklch(0.91 0.11 78);
+               box-shadow: inset 0 0 0 1px oklch(0.78 0.14 70 / 0.38); }
+  .chip.attn .cdot { background: oklch(0.82 0.15 70); }
   .chip svg { margin-right: 2px; }
   /* the unpaid-work alarm: solid, not tinted — it must read before anything else on the row */
-  .chip.pay { border: 0; text-transform: uppercase; font-weight: 800; letter-spacing: .05em; padding: 2px 9px; }
-  .chip.pay-red { background: oklch(0.6 0.22 25); color: oklch(0.98 0.01 25); }
-  .chip.pay-amber { background: oklch(0.78 0.16 75); color: oklch(0.22 0.06 75); }
+  .chip.pay { font-weight: 650; padding: 0 9px; }
+  .chip.pay-red { background: oklch(0.46 0.17 25 / 0.6); color: oklch(0.93 0.07 25);
+                  box-shadow: inset 0 0 0 1px oklch(0.72 0.18 25 / 0.55); }
+  .chip.pay-amber { background: oklch(0.46 0.12 75 / 0.5); color: oklch(0.93 0.1 82);
+                    box-shadow: inset 0 0 0 1px oklch(0.8 0.14 75 / 0.4); }
   /* a pill the size of its sentence, on the board's own left edge — never a full-width bar */
   .payWrap { flex: none; margin: 10px 14px 0; }
   .payWrap.inTasks { width: 100%; max-width: 1180px; margin: 12px auto 0; }
@@ -279,11 +280,12 @@
   .chip.live { background: oklch(0.32 0.05 150 / 0.5); color: oklch(0.85 0.12 150);
                border-color: oklch(0.55 0.09 150 / 0.45); }
   /* the lane pill in the card dialog — same hue as the lane it names */
-  .lanePill { display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 20px;
-              font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
-              background: oklch(0.32 0.06 var(--lane-h, 260) / 0.45);
-              color: oklch(0.82 0.12 var(--lane-h, 260));
-              border: 1px solid oklch(0.55 0.09 var(--lane-h, 260) / 0.4); }
+  .lanePill { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px;
+          border-radius: 6px; font-size: 11px; font-weight: 600; white-space: nowrap;
+          background: oklch(0.31 0.045 var(--lane-h, 260) / 0.6); color: oklch(0.87 0.08 var(--lane-h, 260));
+          box-shadow: inset 0 0 0 1px oklch(0.62 0.09 var(--lane-h, 260) / 0.22); }
+  .lanePill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; flex: none;
+                      background: oklch(0.78 0.14 var(--lane-h, 260)); }
   /* --- tasks view -------------------------------------------------------------------
      The transposed board: grouped by FAMILY (parent + subcards) instead of by lane, for the
      question the lanes cannot answer once one task's subcards sit in three different lanes.
@@ -316,7 +318,7 @@
   .sigWhen { font-family: var(--mono); font-size: 11px; color: var(--dim); white-space: nowrap; }
   .sigText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
   .sigWho { color: var(--dim); }
-  .sigLane { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
+  .sigLane { font-size: 11.5px; color: var(--dim); }
   .sigBtn { background: none; border: 1px solid var(--border-hi); color: var(--text); border-radius: 6px; padding: 2px 9px; font-size: 11.5px; cursor: pointer; }
   .sigBtn:hover { border-color: oklch(0.7 0.12 320); }
   @media (max-width: 760px) {
@@ -374,7 +376,7 @@
   .tFam:not(.folded) .tNext.fromChild { display: none; }
   .tNextWho { color: var(--dim); font-weight: 600; margin-right: 4px; }
   .tVerdict.fromChild { cursor: pointer; }
-  .tVerdict.sub { width: auto; padding: 1px 8px; font-size: 10px; }
+  .tVerdict.sub { width: auto; }
   .tRowAsk.onYou { color: oklch(0.85 0.12 70); font-weight: 600; }
   @media (max-width: 760px) {
     .tRow.sub, .tRow.tHead { flex-wrap: wrap; row-gap: 3px; }
@@ -391,13 +393,7 @@
   .tRow.tHead .tTitle { font-size: 14.5px; font-weight: 750; letter-spacing: -0.01em;
                         color: oklch(0.96 0.004 260); }
   /* the verdict pill: status compressed to a word and an age, glowing in its own weather */
-  .tVerdict { flex: none; width: 104px; display: inline-flex; justify-content: center;
-              overflow: hidden; text-overflow: ellipsis;
-              padding: 3px 11px; border-radius: 20px; font-size: 10.5px; font-weight: 800;
-              text-transform: uppercase; letter-spacing: .06em; white-space: nowrap;
-              background: oklch(0.36 0.1 var(--v-h, 260) / 0.55);
-              color: oklch(0.88 0.14 var(--v-h, 260));
-              border: 1px solid oklch(0.58 0.12 var(--v-h, 260) / 0.55); }
+  .tVerdict { flex: none; width: 104px; justify-content: center; overflow: hidden; text-overflow: ellipsis; }
   /* the status sentence + the move: when it is YOURS it becomes an action strip — the one
      block of warm light on the card, impossible to miss and still there when folded */
   .tNext { margin: 0 14px 9px 150px; padding: 0; font-size: 12.5px; line-height: 1.5;
@@ -409,8 +405,7 @@
                  border: 1px solid oklch(0.5 0.1 70 / 0.3); }
   /* the child row's lane: a quiet label, not a pill — position is detail here, not state */
   .tLane { flex: none; width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-           font-size: 9.5px; font-weight: 800; letter-spacing: .07em;
-           text-transform: uppercase; color: oklch(0.68 0.1 var(--lane-h, 260)); }
+           font-size: 11.5px; font-weight: 600; color: oklch(0.7 0.08 var(--lane-h, 260)); }
   .tRow .copy { flex: none; margin-left: auto; }
   .tRow .copy + .tWhen { margin-left: 0; }
   .tRow .tWhen { margin-left: auto; flex: none; font-size: 11px; font-weight: 600;
@@ -1277,12 +1272,12 @@
   .hdr-questions   { background: #2d2d3d; color: #c0c0f0; }
   .hdr-unknown     { background: #2d323e; color: #d4d7de; }
   /* --- typed work-report shapes (see renderVerdict/renderFindings/renderChecks) --- */
-  .rpPill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 5px;
-            font-size: 10px; font-weight: 800; letter-spacing: .04em; white-space: nowrap;
-            background: oklch(0.72 0.16 var(--p-h, 260)); color: oklch(0.22 0.05 var(--p-h, 260)); }
-  .rpPill.flat { background: oklch(0.32 0.05 var(--p-h, 260) / 0.5);
-                 color: oklch(0.82 0.08 var(--p-h, 260));
-                 border: 1px solid oklch(0.5 0.06 var(--p-h, 260) / 0.4); }
+  .rpPill { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px;
+          border-radius: 6px; font-size: 11px; font-weight: 600; white-space: nowrap;
+          background: oklch(0.4 0.09 var(--p-h, 260) / 0.55); color: oklch(0.92 0.09 var(--p-h, 260));
+          box-shadow: inset 0 0 0 1px oklch(0.62 0.09 var(--p-h, 260) / 0.22); }
+  .rpPill.flat { background: oklch(0.29 0.03 var(--p-h, 260) / 0.55); color: oklch(0.82 0.06 var(--p-h, 260));
+                 box-shadow: none; }
   .rpVerdict { display: flex; align-items: center; gap: 9px; }
   .rpStatus { font-family: var(--mono); font-size: 12.5px; color: oklch(0.86 0.006 260); }
   .rpBody { font-size: 13px; line-height: 1.55; margin-top: 8px; color: oklch(0.85 0.006 260); }
@@ -1296,9 +1291,8 @@
   /* the head row of any report item: pills lead, then the id. Shared by findings, checks and
      the generic list so a status looks the same wherever you meet it. */
   .rpItemHead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .rpTag { font-size: 10px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase;
-           padding: 2px 8px; border-radius: 5px; background: oklch(0.3 0.008 260);
-           color: oklch(0.72 0.01 260); }
+  .rpTag { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 6px;
+           font-size: 11px; font-weight: 600; background: oklch(0.29 0.008 260); color: oklch(0.76 0.01 260); }
   .rpId { font-family: var(--mono); font-size: 10.5px; color: oklch(0.55 0.01 260); }
   /* when this finding was last written. Derived from the change-log, so it is absent — not zero,
      not "now" — for a finding that reached the card without a work_report.updated event. */
@@ -1600,19 +1594,16 @@
   .sp-kind { font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase;
              color: oklch(0.6 0.01 260); }
   .sp-ticket { font-family: var(--mono); font-size: 12.5px; font-weight: 700; color: var(--accent); }
-  .sp-idCopy { font-family: var(--mono); font-size: 11.5px; padding: 2px 8px; border-radius: 6px; cursor: pointer;
-    color: oklch(0.7 0.02 260); background: oklch(0.24 0.012 260); border: 1px solid oklch(0.34 0.01 260); }
-  .sp-idCopy:hover { color: var(--text); border-color: oklch(0.45 0.02 260); }
-  .sp-verdict { flex: none; padding: 3px 11px; border-radius: 20px; font-size: 10.5px; font-weight: 800;
-    text-transform: uppercase; letter-spacing: .06em;
-    background: oklch(0.36 0.1 var(--v-h, 260) / 0.55); color: oklch(0.88 0.14 var(--v-h, 260));
-    border: 1px solid oklch(0.58 0.12 var(--v-h, 260) / 0.55); }
+  .sp-idCopy { font-family: var(--mono); font-size: 11.5px; height: 20px; padding: 0 7px; border-radius: 6px;
+    cursor: pointer; color: oklch(0.62 0.015 260); background: transparent; border: 0; }
+  .sp-idCopy:hover { color: var(--text); background: oklch(0.27 0.012 260); }
+  .sp-verdict { flex: none; }
   .sp-mastSpacer { flex: 1; }
   /* one pill per card state: the same word, hue and glyph on every surface */
-  .stPill { display: inline-flex; align-items: center; gap: 5px; flex: none; padding: 2px 9px 2px 7px;
-    border-radius: 20px; font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em;
-    white-space: nowrap; background: oklch(0.36 0.1 var(--p-h, 260) / 0.55);
-    color: oklch(0.88 0.14 var(--p-h, 260)); border: 1px solid oklch(0.58 0.12 var(--p-h, 260) / 0.55); }
+  .stPill { flex: none; padding: 0 9px 0 7px; display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px;
+          border-radius: 6px; font-size: 11px; font-weight: 600; white-space: nowrap;
+          background: oklch(0.31 0.045 var(--p-h, 260) / 0.6); color: oklch(0.87 0.08 var(--p-h, 260));
+          box-shadow: inset 0 0 0 1px oklch(0.62 0.09 var(--p-h, 260) / 0.22); }
   .stPillIcon { width: 12px; height: 12px; flex: none; }
   .stPill .sp-emoji { font-size: 11px; line-height: 1; }
   .stPill.tVerdict { width: 126px; justify-content: flex-start; }
@@ -2158,7 +2149,7 @@
   .sp-rList { display: flex; flex-direction: column; gap: 10px; }
   .sp-rEntry { border-left: 3px solid oklch(0.55 0.1 175 / .6); padding: 2px 0 2px 12px; }
   .sp-rHead { display: flex; align-items: baseline; gap: 8px; font-size: 11.5px; color: var(--dim); }
-  .sp-rKind { font-size: 10px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; padding: 0 7px; border-radius: 20px;
+  .sp-rKind { font-size: 11px; font-weight: 600; padding: 0 7px; border-radius: 6px;
     background: oklch(0.55 0.1 175 / .18); color: oklch(0.85 0.1 175); }
   .sp-rKind-n { background: oklch(0.55 0.1 45 / .18); color: oklch(0.85 0.1 45); }
   .sp-rWho { margin-left: auto; }
@@ -2458,49 +2449,90 @@
   #projectsDlg .dashHead > div:first-child { flex: 1 1 160px; min-width: 0; }
   .pjHiddenTgl { font-size: 12px; color: var(--dim); display: inline-flex; gap: 6px; align-items: center;
                  cursor: pointer; }
-  .pjBody { flex: 1; overflow-y: auto; padding: 6px 22px 28px; container-type: inline-size; }
-  .pjGroup { margin-top: 22px; }
-  .pjGroupHead { display: flex; align-items: baseline; gap: 10px; padding: 0 0 8px 14px;
-                 border-bottom: 1px solid var(--border); }
-  .pjGroupName { font-size: 15px; font-weight: 800; letter-spacing: -0.01em; }
-  .pjGroupNote { font-size: 12px; color: var(--dim); }
-  .pjRow { display: grid; align-items: center; gap: 6px 22px;
-           grid-template-columns: minmax(170px, 1.3fr) minmax(90px, 0.6fr) minmax(130px, 0.9fr)
-                                  minmax(170px, 1.2fr) minmax(170px, 1.2fr) minmax(110px, 0.8fr) auto;
-           padding: 13px 14px; border-bottom: 1px solid oklch(0.26 0.01 260);
-           border-left: 4px solid var(--pj-rail, var(--border)); }
-  .pjRow[data-state="active"] { --pj-rail: var(--ok); }
-  .pjRow[data-state="suspended"] { --pj-rail: var(--warn); }
-  .pjRow[data-state="retired"] { --pj-rail: oklch(0.45 0.01 260); }
-  .pjRow[data-state="retired"] .pjName, .pjRow.pjIsHidden .pjName { color: var(--dim); }
-  .pjRow.pjIsHidden { opacity: 0.6; }
-  .pjName { font-size: 15px; font-weight: 750; }
-  .pjCust { font-size: 12px; color: var(--dim); margin-top: 2px; }
-  .pjState { font-size: 12.5px; font-weight: 700; color: var(--pj-rail, var(--dim)); }
+  .pjBody { flex: 1; overflow-y: auto; padding: 4px 22px 32px; container-type: inline-size; }
+  .pjGroup { margin-top: 26px; }
+  .pjGroupHead { display: flex; align-items: baseline; gap: 12px; padding: 0 4px 10px; }
+  .pjGroupName { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+  .pjGroupNote { font-size: 12.5px; color: var(--dim); }
+  .pjList { border: 1px solid var(--border); border-radius: 14px; overflow: hidden; background: var(--panel); }
+  .pjRow { display: grid; align-items: center; gap: 8px 24px; position: relative;
+           grid-template-columns: 44px minmax(150px, 1.2fr) minmax(120px, 0.8fr) minmax(170px, 1.1fr)
+                                  minmax(190px, 1.3fr) minmax(110px, 0.7fr) auto;
+           padding: 16px 18px 16px 20px; border-top: 1px solid oklch(0.26 0.01 260); }
+  .pjRow:first-child { border-top: 0; }
+  .pjRow::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px;
+                   border-radius: 0 3px 3px 0; background: var(--pj-rail); }
+  .pjRow[data-state="active"] { --pj-rail: var(--ok); --pj-h: 150; }
+  .pjRow[data-state="suspended"] { --pj-rail: var(--warn); --pj-h: 70;
+                                   background: linear-gradient(90deg, oklch(0.78 0.16 70 / 0.07), transparent 40%); }
+  .pjRow[data-state="retired"] { --pj-rail: oklch(0.45 0.01 260); --pj-h: 260; }
+  .pjRow[data-state="suspended"] .pjTile, .pjRow[data-state="retired"] .pjTile { filter: saturate(0.25); opacity: 0.75; }
+  .pjRow.pjIsHidden { opacity: 0.55; }
+  .pjTile { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
+            font-size: 16px; font-weight: 800; letter-spacing: -0.02em;
+            background: linear-gradient(145deg, oklch(0.5 0.13 var(--tile-h)), oklch(0.36 0.1 var(--tile-h)));
+            color: oklch(0.97 0.03 var(--tile-h)); box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.14); }
+  .pjName { font-size: 15.5px; font-weight: 750; display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+  .pjCust { font-size: 12.5px; color: var(--dim); margin-top: 3px; }
+  .pjStateTag { --chip-h: var(--pj-h); }
   .pjCell { font-size: 12.5px; min-width: 0; }
-  .pjCell .pjMain { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pjCell .pjMeta { color: var(--dim); font-size: 11.5px; margin-top: 2px; }
-  .pjWatch { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px;
-             vertical-align: 1px; background: oklch(0.4 0.01 260); }
-  .pjWatch.on { background: var(--ok); }
-  .pjWatch.err { background: var(--danger); }
+  .pjCellLbl { font-size: 11px; color: oklch(0.55 0.01 260); margin-bottom: 4px; }
+  .pjMain { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pjMeta { color: var(--dim); font-size: 11.5px; margin-top: 3px; overflow: hidden; text-overflow: ellipsis;
+            white-space: nowrap; }
+  .pjWatch { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 7px;
+             vertical-align: 1px; background: oklch(0.42 0.01 260); }
+  .pjWatch.on { background: var(--ok); box-shadow: 0 0 0 3px oklch(0.75 0.14 150 / 0.16); }
+  .pjWatch.err { background: var(--danger); box-shadow: 0 0 0 3px oklch(0.68 0.18 25 / 0.16); }
+  .pjBoard + .pjBoard { margin-top: 10px; }
   .pjBoardLink { color: var(--accent); cursor: pointer; background: none; border: 0; padding: 0;
-                 font: inherit; text-align: left; }
+                 font: inherit; font-weight: 600; }
   .pjBoardLink:hover { text-decoration: underline; }
-  .pjBoardLink:focus-visible, .pjHideBtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .pjHideBtn { font-size: 12px; padding: 5px 11px; border-radius: 7px; cursor: pointer;
-               border: 1px solid var(--border); background: transparent; color: var(--dim); }
-  .pjHideBtn:hover { color: var(--text); border-color: var(--border-hi); }
-  .pjEmpty { padding: 40px 14px; color: var(--dim); font-size: 13px; }
-  @container (max-width: 1100px) {
-    .pjRow { grid-template-columns: minmax(150px, 1.2fr) minmax(80px, 0.5fr) minmax(150px, 1fr) minmax(150px, 1fr) auto; }
-    .pjContacts, .pjJira { display: none; }
+  .pjBar { display: flex; height: 5px; border-radius: 3px; overflow: hidden; margin-top: 6px; max-width: 220px;
+           background: oklch(0.28 0.01 260); }
+  .pjBar i { display: block; }
+  .pjBar .o { background: var(--accent); }
+  .pjBar .d { background: oklch(0.5 0.06 150); }
+  .pjPeople { display: flex; align-items: center; }
+  .pjAv { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none;
+          font-size: 10.5px; font-weight: 700; letter-spacing: -0.03em; margin-left: -8px; border: 2px solid var(--panel);
+          background: oklch(0.4 0.06 var(--av-h)); color: oklch(0.94 0.03 var(--av-h)); }
+  .pjAv:first-child { margin-left: 0; }
+  .pjAv.more { background: oklch(0.3 0.01 260); color: var(--dim); }
+  .pjActions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+  .pjBtn { height: 30px; padding: 0 13px; border-radius: 8px; font-size: 12.5px; font-weight: 650; cursor: pointer;
+           border: 1px solid var(--border-hi); background: oklch(0.25 0.012 260); color: var(--text); }
+  .pjBtn:hover { background: oklch(0.29 0.015 260); }
+  .pjBtn.warn { border-color: oklch(0.7 0.14 70 / 0.5); color: oklch(0.9 0.11 78); background: oklch(0.42 0.11 70 / 0.22); }
+  .pjBtn.warn:hover { background: oklch(0.42 0.11 70 / 0.35); }
+  .pjBtn.go { border-color: oklch(0.7 0.14 150 / 0.5); color: oklch(0.9 0.1 150); background: oklch(0.45 0.11 150 / 0.22); }
+  .pjBtn.go:hover { background: oklch(0.45 0.11 150 / 0.35); }
+  .pjBtn.ghost { border-color: transparent; background: transparent; color: var(--dim); }
+  .pjBtn.ghost:hover { color: var(--text); background: oklch(0.27 0.012 260); }
+  .pjBtn:disabled { opacity: 0.6; cursor: progress; }
+  .pjBtn:focus-visible, .pjBoardLink:focus-visible, .pjSeg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .pjConfirm { grid-column: 2 / -1; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+               padding: 12px 14px; border-radius: 10px; font-size: 13px; line-height: 1.45;
+               background: oklch(0.42 0.11 70 / 0.14); border: 1px solid oklch(0.7 0.14 70 / 0.3); }
+  .pjConfirm.go { background: oklch(0.45 0.11 150 / 0.12); border-color: oklch(0.7 0.14 150 / 0.3); }
+  .pjConfirm p { margin: 0; flex: 1 1 320px; }
+  .pjErr { grid-column: 2 / -1; color: var(--danger); font-size: 12.5px; }
+  .pjSeg { display: inline-flex; border: 1px solid oklch(0.32 0.01 260); border-radius: 9px; overflow: hidden; }
+  .pjSeg button { padding: 6px 12px; font-size: 12px; font-weight: 650; cursor: pointer; border: 0;
+                  background: transparent; color: var(--dim); }
+  .pjSeg button.on { background: oklch(0.28 0.03 260); color: var(--text); }
+  .pjSeg button span { color: oklch(0.55 0.01 260); margin-left: 5px; font-weight: 600; }
+  .pjEmpty { padding: 48px 6px; color: var(--dim); font-size: 13.5px; }
+  @container (max-width: 1150px) {
+    .pjRow { grid-template-columns: 44px minmax(150px, 1.2fr) minmax(170px, 1fr) minmax(170px, 1fr) auto; }
+    .pjJira, .pjPeopleCell { display: none; }
   }
-  @container (max-width: 640px) {
-    .pjRow { grid-template-columns: 1fr auto; }
-    .pjRow > .pjCell { grid-column: 1 / -1; }
-    .pjRow > .pjHideBtn { grid-row: 1; grid-column: 2; }
-    .pjJira { display: block; }
+  @container (max-width: 680px) {
+    .pjRow { grid-template-columns: 44px 1fr; padding: 16px 14px 16px 16px; }
+    .pjRow > .pjCell, .pjRow > .pjActions, .pjConfirm, .pjErr { grid-column: 2 / -1; }
+    .pjActions { justify-content: flex-start; }
+    .pjJira, .pjPeopleCell { display: block; }
+    .pjCellLbl { display: none; }
   }
 </style>
 </head>
@@ -2633,7 +2665,8 @@
       <div class="dashTitle">Projects</div>
       <div class="dashSub" id="pjSub">every project in the registry</div>
     </div>
-    <label class="pjHiddenTgl"><input type="checkbox" id="pjShowHidden"> <span id="pjHiddenLbl">show hidden</span></label>
+    <div class="pjSeg" id="pjSeg" role="tablist" aria-label="filter by state"></div>
+    <label class="pjHiddenTgl"><input type="checkbox" id="pjShowHidden"> <span id="pjHiddenLbl">Show hidden</span></label>
     <button type="button" class="xbtn" id="projectsClose" style="margin-left: 0">✕</button>
   </div>
   <div class="pjBody" id="pjBody"></div>
@@ -3646,6 +3679,8 @@ function cardEl(card) {
   el.addEventListener("click", () => openUnlessSelecting(card.id));
   return el;
 }
+const sentence = t => { const s = String(t ?? "").replace(/[_-]+/g, " ").trim().toLowerCase();
+                        return s ? s[0].toUpperCase() + s.slice(1) : s; };
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 //: the title of any card in the current snapshot — `dashCards` is the same list the lanes render
@@ -4333,7 +4368,7 @@ function cardState(card) {
   return { ...CARD_STATE[st.state], ...st };
 }
 const statePill = (st, cls = "") =>
-  `<span class="stPill${cls ? ` ${cls}` : ""}" style="--p-h:${st.hue};--v-h:${st.hue}" title="${esc(st.sentence || st.label)}">${spStatusIcon(st.icon, "stPillIcon")}${esc(st.label)}</span>`;
+  `<span class="stPill${cls ? ` ${cls}` : ""}" style="--p-h:${st.hue};--v-h:${st.hue}" title="${esc(st.sentence || st.label)}">${spStatusIcon(st.icon, "stPillIcon")}${esc(sentence(st.label))}</span>`;
 /* The list rows' view of the state: the section it files under, how loud it is, its sentence,
    and where the ask was made when it waits on a person. */
 function taskVerdict(card) {
@@ -4987,7 +5022,7 @@ function renderRelChecks(checks, isSub) {
   const open = checks.filter(c => c.required !== false && !checkPassed(c.status)).length;
   const pills = checks.map(c => {
     const status = String(c.status || "pending").toLowerCase();
-    const meta = OUTCOME[status] || { h: 70, label: status.toUpperCase() };
+    const meta = OUTCOME[status] || { h: 70, label: sentence(status) };
     const opt = c.required === false ? " (optional)" : "";
     return `<span class="relChk" style="--p-h:${meta.h}" title="${esc(c.key)}: ${esc(meta.label)}${opt}">${esc(c.key)}</span>`;
   }).join("");
@@ -5051,7 +5086,7 @@ function renderChecks(checks) {
   if (!Array.isArray(checks) || !checks.length) return "";
   const rows = checks.map(c => {
     const status = String(c.status || "pending").toLowerCase();
-    const meta = OUTCOME[status] || { h: 70, label: status.toUpperCase() };
+    const meta = OUTCOME[status] || { h: 70, label: sentence(status) };
     const optional = c.required === false
       ? `<span class="rpTag" title="informational — never gates the card">optional</span>` : "";
     const evidence = c.evidence
@@ -5139,34 +5174,34 @@ function isReportSectionEmpty(value) {
    problem: failures in red, un-run checks in amber. A pass verdict sitting on top of un-run
    checks is precisely the thing the dispatcher refuses, so the UI must not launder it either. */
 const OUTCOME = {
-  passed:      { h: 150, label: "PASS" },
-  pass:        { h: 150, label: "PASS" },
-  ok:          { h: 150, label: "PASS" },
-  done:        { h: 150, label: "PASS" },
-  failed:      { h: 15,  label: "FAIL" },
-  fail:        { h: 15,  label: "FAIL" },
-  "needs-fix": { h: 15,  label: "NEEDS FIX" },
-  error:       { h: 15,  label: "ERROR" },
-  skipped:     { h: 70,  label: "NOT RUN" },
-  not_run:     { h: 70,  label: "NOT RUN" },
-  "not-run":   { h: 70,  label: "NOT RUN" },
-  pending:     { h: 70,  label: "PENDING" },
-  todo:        { h: 70,  label: "NOT RUN" },
-  blocked:     { h: 70,  label: "BLOCKED" },
+  passed:      { h: 150, label: "Pass" },
+  pass:        { h: 150, label: "Pass" },
+  ok:          { h: 150, label: "Pass" },
+  done:        { h: 150, label: "Pass" },
+  failed:      { h: 15,  label: "Fail" },
+  fail:        { h: 15,  label: "Fail" },
+  "needs-fix": { h: 15,  label: "Needs fix" },
+  error:       { h: 15,  label: "Error" },
+  skipped:     { h: 70,  label: "Not run" },
+  not_run:     { h: 70,  label: "Not run" },
+  "not-run":   { h: 70,  label: "Not run" },
+  pending:     { h: 70,  label: "Pending" },
+  todo:        { h: 70,  label: "Not run" },
+  blocked:     { h: 70,  label: "Blocked" },
 };
 //: is this check outcome a PASS? Everything else — including "not run" — is unresolved.
 const checkPassed = o => ["passed", "pass", "ok", "done"].includes(String(o || "").toLowerCase());
 const checkFailed = o => ["failed", "fail", "needs-fix", "error"].includes(String(o || "").toLowerCase());
-const SEV = { high: { h: 15, label: "HIGH" }, critical: { h: 15, label: "CRITICAL" },
-              med: { h: 70, label: "MED" }, medium: { h: 70, label: "MED" },
-              low: { h: 250, label: "LOW", flat: true }, info: { h: 250, label: "INFO", flat: true } };
+const SEV = { high: { h: 15, label: "High" }, critical: { h: 15, label: "Critical" },
+              med: { h: 70, label: "Med" }, medium: { h: 70, label: "Med" },
+              low: { h: 250, label: "Low", flat: true }, info: { h: 250, label: "Info", flat: true } };
 const SP_VERDICT = {
   "confirmed": { h: 15, label: "confirmed bug" }, "not-a-bug": { h: 150, label: "not a bug" },
   "disputed": { h: 70, label: "disputed" }, "unverified": { h: 260, label: "unverified" },
   "fixed": { h: 150, label: "fixed" }, "wont-fix": { h: 260, label: "won't fix" },
 };
 const pill = (meta, fallback) => {
-  const m = meta || { h: 260, label: String(fallback || "").toUpperCase(), flat: true };
+  const m = meta || { h: 260, label: sentence(fallback), flat: true };
   return `<span class="rpPill${m.flat ? " flat" : ""}" style="--p-h:${m.h}">${esc(m.label)}</span>`;
 };
 
@@ -5266,28 +5301,28 @@ const FINDING_HEAD = new Set(["id", "severity", "sev", "status", "concern", "cat
    `in_progress` are one status — agents write both). Unknown statuses still get a pill, flat grey
    with their own text, via pill()'s fallback — never a different WIDGET. */
 const REPORT_STATUS = {
-  found:           { h: 250, label: "FOUND" },
-  open:            { h: 250, label: "OPEN" },
-  proposal_needed: { h: 250, label: "PROPOSAL NEEDED" },
-  risk:            { h: 70,  label: "RISK" },
-  review:          { h: 70,  label: "REVIEW" },
-  pending:         { h: 70,  label: "PENDING" },
-  blocked:         { h: 70,  label: "BLOCKED" },
-  in_progress:     { h: 70,  label: "IN PROGRESS" },
-  partial:         { h: 70,  label: "PARTIAL" },
-  failed:          { h: 15,  label: "FAIL" },
-  incomplete:      { h: 15,  label: "INCOMPLETE" },
-  done:            { h: 150, label: "DONE" },
-  complete:        { h: 150, label: "COMPLETE" },
-  completed:       { h: 150, label: "COMPLETE" },
-  resolved:        { h: 150, label: "RESOLVED" },
-  answered:        { h: 150, label: "ANSWERED" },
-  fixed:           { h: 150, label: "FIXED" },
-  none:            { h: 260, label: "NONE", flat: true },
-  info:            { h: 250, label: "INFO", flat: true },
-  skipped:         { h: 260, label: "SKIPPED", flat: true },
-  canceled:        { h: 260, label: "CANCELED", flat: true },
-  cancelled:       { h: 260, label: "CANCELED", flat: true },
+  found:           { h: 250, label: "Found" },
+  open:            { h: 250, label: "Open" },
+  proposal_needed: { h: 250, label: "Proposal needed" },
+  risk:            { h: 70,  label: "Risk" },
+  review:          { h: 70,  label: "Review" },
+  pending:         { h: 70,  label: "Pending" },
+  blocked:         { h: 70,  label: "Blocked" },
+  in_progress:     { h: 70,  label: "In progress" },
+  partial:         { h: 70,  label: "Partial" },
+  failed:          { h: 15,  label: "Fail" },
+  incomplete:      { h: 15,  label: "Incomplete" },
+  done:            { h: 150, label: "Done" },
+  complete:        { h: 150, label: "Complete" },
+  completed:       { h: 150, label: "Complete" },
+  resolved:        { h: 150, label: "Resolved" },
+  answered:        { h: 150, label: "Answered" },
+  fixed:           { h: 150, label: "Fixed" },
+  none:            { h: 260, label: "None", flat: true },
+  info:            { h: 250, label: "Info", flat: true },
+  skipped:         { h: 260, label: "Skipped", flat: true },
+  canceled:        { h: 260, label: "Canceled", flat: true },
+  cancelled:       { h: 260, label: "Canceled", flat: true },
 };
 const normStatus = s => String(s ?? "").trim().toLowerCase().replace(/-/g, "_");
 /** The pill for any report status, in the one house style. */
@@ -5641,7 +5676,7 @@ function overviewCheckChips(checks) {
   if (!Array.isArray(checks) || !checks.length) return "";
   return `<div class="ovChecks">${checks.map(c => {
     const status = String(c.status || "pending").toLowerCase();
-    const meta = OUTCOME[status] || { h: 70, label: status.toUpperCase() };
+    const meta = OUTCOME[status] || { h: 70, label: sentence(status) };
     const tip = c.evidence ? stripMd(String(c.evidence)).slice(0, 300) : "no evidence recorded";
     return `<span class="ovChip" style="--p-h:${meta.h}" title="${esc(tip)}">${esc(meta.label)} · ${esc(c.key || c.name || c.id || "")}</span>`;
   }).join("")}</div>`;
@@ -5710,11 +5745,11 @@ function proposedMessageBlock(pc) {
   if (!text && !pc.target && !pc.reacts_to) return "";
   const state = String(pc.state || "draft").toLowerCase();
   const STATE_META = {
-    draft: { h: 260, label: "DRAFT", flat: true },
-    ordered: { h: 70, label: "ORDERED" },
-    posted: { h: 150, label: "POSTED" },
+    draft: { h: 260, label: "Draft", flat: true },
+    ordered: { h: 70, label: "Ordered" },
+    posted: { h: 150, label: "Posted" },
   };
-  const meta = STATE_META[state] || { h: 260, label: state.toUpperCase() || "DRAFT", flat: true };
+  const meta = STATE_META[state] || { h: 260, label: sentence(state) || "Draft", flat: true };
   const target = pc.target ? String(pc.target) : "";
   const reacts = pc.reacts_to ? String(pc.reacts_to) : "";
   const where = target ? `will appear as a Jira comment on ${target}` : "target not stamped";
@@ -7379,7 +7414,7 @@ function digest(e, audit = false) {
                // stripMd: a feed row is a single plain line — show the words, not the syntax
                text: short(stripMd(commentCache.get(e.entity_id) ?? "…")) };
     case "attention.raised":
-      return { label: (d.severity || "block").toUpperCase(), hue: d.severity === "warn" ? 70 : d.severity === "info" ? 250 : 15,
+      return { label: sentence(d.severity || "block"), hue: d.severity === "warn" ? 70 : d.severity === "info" ? 250 : 15,
                cardId, text: short(stripMd(d.reason)) + (d.for_actor ? ` → ${String(d.for_actor).split(":").pop()}` : "") };
     case "attention.cleared":
       return { label: "resolved", hue: 150, cardId, text: short(stripMd(d.resolution)) };
@@ -7489,7 +7524,7 @@ function turnSummary(events) {
   if (checks.size) bits.push(...[...checks].map(([st, c]) =>
     pill("check", CHECK_HUE[st] ?? 285, n(st, c))));
   if (lane) bits.push(pill("moved", 220, "→ " + laneLabel(lane)));
-  if (attn) bits.push(pill(attn.toUpperCase(), attn === "warn" ? 70 : attn === "info" ? 250 : 15, ""));
+  if (attn) bits.push(pill(sentence(attn), attn === "warn" ? 70 : attn === "info" ? 250 : 15, ""));
   if (cleared) bits.push(pill("resolved", 150, ""));
   if (comments) bits.push(pill(n("comment", comments), 175, ""));
   if (edits) bits.push(pill(n("edit", edits), 260, ""));
@@ -8550,11 +8585,12 @@ for (const b of $("wlChatAsks").querySelectorAll("button")) {
 $("worklogBtn").onclick = () => { $("wlDueSel").value = String(wlDueDays()); $("worklogDlg").showModal(); writeRoute(); loadWorklog(); syncWorklogChat(true); };
 $("worklogClose").onclick = () => { $("worklogDlg").close(); writeRoute(); };
 
-/* --- projects: the registry as a page. Hiding is a per-user pref and touches nothing else. --- */
+/* --- projects: the registry as a page. Hiding is a per-user pref and touches nothing else;
+   suspend and unsuspend go through verde, which owns what listens for a project. --- */
 const PJ_HIDDEN_KEY = "projects_hidden";
 const pjHidden = () => new Set(prefGet(PJ_HIDDEN_KEY, []));
 const PJ_STATE = { active: "Active", suspended: "Suspended", retired: "Retired" };
-let pjRows = null, pjError = "";
+let pjRows = null, pjError = "", pjFilter = "all", pjAsk = null, pjBusy = null, pjFail = {};
 
 async function loadProjects() {
   try { pjRows = (await api("/api/projects")).projects || []; pjError = ""; }
@@ -8562,37 +8598,66 @@ async function loadProjects() {
   renderProjects();
 }
 
+const pjHue = t => [...String(t)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+const pjInitials = t => {
+  const parts = String(t).split(/[-_\s]+/).filter(Boolean);
+  return ((parts[0] || "?")[0] + (parts.length > 1 ? parts[1][0] : (parts[0] || "")[1] || "")).toUpperCase();
+};
+
 function pjWatchDot(state) {
   const cls = state === "active" ? "on" : state === "error" ? "err" : "";
-  const what = state === "active" ? "watched" : state === "error" ? "watch failing" : "not watched";
-  return `<span class="pjWatch ${cls}" title="${what}"></span>`;
+  return `<span class="pjWatch ${cls}"></span>`;
+}
+
+function pjBoardHtml(b) {
+  const total = b.open + b.done;
+  const pct = n => total ? (100 * n / total).toFixed(1) : 0;
+  return `<div class="pjBoard"><button type="button" class="pjBoardLink" data-board="${esc(b.id)}">${esc(b.name || b.id)}</button>
+    <div class="pjBar" title="${b.open} open, ${b.done} done"><i class="o" style="width:${pct(b.open)}%"></i><i class="d" style="width:${pct(b.done)}%"></i></div>
+    <div class="pjMeta">${b.open} open, ${b.done} done${b.last_activity ? `, active ${age(b.last_activity)} ago` : ""}</div></div>`;
 }
 
 function pjRowHtml(r, hidden) {
   const w = r.watches;
-  const jira = r.jira_key
-    ? `<div class="pjMain">${w && r.jira_real ? pjWatchDot(w.jira) : ""}${esc(r.jira_key)}</div>
-       <div class="pjMeta">${r.jira_real ? (w ? (w.jira === "active" ? "tickets watched" : w.jira === "error" ? "watch failing" : "tickets not watched") : "watches unknown") : "key only, no Jira project"}</div>`
-    : `<div class="pjMain">—</div>`;
-  const git = r.gitlab
+  const tickets = !r.jira_key ? `<div class="pjMain">None</div>`
+    : `<div class="pjMain">${w && r.jira_real ? pjWatchDot(w.jira) : ""}${esc(r.jira_key)}</div>
+       <div class="pjMeta">${!r.jira_real ? "Key only, no Jira project" : !w ? "Watch unknown"
+         : w.jira === "active" ? "Watched" : w.jira === "error" ? "Watch failing" : "Not watched"}</div>`;
+  const code = r.gitlab
     ? `<div class="pjMain" title="${esc(r.path || "")}">${w ? pjWatchDot(w.gitlab) : ""}${esc(r.gitlab)}</div>
-       <div class="pjMeta">${w ? `${w.mrs} MR${w.mrs === 1 ? "" : "s"} followed` : "watches unknown"}${r.target_branch ? ` · into ${esc(r.target_branch)}` : ""}</div>`
-    : `<div class="pjMain">no GitLab remote</div><div class="pjMeta" title="${esc(r.path || "")}">${esc(r.path || "")}</div>`;
-  const boards = r.boards.length
-    ? r.boards.map(b => `<div class="pjMain"><button type="button" class="pjBoardLink" data-board="${esc(b.id)}">${esc(b.name || b.id)}</button></div>
-        <div class="pjMeta">${b.open} open, ${b.done} done${b.last_activity ? ` · active ${age(b.last_activity)} ago` : ""}</div>`).join("")
-    : `<div class="pjMain">no board</div><div class="pjMeta">${r.board_wanted ? "none created yet" : "works on another board"}</div>`;
+       <div class="pjMeta">${w ? `${w.mrs} MR${w.mrs === 1 ? "" : "s"} followed` : "Watch unknown"}${r.target_branch ? `, into ${esc(r.target_branch)}` : ""}</div>`
+    : `<div class="pjMain">No GitLab remote</div><div class="pjMeta" title="${esc(r.path || "")}">${esc(r.path || "")}</div>`;
+  const boards = r.boards.length ? r.boards.map(pjBoardHtml).join("")
+    : `<div class="pjMain">No board</div><div class="pjMeta">${r.board_wanted ? "None created yet" : "Works on another board"}</div>`;
+  const shown = r.contacts.slice(0, 4);
   const people = r.contacts.length
-    ? `<div class="pjMain" title="${esc(r.contacts.join(", "))}">${r.contacts.length} contact${r.contacts.length === 1 ? "" : "s"}</div>`
-    : `<div class="pjMain">—</div>`;
+    ? `<div class="pjPeople" title="${esc(r.contacts.join(", "))}">${shown.map(c => `<span class="pjAv" style="--av-h:${pjHue(c)}">${esc(pjInitials(c))}</span>`).join("")}${r.contacts.length > 4 ? `<span class="pjAv more">+${r.contacts.length - 4}</span>` : ""}</div>`
+    : `<div class="pjMeta">No contacts</div>`;
+  const busy = pjBusy === r.name;
+  const toggle = r.state === "retired" ? ""
+    : r.state === "suspended"
+      ? `<button type="button" class="pjBtn go" data-ask="unsuspend" data-name="${esc(r.name)}"${busy ? " disabled" : ""}>${busy ? "Resuming…" : "Resume"}</button>`
+      : `<button type="button" class="pjBtn" data-ask="suspend" data-name="${esc(r.name)}"${busy ? " disabled" : ""}>${busy ? "Suspending…" : "Suspend"}</button>`;
+  let extra = "";
+  if (pjAsk && pjAsk.name === r.name && !busy) {
+    const resume = pjAsk.action === "unsuspend";
+    extra = `<div class="pjConfirm${resume ? " go" : ""}"><p>${resume
+      ? `Resume <b>${esc(r.name)}</b>? Its Jira and GitLab watches come back as they were, and verde picks its board up again.`
+      : `Suspend <b>${esc(r.name)}</b>? Its Jira and GitLab watches stop, and verde leaves its board alone. Cards stay where they are, and Resume brings everything back.`}</p>
+      <button type="button" class="pjBtn ${resume ? "go" : "warn"}" data-do="${pjAsk.action}" data-name="${esc(r.name)}">${resume ? "Resume" : "Suspend"} ${esc(r.name)}</button>
+      <button type="button" class="pjBtn ghost" data-cancel>Cancel</button></div>`;
+  }
+  if (pjFail[r.name]) extra += `<div class="pjErr">${esc(pjFail[r.name])}</div>`;
   return `<div class="pjRow${hidden ? " pjIsHidden" : ""}" data-state="${esc(r.state)}">
-    <div><div class="pjName">${esc(r.name)}</div><div class="pjCust">${esc(r.end_customer || (r.client ? "" : "own project"))}</div></div>
-    <div class="pjCell pjState">${PJ_STATE[r.state] || esc(r.state)}</div>
-    <div class="pjCell pjJira">${jira}</div>
-    <div class="pjCell">${git}</div>
-    <div class="pjCell">${boards}</div>
-    <div class="pjCell pjContacts">${people}</div>
-    <button type="button" class="pjHideBtn" data-hide="${esc(r.name)}">${hidden ? "Show" : "Hide"}</button>
+    <div class="pjTile" style="--tile-h:${pjHue(r.end_customer || r.name)}">${esc(pjInitials(r.name))}</div>
+    <div><div class="pjName">${esc(r.name)}<span class="chip pjStateTag">${PJ_STATE[r.state] || esc(sentence(r.state))}</span></div>
+      <div class="pjCust">${esc(r.end_customer || (r.client ? "" : "Own project"))}</div></div>
+    <div class="pjCell pjJira"><div class="pjCellLbl">Tickets</div>${tickets}</div>
+    <div class="pjCell"><div class="pjCellLbl">Code</div>${code}</div>
+    <div class="pjCell"><div class="pjCellLbl">Board</div>${boards}</div>
+    <div class="pjCell pjPeopleCell"><div class="pjCellLbl">People</div>${people}</div>
+    <div class="pjActions">${toggle}<button type="button" class="pjBtn ghost" data-hide="${esc(r.name)}">${hidden ? "Show" : "Hide"}</button></div>
+    ${extra}
   </div>`;
 }
 
@@ -8602,12 +8667,16 @@ function renderProjects() {
   if (!pjRows) { body.innerHTML = `<div class="pjEmpty">Loading projects…</div>`; return; }
   const hidden = pjHidden(), showHidden = $("pjShowHidden").checked;
   const nHidden = pjRows.filter(r => hidden.has(r.name)).length;
-  $("pjHiddenLbl").textContent = nHidden ? `show hidden (${nHidden})` : "show hidden";
-  const counts = Object.keys(PJ_STATE).map(k => [k, pjRows.filter(r => r.state === k).length]).filter(([, n]) => n);
-  $("pjSub").textContent = counts.map(([k, n]) => `${n} ${PJ_STATE[k].toLowerCase()}`).join(", ") || "the registry is empty";
-  const rows = pjRows.filter(r => showHidden || !hidden.has(r.name));
+  $("pjHiddenLbl").textContent = nHidden ? `Show hidden (${nHidden})` : "Show hidden";
+  const visible = pjRows.filter(r => showHidden || !hidden.has(r.name));
+  const n = k => visible.filter(r => k === "all" || r.state === k).length;
+  $("pjSeg").innerHTML = ["all", ...Object.keys(PJ_STATE)].filter(k => k === "all" || n(k) || pjFilter === k)
+    .map(k => `<button type="button" role="tab" data-filter="${k}" class="${pjFilter === k ? "on" : ""}" aria-selected="${pjFilter === k}">${k === "all" ? "All" : PJ_STATE[k]}<span>${n(k)}</span></button>`).join("");
+  $("pjSub").textContent = `${pjRows.length} project${pjRows.length === 1 ? "" : "s"} in the registry`;
+  const rows = visible.filter(r => pjFilter === "all" || r.state === pjFilter);
   if (!rows.length) {
-    body.innerHTML = `<div class="pjEmpty">${pjRows.length ? "Every project is hidden. Tick “show hidden” to see them." : "No projects in the registry yet."}</div>`;
+    body.innerHTML = `<div class="pjEmpty">${!pjRows.length ? "No projects in the registry yet."
+      : visible.length ? "No project is in this state." : "Every project is hidden. Tick “Show hidden” to see them."}</div>`;
     return;
   }
   const groups = new Map();
@@ -8620,14 +8689,28 @@ function renderProjects() {
   body.innerHTML = order.map(g => {
     const list = groups.get(g);
     const customers = [...new Set(list.map(r => r.end_customer).filter(Boolean))];
-    const note = g ? `${customers.length} end customer${customers.length === 1 ? "" : "s"}` : "no client";
+    const note = g ? customers.join(", ") : "Projects of your own";
     return `<section class="pjGroup"><div class="pjGroupHead"><span class="pjGroupName">${esc(g || "Own")}</span>
-      <span class="pjGroupNote">${note}</span></div>${list.map(r => pjRowHtml(r, hidden.has(r.name))).join("")}</section>`;
+      <span class="pjGroupNote">${esc(note)}</span></div>
+      <div class="pjList">${list.map(r => pjRowHtml(r, hidden.has(r.name))).join("")}</div></section>`;
   }).join("");
 }
 
+async function pjRun(name, action) {
+  pjAsk = null; pjBusy = name; delete pjFail[name];
+  renderProjects();
+  try {
+    const res = await api(`/api/projects/${encodeURIComponent(name)}/${action}`, { method: "POST" });
+    if (!res.ok) pjFail[name] = res.reason || `${action} failed`;
+    else toast(action === "suspend" ? `Suspended ${name}` : `Resumed ${name}`);
+  } catch (e) { pjFail[name] = e.message; }
+  pjBusy = null;
+  await loadProjects();
+}
+
 $("pjBody").addEventListener("click", ev => {
-  const hideBtn = ev.target.closest("[data-hide]");
+  const t = ev.target;
+  const hideBtn = t.closest("[data-hide]");
   if (hideBtn) {
     const set = pjHidden(), name = hideBtn.dataset.hide;
     if (set.has(name)) set.delete(name); else set.add(name);
@@ -8635,8 +8718,17 @@ $("pjBody").addEventListener("click", ev => {
     renderProjects();
     return;
   }
-  const boardBtn = ev.target.closest("[data-board]");
+  const ask = t.closest("[data-ask]");
+  if (ask) { pjAsk = { name: ask.dataset.name, action: ask.dataset.ask }; renderProjects(); return; }
+  const go = t.closest("[data-do]");
+  if (go) { pjRun(go.dataset.name, go.dataset.do); return; }
+  if (t.closest("[data-cancel]")) { pjAsk = null; renderProjects(); return; }
+  const boardBtn = t.closest("[data-board]");
   if (boardBtn) { $("projectsDlg").close(); selectBoard(boardBtn.dataset.board); }
+});
+$("pjSeg").addEventListener("click", ev => {
+  const b = ev.target.closest("[data-filter]");
+  if (b) { pjFilter = b.dataset.filter; renderProjects(); }
 });
 $("pjShowHidden").onchange = renderProjects;
 $("projectsBtn").onclick = () => { $("projectsDlg").showModal(); writeRoute(); loadProjects(); };
@@ -10224,7 +10316,7 @@ function spVerification(ctx) {
   } else {
     body = checks.map(c => {
       const status = String(c.status || "pending").toLowerCase();
-      const meta = OUTCOME[status] || { h: 70, label: status.toUpperCase() };
+      const meta = OUTCOME[status] || { h: 70, label: sentence(status) };
       const ev = c.evidence ? stripMd(c.evidence) : "";
       const long = ev.length > 260 || ev.split("\n").length > 3;
       return `<div class="sp-chk">

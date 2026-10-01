@@ -165,6 +165,9 @@ _COOKIE_MAX_AGE = 30 * 24 * 3600
 _SIGNALS_BOARD_ENV = "KANBAN_SIGNALS_BOARD"
 _SIGNALS_BOARD_DEFAULT = "signals"
 _SIGNAL_OPEN_LANES = ("new", "decide")
+#: How the page reaches verde's `project suspend|unsuspend`; argv, split on whitespace.
+_VERDE_CMD_ENV = "KANBAN_VERDE_CMD"
+_VERDE_CMD_DEFAULT = f"{Path.home() / 'verde' / '.venv' / 'bin' / 'python'} -m verde.cli"
 _REGISTRY_ENV = "KANBAN_PROJECTS_REGISTRY"
 _REGISTRY_DEFAULT = Path.home() / ".agents" / "data" / "projects.json"
 SIGNAL_KEYS_EXT_KEY = "kanban_pro.signal_keys"
@@ -2254,6 +2257,32 @@ def create_app(
             if r.get("name") and r.get("path")
         }
         return {"projects": projects_core.project_rows(registry, boards, subs, gitlab_of)}
+
+    @app.post("/api/projects/{name}/{action}")
+    async def project_action(name: str, action: str) -> dict[str, object]:
+        """Suspend or unsuspend a project through verde, which owns what listens for it."""
+        if action not in ("suspend", "unsuspend"):
+            raise HTTPException(status_code=404, detail=f"no project action {action!r}")
+        if name not in {str(r.get("name")) for r in _registry_rows()}:
+            raise HTTPException(status_code=404, detail=f"no project {name!r} in the registry")
+        argv = [
+            *os.environ.get(_VERDE_CMD_ENV, _VERDE_CMD_DEFAULT).split(),
+            "project",
+            action,
+            name,
+            "--apply",
+        ]
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+            )
+            out, err = await asyncio.wait_for(proc.communicate(), timeout=180)
+        except (OSError, TimeoutError) as exc:
+            return {"ok": False, "reason": f"couldn't run verde: {exc}"}
+        text = (out.decode() + err.decode()).strip()
+        if proc.returncode != 0:
+            return {"ok": False, "reason": text.splitlines()[-1] if text else "verde failed"}
+        return {"ok": True, "log": text.splitlines()}
 
     @app.get("/api/worklog")
     async def worklog_summary(
