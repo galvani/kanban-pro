@@ -1,5 +1,16 @@
 # kanban-pro — Journal
 
+## 2026-10-01 — tags are slanted, with a colour stub
+
+Jan didn't like the tinted boxes, asked for something less usual, and picked option K from a
+comparison of eleven styles: a slanted tag (`clip-path` parallelogram) with a solid stub of its
+hue on the leading edge and a dark tint of the same hue behind the word. One rule draws the shape
+for every tag class (`.chip, .lanePill, .stPill, .rpPill, .rpTag, .sp-rKind, .sp-treeTag,
+.sp-treeLane, .sp-whyWho, .covTag, .factChip`). Each class only sets `--tg-h`, so a later rule
+can't quietly restyle one family. Alarms (`pay-red`, `pay-amber`, `attn`) use a brighter stub on a
+denser tint. Counters, icons and the removable assignee chip keep their round shapes, because they
+are controls or numbers, not labels.
+
 ## 2026-10-01 — Suspend on the Projects page; one tag style everywhere
 
 Jan asked for a suspend button and a page that is pleasant to look at, and called the tags ugly.

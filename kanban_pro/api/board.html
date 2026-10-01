@@ -246,22 +246,24 @@
   .card .copy.copied, .tRow .copy.copied { border-color: oklch(0.6 0.1 150 / 0.5);
                        background: oklch(0.4 0.08 150 / 0.35); color: oklch(0.82 0.11 150); }
   /* --chip-h: the agent's hue (AGENT_HUE) — same agent, same colour, everywhere */
-  .chip { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px;
-          border-radius: 6px; font-size: 11px; font-weight: 600; white-space: nowrap;
-          background: oklch(0.31 0.045 var(--chip-h, 260) / 0.6); color: oklch(0.87 0.08 var(--chip-h, 260));
-          box-shadow: inset 0 0 0 1px oklch(0.62 0.09 var(--chip-h, 260) / 0.22); }
-  .chip .cdot { width: 5px; height: 5px; border-radius: 50%; flex: none;
-                background: oklch(0.8 0.14 var(--chip-h, 260)); }
-  .chip.attn { background: oklch(0.42 0.11 70 / 0.45); color: oklch(0.91 0.11 78);
-               box-shadow: inset 0 0 0 1px oklch(0.78 0.14 70 / 0.38); }
-  .chip.attn .cdot { background: oklch(0.82 0.15 70); }
+  .chip, .lanePill, .stPill, .rpPill, .rpTag, .sp-rKind, .sp-treeTag, .sp-treeLane, .sp-whyWho, .covTag, .factChip {
+    display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 10px 0 13px;
+    font-size: 11px; font-weight: 650; white-space: nowrap; border: 0; border-radius: 0; box-shadow: none;
+    clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+    color: oklch(0.92 0.04 var(--tg-h, 260));
+    background: linear-gradient(100deg, oklch(0.72 0.15 var(--tg-h, 260)) 0 8px,
+                                oklch(0.32 0.05 var(--tg-h, 260) / 0.8) 8px); }
+  .chip { --tg-h: var(--chip-h, 260); }
+  .chip .cdot { display: none; }
+  .chip.attn { color: oklch(0.95 0.05 78);
+               background: linear-gradient(100deg, oklch(0.82 0.16 70) 0 8px, oklch(0.46 0.11 70 / 0.75) 8px); }
   .chip svg { margin-right: 2px; }
   /* the unpaid-work alarm: solid, not tinted — it must read before anything else on the row */
-  .chip.pay { font-weight: 650; padding: 0 9px; }
-  .chip.pay-red { background: oklch(0.46 0.17 25 / 0.6); color: oklch(0.93 0.07 25);
-                  box-shadow: inset 0 0 0 1px oklch(0.72 0.18 25 / 0.55); }
-  .chip.pay-amber { background: oklch(0.46 0.12 75 / 0.5); color: oklch(0.93 0.1 82);
-                    box-shadow: inset 0 0 0 1px oklch(0.8 0.14 75 / 0.4); }
+  .chip.pay { font-weight: 700; }
+  .chip.pay-red { color: oklch(0.97 0.02 25);
+                  background: linear-gradient(100deg, oklch(0.7 0.22 25) 0 8px, oklch(0.45 0.16 25) 8px); }
+  .chip.pay-amber { color: oklch(0.97 0.03 82);
+                    background: linear-gradient(100deg, oklch(0.84 0.16 75) 0 8px, oklch(0.48 0.12 75) 8px); }
   /* a pill the size of its sentence, on the board's own left edge — never a full-width bar */
   .payWrap { flex: none; margin: 10px 14px 0; }
   .payWrap.inTasks { width: 100%; max-width: 1180px; margin: 12px auto 0; }
@@ -274,18 +276,11 @@
   /* per-agent colours are no longer hand-listed: the hue comes from AGENT_HUE in JS, so a new
      agent gets a stable colour with no CSS edit. `unknown` still shouts — an assignee the
      dispatcher doesn't route to is a mistake, not a colour. */
-  .chip.unknown { background: oklch(0.32 0.09 25 / 0.5); border-color: var(--danger);
-                  color: oklch(0.82 0.14 25); }
+  .chip.unknown { --tg-h: 25; }
   .chip.unknown::before { content: "⚠️"; margin-right: 2px; }
-  .chip.live { background: oklch(0.32 0.05 150 / 0.5); color: oklch(0.85 0.12 150);
-               border-color: oklch(0.55 0.09 150 / 0.45); }
+  .chip.live { --tg-h: 150; }
   /* the lane pill in the card dialog — same hue as the lane it names */
-  .lanePill { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px;
-          border-radius: 6px; font-size: 11px; font-weight: 600; white-space: nowrap;
-          background: oklch(0.31 0.045 var(--lane-h, 260) / 0.6); color: oklch(0.87 0.08 var(--lane-h, 260));
-          box-shadow: inset 0 0 0 1px oklch(0.62 0.09 var(--lane-h, 260) / 0.22); }
-  .lanePill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; flex: none;
-                      background: oklch(0.78 0.14 var(--lane-h, 260)); }
+  .lanePill { --tg-h: var(--lane-h, 260); }
   /* --- tasks view -------------------------------------------------------------------
      The transposed board: grouped by FAMILY (parent + subcards) instead of by lane, for the
      question the lanes cannot answer once one task's subcards sit in three different lanes.
@@ -780,11 +775,8 @@
   /* parts of the card detail the situation page already carries: faded, still usable */
   #cardDlg .covered { opacity: .38; filter: saturate(.3); transition: opacity .15s, filter .15s; }
   #cardDlg .covered:hover, #cardDlg .covered:focus-within { opacity: 1; filter: none; }
-  .covTag { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 1px 8px;
-            border-radius: 999px; font: 600 10.5px/1.6 var(--ui, inherit); letter-spacing: 0; text-transform: none;
-            vertical-align: middle; cursor: pointer; white-space: nowrap;
-            color: oklch(0.8 0.1 150); background: oklch(0.76 0.14 150 / .12); border: 1px solid oklch(0.76 0.14 150 / .35); }
-  .covTag.part { color: oklch(0.82 0.11 75); background: oklch(0.8 0.13 75 / .1); border-color: oklch(0.8 0.13 75 / .35); }
+  .covTag { margin-left: 8px; vertical-align: middle; cursor: pointer; letter-spacing: 0; text-transform: none; --tg-h: 150; }
+  .covTag.part { --tg-h: 75; }
   .covTag:hover { filter: brightness(1.2); }
   #dlgTabs button.covered { opacity: .45; }
   #cardDlg h3 { font-size: 19px; font-weight: 800; line-height: 1.28; margin: 11px 0 0;
@@ -796,13 +788,10 @@
      the title down. */
   .factsStrip { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; padding: 9px 0 0; }
   .factsStrip:empty { display: none; }
-  .factChip { display: inline-flex; align-items: center; gap: 4px; flex: none; height: 24px;
-              box-sizing: border-box; padding: 0 10px; border-radius: 20px; white-space: nowrap;
-              font-size: 11.5px; font-weight: 600; text-decoration: none; cursor: default;
-              background: oklch(0.26 0.014 260); border: 1px solid oklch(0.36 0.012 260);
-              color: oklch(0.88 0.006 260); }
+  .factChip { flex: none; text-decoration: none; cursor: default; color: oklch(0.88 0.006 260);
+              background: linear-gradient(100deg, oklch(0.5 0.01 260) 0 8px, oklch(0.27 0.01 260) 8px); }
   a.factChip { cursor: pointer; }
-  a.factChip:hover { border-color: var(--accent); color: var(--accent); }
+  a.factChip:hover { color: var(--accent); }
   /* the branch chip: click-to-copy, so it reads as code and behaves like the report's own
      copyable refs (see `.objVal code.copyable` and `fixedTestedBody`'s branch/worktree row) */
   code.factChip.factCode { font-family: var(--mono); font-size: 11px; cursor: pointer; }
@@ -1272,12 +1261,9 @@
   .hdr-questions   { background: #2d2d3d; color: #c0c0f0; }
   .hdr-unknown     { background: #2d323e; color: #d4d7de; }
   /* --- typed work-report shapes (see renderVerdict/renderFindings/renderChecks) --- */
-  .rpPill { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px;
-          border-radius: 6px; font-size: 11px; font-weight: 600; white-space: nowrap;
-          background: oklch(0.4 0.09 var(--p-h, 260) / 0.55); color: oklch(0.92 0.09 var(--p-h, 260));
-          box-shadow: inset 0 0 0 1px oklch(0.62 0.09 var(--p-h, 260) / 0.22); }
-  .rpPill.flat { background: oklch(0.29 0.03 var(--p-h, 260) / 0.55); color: oklch(0.82 0.06 var(--p-h, 260));
-                 box-shadow: none; }
+  .rpPill { --tg-h: var(--p-h, 260); }
+  .rpPill.flat { color: oklch(0.86 0.03 var(--tg-h));
+                 background: linear-gradient(100deg, oklch(0.55 0.07 var(--tg-h)) 0 8px, oklch(0.28 0.02 var(--tg-h) / 0.8) 8px); }
   .rpVerdict { display: flex; align-items: center; gap: 9px; }
   .rpStatus { font-family: var(--mono); font-size: 12.5px; color: oklch(0.86 0.006 260); }
   .rpBody { font-size: 13px; line-height: 1.55; margin-top: 8px; color: oklch(0.85 0.006 260); }
@@ -1291,8 +1277,8 @@
   /* the head row of any report item: pills lead, then the id. Shared by findings, checks and
      the generic list so a status looks the same wherever you meet it. */
   .rpItemHead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .rpTag { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 6px;
-           font-size: 11px; font-weight: 600; background: oklch(0.29 0.008 260); color: oklch(0.76 0.01 260); }
+  .rpTag { color: oklch(0.8 0.01 260);
+           background: linear-gradient(100deg, oklch(0.5 0.01 260) 0 8px, oklch(0.28 0.008 260) 8px); }
   .rpId { font-family: var(--mono); font-size: 10.5px; color: oklch(0.55 0.01 260); }
   /* when this finding was last written. Derived from the change-log, so it is absent — not zero,
      not "now" — for a finding that reached the card without a work_report.updated event. */
@@ -1479,7 +1465,6 @@
            background: var(--danger); color: white; padding: 8px 16px; border-radius: 8px;
            opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 80vw; }
   #toast.show { opacity: 1; }
-  .chip.live { border-color: var(--ok); color: var(--ok); }
   button.linkbtn { background: transparent; color: var(--accent); border: 1px solid var(--border);
                    padding: 2px 8px; font-size: 12px; border-radius: 6px; cursor: pointer; }
   button.linkbtn:hover { border-color: var(--accent); }
@@ -1600,10 +1585,7 @@
   .sp-verdict { flex: none; }
   .sp-mastSpacer { flex: 1; }
   /* one pill per card state: the same word, hue and glyph on every surface */
-  .stPill { flex: none; padding: 0 9px 0 7px; display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px;
-          border-radius: 6px; font-size: 11px; font-weight: 600; white-space: nowrap;
-          background: oklch(0.31 0.045 var(--p-h, 260) / 0.6); color: oklch(0.87 0.08 var(--p-h, 260));
-          box-shadow: inset 0 0 0 1px oklch(0.62 0.09 var(--p-h, 260) / 0.22); }
+  .stPill { flex: none; --tg-h: var(--p-h, 260); }
   .stPillIcon { width: 12px; height: 12px; flex: none; }
   .stPill .sp-emoji { font-size: 11px; line-height: 1; }
   .stPill.tVerdict { width: 126px; justify-content: flex-start; }
@@ -1629,9 +1611,7 @@
   .sp-whyIcon svg { width: 17px; height: 17px; }
   .sp-whyText { flex: 1; min-width: 0; line-height: 1.5; overflow-wrap: anywhere; }
   .sp-whyText p { margin: 0; }
-  .sp-whyWho { flex: none; font-size: 11.5px; font-weight: 700; white-space: nowrap;
-    padding: 3px 10px; border-radius: 20px; color: oklch(0.86 calc(var(--why-c) * 7) var(--why-h));
-    background: oklch(0.32 calc(var(--why-c) * 4) var(--why-h) / 0.6); }
+  .sp-whyWho { flex: none; --tg-h: var(--why-h); }
   @media (max-width: 640px) {
     .sp-why { flex-wrap: wrap; row-gap: 8px; }
     .sp-whyText { flex-basis: 100%; order: 3; }
@@ -1738,11 +1718,8 @@
   .sp-g-tee + .sp-treeTitle, .sp-g-elbow + .sp-treeTitle { margin-left: 8px; }
   .sp-treeTitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 13px; }
   .sp-treeCur .sp-treeTitle { font-weight: 800; color: oklch(0.98 0.005 260); }
-  .sp-treeTag { flex: none; padding: 0 8px; border-radius: 20px; font-size: 10px; font-weight: 800; line-height: 1.8; letter-spacing: .02em;
-    border: 1px solid oklch(0.6 0.1 var(--tag-h, 260) / 0.55); color: oklch(0.85 0.1 var(--tag-h, 260));
-    background: oklch(0.6 0.1 var(--tag-h, 260) / 0.1); }
-  .sp-treeLane { justify-self: start; padding: 2px 9px; border-radius: 20px; font-size: 10.5px; font-weight: 700; white-space: nowrap;
-    background: oklch(0.32 0.06 var(--lane-h, 260) / 0.55); color: oklch(0.86 0.1 var(--lane-h, 260)); }
+  .sp-treeTag { flex: none; --tg-h: var(--tag-h, 260); }
+  .sp-treeLane { justify-self: start; --tg-h: var(--lane-h, 260); }
   .sp-treeLane small { font-weight: 500; opacity: .75; }
   .sp-treeMr { font-size: 11px; font-weight: 700; color: #4ae8a0; text-decoration: none; white-space: nowrap; }
   .sp-treeMr:hover { text-decoration: underline; }
@@ -2149,9 +2126,8 @@
   .sp-rList { display: flex; flex-direction: column; gap: 10px; }
   .sp-rEntry { border-left: 3px solid oklch(0.55 0.1 175 / .6); padding: 2px 0 2px 12px; }
   .sp-rHead { display: flex; align-items: baseline; gap: 8px; font-size: 11.5px; color: var(--dim); }
-  .sp-rKind { font-size: 11px; font-weight: 600; padding: 0 7px; border-radius: 6px;
-    background: oklch(0.55 0.1 175 / .18); color: oklch(0.85 0.1 175); }
-  .sp-rKind-n { background: oklch(0.55 0.1 45 / .18); color: oklch(0.85 0.1 45); }
+  .sp-rKind { --tg-h: 175; }
+  .sp-rKind-n { --tg-h: 45; }
   .sp-rWho { margin-left: auto; }
   .sp-rAsk { font-size: 12.5px; color: var(--dim); margin: 3px 0 2px; }
   .sp-rOutcome { font-size: 13px; line-height: 1.5; }
