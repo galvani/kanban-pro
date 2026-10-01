@@ -1,5 +1,17 @@
 # kanban-pro — Journal
 
+## 2026-10-01 — a Projects page
+
+Jan asked for a page listing every project with its details, state and customer, and a way
+to hide one from the list without changing anything else. The header's Projects button
+(`#view=projects`) opens it. `GET /api/projects` combines three sources: the project registry
+(`~/.agents/data/projects.json`, read through the same `_registry_rows` the signal matching now
+uses), each project's boards (matched by name and by Jira key, so vlm shows both its own board
+and the VLM Jira board), and codehost-pro's subscriptions. Rows are built in
+`core/projects.py`. State comes from verde's registry marks (`retired`, `suspended`), and the
+row's left edge carries it. Hiding is the per-user pref `projects_hidden`. When codehost-pro
+can't be read, `watches` is null and the page says "watches unknown", never "not watched".
+
 ## 2026-09-30 — the Live log carries timestamps
 
 Jan asked for times on the Live block's log lines. Each line is now a row with a 10ch time

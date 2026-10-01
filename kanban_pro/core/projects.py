@@ -1,0 +1,91 @@
+"""The projects page: one row per entry in the projects registry (`~/.agents/data/projects.json`).
+
+Pure: the API hands in the registry rows, the boards with their cards, and codehost-pro's
+subscription rows; nothing here reads a file or a network.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from datetime import datetime
+from typing import Any
+
+from ..domain import Board, Card, ColumnCategory
+
+_CLOSED = (ColumnCategory.DONE, ColumnCategory.CANCELED)
+
+
+def state_of(row: Mapping[str, Any]) -> str:
+    if row.get("retired"):
+        return "retired"
+    if row.get("suspended"):
+        return "suspended"
+    return "active"
+
+
+def _card_counts(board: Board, cards: Iterable[Card]) -> dict[str, Any]:
+    closed = {c.id for c in board.columns if c.category in _CLOSED}
+    open_, done, last = 0, 0, None
+    for card in cards:
+        if card.archived:
+            continue
+        if any(p.board_id == board.id and p.column_id in closed for p in card.placements):
+            done += 1
+        else:
+            open_ += 1
+        at = card.updated_at
+        if isinstance(at, datetime) and (last is None or at > last):
+            last = at
+    return {"open": open_, "done": done, "last_activity": last.isoformat() if last else None}
+
+
+def _watches(gitlab: str, jira_key: str, subs: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {"mrs": 0, "gitlab": None, "jira": None}
+    for s in subs:
+        kind, proj, state = s.get("kind"), str(s.get("project") or ""), s.get("state")
+        if kind == "mr" and gitlab and proj == gitlab:
+            out["mrs"] += 1
+        elif kind == "mr_project" and gitlab and proj == gitlab:
+            out["gitlab"] = state
+        elif kind == "ticket_project" and jira_key and proj.upper() == jira_key.upper():
+            out["jira"] = state
+    return out
+
+
+def project_rows(
+    registry: Iterable[Mapping[str, Any]],
+    boards: Mapping[str, tuple[Board, list[Card]]],
+    subs: Iterable[Mapping[str, Any]] | None,
+    gitlab_of: Mapping[str, str],
+) -> list[dict[str, Any]]:
+    """`boards` is board id → (board, its cards); `subs` is None when codehost-pro could not
+    be read, which the page shows as "unknown" rather than as "not watched"."""
+    sub_rows = list(subs) if subs is not None else None
+    rows: list[dict[str, Any]] = []
+    for r in registry:
+        name = str(r.get("name") or "")
+        if not name:
+            continue
+        jira = str(r.get("jira_key") or "")
+        gitlab = gitlab_of.get(name, "")
+        own = [bid for bid in (name, jira) if bid and bid in boards]
+        row: dict[str, Any] = {
+            "name": name,
+            "state": state_of(r),
+            "client": r.get("client") or None,
+            "end_customer": r.get("end_customer") or None,
+            "jira_key": jira or None,
+            "jira_real": r.get("jira_real") is not False,
+            "gitlab": gitlab or None,
+            "target_branch": r.get("target_branch") or None,
+            "path": r.get("path") or None,
+            "contacts": [str(c) for c in r.get("contacts") or []],
+            "board_wanted": r.get("board", True) is not False,
+            "boards": [],
+            "watches": _watches(gitlab, jira, sub_rows) if sub_rows is not None else None,
+        }
+        for bid in dict.fromkeys(own):
+            board, cards = boards[bid]
+            row["boards"].append({"id": bid, "name": board.name, **_card_counts(board, cards)})
+        rows.append(row)
+    return rows

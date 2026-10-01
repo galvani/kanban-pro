@@ -18,6 +18,7 @@ import logging
 import os
 import re
 import sqlite3
+import subprocess
 import tempfile
 import time
 import urllib.error
@@ -58,6 +59,7 @@ from kanban_pro.auth import (
 )
 from kanban_pro.config import ACTOR_ENV, PROFILE_ENV, build_backend, prefs_path
 from kanban_pro.core import attachments as attachments_core
+from kanban_pro.core import projects as projects_core
 from kanban_pro.core import worklog as worklog_core
 from kanban_pro.core import worklog_jira
 from kanban_pro.core.recording import ATTENTION_EXT_KEY, ATTENTION_HELD_EXT_KEY
@@ -168,16 +170,39 @@ _REGISTRY_DEFAULT = Path.home() / ".agents" / "data" / "projects.json"
 SIGNAL_KEYS_EXT_KEY = "kanban_pro.signal_keys"
 
 
-def _registry_keys() -> dict[str, list[str]]:
-    """Board id → the ticket keys the projects registry files under it."""
+def _registry_rows() -> list[dict[str, Any]]:
     path = Path(os.environ.get(_REGISTRY_ENV) or _REGISTRY_DEFAULT)
     try:
         raw = json.loads(path.read_text())
     except (OSError, ValueError):
-        return {}
+        return []
+    rows = raw.get("projects", []) if isinstance(raw, dict) else []
+    return [r for r in rows if isinstance(r, dict)]
+
+
+def _gitlab_path(repo: str) -> str:
+    """`group/repo` of a checkout's origin remote, or ""."""
+    try:
+        got = subprocess.run(
+            ["git", "-C", os.path.expanduser(repo), "remote", "get-url", "origin"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    url = got.stdout.strip().removesuffix(".git")
+    if got.returncode != 0 or not url:
+        return ""
+    parts = [p for p in url.replace(":", "/").split("/") if p]
+    return "/".join(parts[-2:]) if len(parts) >= 2 else ""
+
+
+def _registry_keys() -> dict[str, list[str]]:
+    """Board id → the ticket keys the projects registry files under it."""
     out: dict[str, list[str]] = {}
-    for proj in raw.get("projects", []) if isinstance(raw, dict) else []:
-        if not isinstance(proj, dict) or proj.get("board") is False:
+    for proj in _registry_rows():
+        if proj.get("board") is False:
             continue
         name, key = proj.get("name"), proj.get("jira_key")
         if isinstance(name, str) and isinstance(key, str):
@@ -2203,6 +2228,32 @@ def create_app(
                     )
                 )
         return out
+
+    @app.get("/api/projects")
+    async def projects() -> dict[str, object]:
+        """The projects page: every registry project with its state, customer, boards and what
+        codehost-pro watches for it. `watches` is null on a row when codehost-pro could not
+        be read."""
+        registry = _registry_rows()
+        be = await _backend()
+        by_id = {b.id: b for b in await be.list_boards()}
+        wanted = {str(r.get(k) or "") for r in registry for k in ("name", "jira_key")}
+        boards = {bid: (by_id[bid], await be.list_cards(bid)) for bid in wanted if bid in by_id}
+        code, out, _err = await worklog_core.run_codehost_cli(["subscriptions"])
+        subs = None
+        if code == 0:
+            subs = []
+            for line in out.splitlines():
+                try:
+                    subs.append(json.loads(line))
+                except ValueError:
+                    continue
+        gitlab_of = {
+            str(r.get("name")): await asyncio.to_thread(_gitlab_path, str(r.get("path") or ""))
+            for r in registry
+            if r.get("name") and r.get("path")
+        }
+        return {"projects": projects_core.project_rows(registry, boards, subs, gitlab_of)}
 
     @app.get("/api/worklog")
     async def worklog_summary(
