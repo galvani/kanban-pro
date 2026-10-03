@@ -62,6 +62,7 @@ from kanban_pro.core import attachments as attachments_core
 from kanban_pro.core import projects as projects_core
 from kanban_pro.core import worklog as worklog_core
 from kanban_pro.core import worklog_jira
+from kanban_pro.core.checks import record_check_result
 from kanban_pro.core.recording import ATTENTION_EXT_KEY, ATTENTION_HELD_EXT_KEY
 from kanban_pro.core.spend import BoardSpendRow, CardSpend, board_spend, card_spend_with_progress
 from kanban_pro.core.spend import history_path as spend_history_path
@@ -730,6 +731,11 @@ class AnswerQuestionRequest(BaseModel):
 
 class RetryRequest(BaseModel):
     resolution: str | None = None
+
+
+class CheckResultRequest(BaseModel):
+    status: str
+    evidence: str
 
 
 class ResolveNeedRequest(BaseModel):
@@ -2105,6 +2111,12 @@ def create_app(
         )
         stamped = await rec.changelog.append(event)
         return stamped.model_dump(mode="json")
+
+    @app.post("/api/cards/{card_id}/checks/{key}")
+    async def record_check_api(card_id: str, key: str, body: CheckResultRequest) -> Card:
+        """Record a declared check's result as the UI's actor — a human confirming something."""
+        be = await _backend()
+        return await record_check_result(be, card_id, key, body.status, body.evidence)
 
     @app.post("/api/cards/{card_id}/attention/clear")
     async def clear_attention_api(card_id: str, body: RetryRequest) -> Card:

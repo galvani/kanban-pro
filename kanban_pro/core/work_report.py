@@ -58,7 +58,12 @@ LIST_SECTIONS = frozenset({"questions", "findings", "plan", "needs", "analysis_l
 # "missing: reproduction" — a section no agent could ever have filed. Twice is a class,
 # not an accident, so finish.py now refuses an impossible contract outright instead of
 # reporting it as the worker's failure; see _required_sections there.
-SINGLETON_SECTIONS = frozenset({"about", "handoff", "verdict", "estimate", "reproduction"})
+SINGLETON_SECTIONS = frozenset(
+    {"about", "handoff", "verdict", "estimate", "reproduction", "intent"}
+)
+INTENT_KINDS = frozenset({"bug", "implement", "general", "find-out"})
+INTENT_MAX_CHARS = 1200
+INTENT_MAX_PARAGRAPHS = 2
 VALID_SECTIONS = LIST_SECTIONS | SINGLETON_SECTIONS
 VALID_OPS = frozenset({"upsert", "replace", "remove"})
 
@@ -489,6 +494,41 @@ def _merge_section(
     return merged, item_id
 
 
+def _stamp_intent(item: Mapping[str, object], card: Card, actor: str | None) -> dict[str, Any]:
+    text = item.get("text")
+    text = text.strip() if isinstance(text, str) else ""
+    if not text:
+        raise Conflict(
+            "intent needs a non-empty `text`: what Jan wants and why, then what done means"
+        )
+    if len(text) > INTENT_MAX_CHARS:
+        raise Conflict(
+            f"intent `text` is {len(text)} characters; the limit is {INTENT_MAX_CHARS}. "
+            "Say it in two short paragraphs."
+        )
+    paragraphs = [p for p in re.split(r"\n\s*\n", text) if p.strip()]
+    if len(paragraphs) > INTENT_MAX_PARAGRAPHS:
+        raise Conflict(
+            f"intent `text` has {len(paragraphs)} paragraphs; the limit is {INTENT_MAX_PARAGRAPHS} "
+            "(separated by a blank line)."
+        )
+    out: dict[str, Any] = {"text": text}
+    kind = item.get("kind")
+    if kind is not None:
+        if kind not in INTENT_KINDS:
+            raise Conflict(
+                f"intent `kind` {kind!r} is not valid; use one of {sorted(INTENT_KINDS)}"
+            )
+        out["kind"] = kind
+    if "changed_since_confirmed" in item:
+        out["changed_since_confirmed"] = bool(item["changed_since_confirmed"])
+    if actor:
+        out["by"] = actor
+    out["at"] = datetime.now(UTC).isoformat()
+    out["description_sha"] = hashlib.sha256((card.description or "").encode()).hexdigest()
+    return out
+
+
 async def record_work_report(
     backend: KanbanBackend,
     card_id: str,
@@ -507,6 +547,8 @@ async def record_work_report(
 
     card = await backend.get_card(card_id)
     report = _migrate_report(_normalise_report(card.ext.get(WORK_REPORT_EXT_KEY)))
+    if normalise_section(section) == "intent" and op != "remove":
+        item = _stamp_intent(item, card, rec.actor if rec else None)
     updated_report, item_id = _merge_section(report, section, op, item)
     # section-at-a-time upsert is the only sanctioned writer of the report (core/protected.py)
     with internal_write():

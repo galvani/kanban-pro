@@ -750,6 +750,11 @@ async def record_work_report(
     with no `id` gets one derived from its content, so sending the same item twice
     updates one row rather than appending a second. Supply your own `id` when you intend
     to revise an item later: a derived id changes when the text does.
+
+    Section `intent` (singleton): your read of what Jan wants and why, in your own words —
+    `{"text": "...", "kind": "bug|implement|general|find-out", "changed_since_confirmed": bool}`.
+    `text` is at most 2 paragraphs and 1200 characters; the board shows it as a banner at the top
+    of the Brief. `by`, `at` and `description_sha` are stamped by the server.
     """
     card = await _call(
         _record_work_report(

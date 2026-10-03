@@ -1618,6 +1618,30 @@
     .sp-whyText { flex-basis: 100%; order: 3; }
     .sp-whyWho { margin-left: auto; }
   }
+  .sp-intent { --in-h: 312; display: grid; grid-template-columns: auto 1fr auto; gap: 4px 14px; align-items: start;
+    margin: 4px 0 16px; padding: 16px 20px 14px 16px; border-radius: 12px;
+    border: 1px solid oklch(0.5 0.07 var(--in-h) / 0.7);
+    background: linear-gradient(100deg, oklch(0.285 0.05 var(--in-h) / 0.8), var(--panel) 75%); }
+  .sp-intentIcon { grid-row: 1 / span 2; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+    color: oklch(0.88 0.1 var(--in-h)); background: oklch(0.36 0.09 var(--in-h) / 0.75); }
+  .sp-intentIcon svg { width: 16px; height: 16px; }
+  .sp-intentText { grid-column: 2 / span 2; min-width: 0; font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
+  .sp-intentText p { margin: 0 0 8px; }
+  .sp-intentText p:last-child { margin-bottom: 0; }
+  .sp-intentMeta { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 6px;
+    font-size: 12px; color: var(--dim); }
+  .sp-intentMeta b { font-weight: 700; color: oklch(0.82 0.08 var(--in-h)); }
+  .sp-intentWarn { color: oklch(0.82 0.1 75); font-weight: 600; }
+  .sp-intentOk { grid-column: 3; justify-self: end; align-self: end; padding: 6px 14px; border-radius: 8px; font-size: 12.5px;
+    font-weight: 700; cursor: pointer; color: oklch(0.92 0.06 var(--in-h)); border: 1px solid oklch(0.6 0.1 var(--in-h));
+    background: oklch(0.34 0.08 var(--in-h) / 0.8); }
+  .sp-intentOk:hover { background: oklch(0.4 0.1 var(--in-h)); }
+  @media (max-width: 640px) {
+    .sp-intent { grid-template-columns: auto 1fr; }
+    .sp-intentText, .sp-intentMeta { grid-column: 1 / -1; }
+    .sp-intentIcon { grid-row: 1; }
+    .sp-intentOk { grid-column: 1 / -1; justify-self: stretch; }
+  }
   .sp-detailBtn { padding: 5px 12px; border-radius: 8px; font-size: 12px; font-weight: 700;
     cursor: pointer; border: 1px solid oklch(0.36 0.01 260); background: oklch(0.24 0.012 260);
     color: oklch(0.78 0.01 260); }
@@ -10163,6 +10187,51 @@ function spSections(src) {
     return `<section class="sp-sec${wide ? " wide" : ""}">${md(p)}</section>`;
   }).join("")}</div>`;
 }
+const SP_QUOTE_ICON = '<path d="M7 7h4v5a4 4 0 0 1-4 4"/><path d="M15 7h4v5a4 4 0 0 1-4 4"/>';
+function spIntent(card, wr) {
+  const it = wr.intent;
+  if (!it || typeof it !== "object" || !String(it.text || "").trim()) return "";
+  const chk = (card.checks || []).find(k => k.key === "intent-confirmed");
+  const needsOk = chk && !checkPassed(chk.status);
+  const by = String(it.by || "").replace(/^agent:/, "");
+  const meta = [
+    it.kind ? `read as <b>${esc(it.kind)}</b>` : "",
+    by ? esc(by) : "",
+    it.at ? esc(age(it.at)) : "",
+  ].filter(Boolean).map(x => `<span>${x}</span>`).join("");
+  const text = String(it.text || "");
+  setTimeout(() => spIntentStale(card.id), 0);
+  return `<div class="sp-intent" data-card="${esc(card.id)}" data-sha="${esc(it.description_sha || "")}">
+    <span class="sp-intentIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${SP_QUOTE_ICON}</svg></span>
+    <div class="sp-intentText">${md(text)}</div>
+    <div class="sp-intentMeta">${meta}${it.changed_since_confirmed ? `<span class="sp-intentWarn">changed since you confirmed</span>` : ""}<span class="sp-intentWarn" data-stale hidden>written before the spec changed</span></div>
+    ${needsOk ? `<button class="sp-intentOk" type="button" data-intent-ok="${esc(card.id)}">Yes, that's it</button>` : ""}
+  </div>`;
+}
+async function spIntentStale(cardId) {
+  const el = document.querySelector(`.sp-intent[data-card="${CSS.escape(cardId)}"]`);
+  if (!el || !crypto.subtle) return;
+  const card = (typeof spData !== "undefined" && spData && spData.card) || null;
+  const desc = card && card.id === cardId ? (card.description || "") : null;
+  if (desc === null) return;
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(desc));
+  const sha = [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+  const mark = el.querySelector("[data-stale]");
+  if (mark && el.dataset.sha !== sha) mark.hidden = false;
+}
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest && ev.target.closest("[data-intent-ok]");
+  if (!b) return;
+  b.disabled = true;
+  try {
+    await api(`/api/cards/${b.dataset.intentOk}/checks/intent-confirmed`, { method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ status: "passed", evidence: "Jan confirmed the intent read in the board UI" }) });
+    await refresh();
+    spRefresh();
+  } catch (e) { b.disabled = false; toast(e.message); }
+});
+
 function spBrief(ctx) {
   const { card, wr, situation } = ctx;
   const aboutRaw = isReportSectionEmpty(wr.about) ? null : wr.about;
@@ -10175,10 +10244,12 @@ function spBrief(ctx) {
   const split = desc.match(/^##\s+Original \(Jira\)\s*$/m);
   const specMd = split ? desc.slice(0, split.index).replace(/\n+$/, "") : desc;
   const origBody = split ? desc.slice(split.index + split[0].length).replace(/^\n+/, "") : "";
-  if (!aboutText && !aboutFacts && !desc) return "";
+  const intent = spIntent(card, wr);
+  if (!intent && !aboutFacts && !desc) return "";
   return `<div class="sp-block">
     ${spHeader("brief", "Brief", compact ? "lede" : "about + full spec, inline")}
-    ${aboutText ? `<p class="sp-lede"><i>${esc(stripMd(aboutText))}</i></p>` : aboutFacts}
+    ${intent}
+    ${aboutText ? "" : aboutFacts}
     ${!compact && specMd ? `<div class="sp-desc">${spSections(specMd)}${origBody ? `<details><summary>Original (Jira) — the ticket's text as filed</summary>${md(origBody)}</details>` : ""}</div>` : ""}
   </div>`;
 }
