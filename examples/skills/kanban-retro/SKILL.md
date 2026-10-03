@@ -311,9 +311,11 @@ Rules for the entries you propose:
 - `add_comment(card_id?, body?, author?, comment?, idempotency_key?)` — Add a comment to a card: pass `card_id` and `body`. `author` (a User id) defaults
 - `add_placement(card_id, placement)` — Put a card on an additional board (one placement per board; errors if already on it).
 - `add_relation(relation, idempotency_key?)` — Link two cards with a typed relation. Subtask = kind 'child' from parent card.
+- `add_wait(card_id, wait, idempotency_key?)` — Make a card wait: "when ALL these conditions hold, do this one action; if not by the
 - `answer_work_report_question(card_id, question_id, answer, hold_roles?)` — Answer a work_report question; return the updated `questions` section.
 - `archive_card(card_id)` — Archive a card (soft, recoverable — the default way to remove one).
 - `archive_stale(board_id, days?, categories?, dry_run?)` — Archive cards on this board that nobody has touched in `days`, and report which.
+- `cancel_wait(card_id, wait_id, reason, idempotency_key?)` — Cancel an OPEN wait: it becomes `cancelled` with `resolution=reason` and the dispatcher
 - `capabilities(board_id?)` — Per-capability fulfilment: `native`, `polyfilled`, or `unavailable` (SPEC decision 2).
 - `card_outline(card_id)` — The card with its bulk removed and NAMED — use this when you must be certain you have
 - `card_part(card_id, part)` — One piece `card_outline` withheld: `check:<key>`, `work_report:<section>`, or `spend`.
@@ -341,9 +343,11 @@ Rules for the entries you propose:
 - `list_columns(board_id)` — List a board's columns (name, order, semantic category, wip_limit).
 - `list_comments(card_id, limit?)` — List a card's comments, oldest first.
 - `list_flows()` — Every board's workflow — the allowed column->column moves (by column id) that
+- `list_open_waits(board_id?)` — Every OPEN wait as `[{card_id, board_id, wait}]`, on one board or (no `board_id`) on all
 - `list_relations(card_id)` — List a card's typed relations (blocks, parent/child, duplicates, ...).
 - `list_transitions(card_id, board_id?)` — What moves are legal for this card right now, and under which resolved flow.
 - `list_work(assignee?, include_unassigned?, board_id?)` — What should I work on? Workable cards for `assignee` (default: YOU, this
+- `mark_wait_met(card_id, wait_id, condition_index, event_id?, idempotency_key?)` — Dispatcher tool: latch condition `condition_index` of an open wait as met, so a one-shot
 - `move_card(card_id, to_board_id, to_column_id, position?, force?)` — Move a card within a board it's already on (re-column / re-position).
 - `raise_attention(card_id, reason, for_actor?, severity?, kind?)` — Flag a card as needing a decision or input (e.g. a question only a human or a
 - `read_attachment(card_id, attachment_id, max_chars?)` — The text of a stored file attachment (a PDF's extracted text, a Markdown or text file).
@@ -352,6 +356,7 @@ Rules for the entries you propose:
 - `release_claim(card_id, owner?)` — Release your lease (done or giving up). `owner` overrides the actor
 - `remove_attachment(card_id, attachment_id)` — Detach one attachment (link or file) from a card by its id. Returns the removed entry.
 - `remove_placement(card_id, board_id)` — Take a card off one board (its other placements stay). The last placement can't
+- `resolve_wait(card_id, wait_id, state, resolution, idempotency_key?)` — Dispatcher tool: close an open wait as `fired` (its conditions held and `then` ran) or
 - `retract_check(card_id, key, reason)` — Remove a declared check from a card. Requires a reason; permanently audited.
 - `set_check_gate(board_id, column_ids)` — Turn the verification gate ON (or off) for a live board — which lanes refuse an
 - `set_flow(board_id, transitions)` — Replace a board's whole workflow. `transitions` maps a from-column id to the list

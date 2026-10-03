@@ -36,6 +36,7 @@ from kanban_pro.ports import Conflict, refuse_malformed_ext
 #: invert the layering (adapters sit below core, and native.py imports only domain + ports).
 __all__ = [
     "HOLD_EXT_KEY",
+    "WAITS_EXT_KEY",
     "WORK_REPORT_EXT_KEY",
     "bare_role",
     "enforce_hold",
@@ -51,6 +52,9 @@ __all__ = [
 #: ext key of the dispatch hold: `{roles: [..], by: actor, reason: str, at: iso}`. Absent = no
 #: hold. A held role cannot be assigned, handed off to, or claimed by an agent — see `enforce_hold`.
 HOLD_EXT_KEY = "kanban_pro.hold"
+
+#: ext key of the card's waits: a list of wait objects, written only by `core.waits`.
+WAITS_EXT_KEY = "kanban_pro.waits"
 
 #: ext key the work report lives under. Duplicated from core.work_report to keep this module a
 #: leaf — work_report imports the guard, so the guard cannot import work_report.
@@ -75,6 +79,8 @@ def refuse_protected_fields(patch: CardPatch) -> None:
     """Raise unless this patch is either clean or coming from core's own write protocol."""
     if _INTERNAL.get():
         return
+
+    _refuse_waits_write(patch)
 
     if patch.checks is not None:
         raise Conflict(
@@ -107,10 +113,24 @@ def refuse_protected_fields(patch: CardPatch) -> None:
         )
 
 
+def _refuse_waits_write(patch: CardPatch) -> None:
+    if patch.ext is not None and WAITS_EXT_KEY in patch.ext:
+        raise Conflict(
+            "update_card may not write ext['kanban_pro.waits'] — a wait is stamped (id, by, at, "
+            "state) and validated by the server. Use add_wait, cancel_wait, mark_wait_met and "
+            "resolve_wait."
+        )
+
+
 def refuse_forged_files(card: Card) -> None:
     """A stored-file entry is minted by the upload that stored its bytes, never supplied whole."""
     if _INTERNAL.get():
         return
+    if WAITS_EXT_KEY in (card.ext or {}):
+        raise Conflict(
+            "a card cannot be created carrying ext['kanban_pro.waits'] — waits are stamped and "
+            "validated by add_wait. Create the card, then add each wait."
+        )
     if any(a.file is not None for a in card.attachments):
         raise Conflict(
             "a card cannot be created carrying a stored-file attachment — the file entry is "

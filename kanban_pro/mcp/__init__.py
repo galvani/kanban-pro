@@ -64,6 +64,7 @@ from kanban_pro.config import (
     build_backend,
     poll_state_path,
 )
+from kanban_pro.core import waits as _waits
 from kanban_pro.core.actor_policy import ANONYMOUS_WRITES_EXT_KEY
 from kanban_pro.core.attachments import add_file_from_path as _add_file_from_path
 from kanban_pro.core.attachments import add_link as _add_link
@@ -316,6 +317,9 @@ WORKER_TOOLS: frozenset[str] = frozenset(
         "record_check_result",
         "record_work_report",
         "answer_work_report_question",
+        "add_wait",
+        "cancel_wait",
+        "list_open_waits",
         "finish_card",
         "raise_attention",
         "clear_attention",
@@ -767,6 +771,122 @@ async def record_work_report(
         )
     )
     return _report_section(card, section)
+
+
+# --- waits ---
+
+_WAIT_NOTE = (
+    "A wait is DATA on the card. kanban-pro validates and stores it and records its life in the "
+    "change log; it never evaluates a condition and never performs an action — the dispatcher "
+    "(verde) does both."
+)
+
+
+@mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
+async def add_wait(
+    card_id: str, wait: dict[str, object], idempotency_key: str | None = None
+) -> dict[str, object]:
+    """Make a card wait: "when ALL these conditions hold, do this one action; if not by the
+    deadline, do that instead". Returns the stored wait with its server-assigned `id`.
+
+    The dispatcher evaluates the wait and performs the action, not kanban-pro. Use it to park a
+    card on something that has not happened yet instead of polling or holding the lane.
+
+    `wait` = `{"for": [<condition>, ...1-8], "then": <action>, "deadline": "<ISO UTC, future, at
+    most 90 days ahead>" (REQUIRED), "on_deadline": <action> (optional), "note": "<why, at most
+    300 chars, shown to Jan>" (optional)}`.
+
+    Conditions (`type` + fields; unknown type or field is refused). Board state, re-checked
+    against the board each time: `card_in_lane {card, lane}` (`lane` is a lane name on that
+    card's board, or `category:done`), `check_passed {card, key}`,
+    `question_answered {card, question}`, `card_archived {card}`. One-shot external facts the
+    dispatcher latches once seen: `ticket_commented {ticket, by?}` (a new comment on a Jira
+    ticket such as AIR-3161), `ticket_status {ticket, category: new|indeterminate|done}`,
+    `mr_merged {project, iid}`, `commit_landed {card}`, `jay_note {card}`. Every `card` must
+    exist; a condition may name the waiting card itself.
+
+    Actions (exactly one `kind`): `move {lane}` (a lane on this card's board), `assign {role}`
+    (sets assignees to [role], which dispatches that agent), `dispatch {role}` (run the role
+    without moving the card), `ask_jan {text <=500}`, `comment {text <=2000}`, and `wait {...}`
+    — a nested wait without id/by/at/state (a chain), nested at most 3 deep.
+
+    At most 20 open waits per card. `by`, `at`, `state`, `met` are stamped by the server.
+    """
+    return await _call(
+        _waits.add_wait(await _get_backend(), card_id, wait, idempotency_key=idempotency_key)
+    )
+
+
+@mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
+async def cancel_wait(
+    card_id: str, wait_id: str, reason: str, idempotency_key: str | None = None
+) -> dict[str, object]:
+    """Cancel an OPEN wait: it becomes `cancelled` with `resolution=reason` and the dispatcher
+    stops evaluating it. Cancelling an already-cancelled wait returns it unchanged; a wait that
+    already fired or expired cannot be cancelled."""
+    return await _call(
+        _waits.cancel_wait(
+            await _get_backend(), card_id, wait_id, reason, idempotency_key=idempotency_key
+        )
+    )
+
+
+@mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
+async def mark_wait_met(
+    card_id: str,
+    wait_id: str,
+    condition_index: int,
+    event_id: str | None = None,
+    idempotency_key: str | None = None,
+) -> dict[str, object]:
+    """Dispatcher tool: latch condition `condition_index` of an open wait as met, so a one-shot
+    external fact (a ticket comment, a merge, a commit) is remembered after it stops being
+    observable. Idempotent on the same index. Refused for board-state conditions (card_in_lane,
+    check_passed, question_answered, card_archived): those are re-evaluated, never latched.
+    `event_id` is the source event, recorded in the change log. kanban-pro does not decide
+    whether the fact happened; the caller does."""
+    return await _call(
+        _waits.mark_wait_met(
+            await _get_backend(),
+            card_id,
+            wait_id,
+            condition_index,
+            event_id,
+            idempotency_key=idempotency_key,
+        )
+    )
+
+
+@mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
+async def resolve_wait(
+    card_id: str,
+    wait_id: str,
+    state: str,
+    resolution: str,
+    idempotency_key: str | None = None,
+) -> dict[str, object]:
+    """Dispatcher tool: close an open wait as `fired` (its conditions held and `then` ran) or
+    `expired` (the deadline passed and `on_deadline` ran), with a short `resolution` text.
+    Idempotent: resolving an already-resolved wait to the same state returns it unchanged;
+    to a different state it is refused."""
+    return await _call(
+        _waits.resolve_wait(
+            await _get_backend(),
+            card_id,
+            wait_id,
+            state,
+            resolution,
+            idempotency_key=idempotency_key,
+        )
+    )
+
+
+@mcp.tool(annotations=_RO, structured_output=False)
+async def list_open_waits(board_id: str | None = None) -> list[dict[str, object]]:
+    """Every OPEN wait as `[{card_id, board_id, wait}]`, on one board or (no `board_id`) on all
+    boards you can read. Resolved and cancelled waits are not listed; read a card for those.
+    The dispatcher loads this once at start."""
+    return await _call(_waits.list_open_waits(await _get_backend(), board_id))
 
 
 def _report_section(card: Card, section: str) -> dict[str, object]:
