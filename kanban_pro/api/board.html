@@ -1530,6 +1530,7 @@
   h1.md-h { font-size: 15px; } h2.md-h { font-size: 14px; }
   .md-p { margin: 6px 0; }
   .md-p:first-child { margin-top: 0; }
+  .md-lead { font-weight: 650; color: var(--text); margin-top: 12px; }
   .md-list { margin: 6px 0; padding-left: 22px; }
   /* tables: wide ones scroll inside their own box rather than stretching the panel */
   .md-tw { overflow-x: auto; margin: 8px 0; }
@@ -1897,7 +1898,7 @@
                 color: oklch(0.58 0.01 260); margin: 0; }
   .attHead .attHint { font-size: 11.5px; color: var(--dim); }
   .attList { list-style: none; margin: 0 0 12px; padding: 0; display: grid;
-             grid-template-columns: max-content minmax(0, 1fr) max-content max-content; gap: 0 12px; }
+             grid-template-columns: max-content minmax(8em, 1fr) minmax(0, max-content) max-content; gap: 0 12px; }
   .attRow { display: contents; }
   .attRow > * { padding: 7px 0; border-top: 1px solid oklch(0.27 0.01 260); align-self: stretch;
                 display: flex; align-items: center; min-width: 0; }
@@ -1909,6 +1910,8 @@
   .attMain a { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .attMeta { font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden;
              text-overflow: ellipsis; }
+  a.attMeta { display: block; color: var(--dim); text-decoration: none; }
+  a.attMeta:hover { color: var(--text); text-decoration: underline; }
   .attActs { gap: 6px; justify-content: flex-end; }
   .attBtn { font: inherit; font-size: 10.5px; padding: 1px 7px; border-radius: 6px; cursor: pointer;
             color: oklch(0.7 0.02 260); background: oklch(0.26 0.012 260);
@@ -1963,6 +1966,25 @@
   .sp-lede { color: var(--text); }
   .sp-desc { color: oklch(0.87 0.006 260); line-height: 1.6; }
   .sp-desc > details { margin-top: 12px; }
+  .sp-secs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 30em), 1fr));
+             gap: 22px 40px; font-size: 14.5px; }
+  .sp-sec { min-width: 0; }
+  .sp-sec.wide { grid-column: 1 / -1; columns: 2 30em; column-gap: 40px; }
+  .sp-sec.wide > :is(h1, h2, h3, .md-tw, .md-code, .md-lead) { column-span: all; }
+  .sp-sec :is(.md-p, li) { break-inside: avoid; }
+  .sp-sec > h2.md-h:first-child, .sp-sec > h1.md-h:first-child {
+    font-size: 15.5px; font-weight: 700; color: var(--text); margin: 0 0 10px; padding-bottom: 6px;
+    border-bottom: 1px solid var(--border); }
+  .sp-sec h3.md-h { font-size: 14.5px; font-weight: 700; margin: 18px 0 6px; }
+  .sp-sec .md-p { margin: 0 0 10px; }
+  .sp-sec .md-lead { margin: 18px 0 6px; }
+  .sp-sec .md-list { margin: 0 0 12px; padding-left: 20px; }
+  .sp-sec .md-list li { margin: 0 0 6px; padding-left: 2px; }
+  .sp-sec .md-list li::marker { color: var(--dim); }
+  .sp-sec .md-tw { margin: 6px 0 16px; }
+  .sp-sec .md-tbl { font-size: 13.5px; }
+  .sp-sec .md-tbl td, .sp-sec .md-tbl th { padding: 7px 12px; }
+  .sp-sec strong { color: var(--text); font-weight: 650; }
   .sp-desc > details > summary { cursor: pointer; font-size: 11px; font-weight: 700; letter-spacing: .05em;
     text-transform: uppercase; color: var(--accent); }
   /* --- numbers --- */
@@ -3706,14 +3728,59 @@ const TABLE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/;
 const isTableRow = l => /\|/.test(l) && l.trim().length > 0;
 const tableCells = l => l.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim());
 
+/* A table copied out of a rendered page (a chat, a doc) arrives as one cell per line with a
+   tab-only line between the cells of a row; a cell followed directly by the next cell is a new row. */
+const isTabSep = l => /^[ ]*\t\s*$/.test(l);
+const isPastedTable = (lines, i) => i + 2 < lines.length && lines[i].trim() !== "" && !isTabSep(lines[i]) &&
+  isTabSep(lines[i + 1]) && lines[i + 2].trim() !== "" && !isTabSep(lines[i + 2]);
+const isIndented = l => /^(\t| {2,})\S/.test(l);
+/* "Design řešení: Navrhování…" — a short label before a colon reads as the item's name */
+const mdLabelled = s => {
+  const m = s.match(/^([^:*`[\]()]{2,40}):\s+(\S.*)$/);
+  return m ? `<strong>${mdInline(esc(m[1]))}:</strong> ${mdInline(esc(m[2]))}` : mdInline(esc(s));
+};
+
 function md(src) {
   const lines = String(src ?? "").replace(/\r\n?/g, "\n").split("\n");
-  const isBlock = l => /^(#{1,6})\s|^```|^\s*\d+\.\s|^\s*[-*+]\s|^\s*$/.test(l);
+  const isBlock = (l, j) => /^(#{1,6})\s|^```|^\s*\d+\.\s|^\s*[-*+]\s|^\s*$/.test(l) || isIndented(l) || isPastedTable(lines, j);
+  /* an indented line straight under a list item continues that item */
+  const listItems = re => {
+    const items = [];
+    while (i < lines.length) {
+      if (re.test(lines[i])) items.push(lines[i++].replace(re, ""));
+      else if (items.length && isIndented(lines[i]) && !/^\s*([-*+]|\d+\.)\s/.test(lines[i])) items[items.length - 1] += " " + lines[i++].trim();
+      else break;
+    }
+    return items;
+  };
   const out = [];
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
     let m;
+    if (isPastedTable(lines, i)) {
+      const rows = [[]];
+      while (i < lines.length) {
+        const row = rows[rows.length - 1];
+        if (isTabSep(lines[i])) { i++; continue; }
+        if (lines[i].trim() === "") break;
+        const width = rows[0].length;
+        const rowDone = rows.length > 1 ? row.length >= width : row.length && !isTabSep(lines[i - 1]);
+        if (rowDone) {
+          if (!isPastedTable(lines, i) && width > 1) break;
+          rows.push([]);
+        }
+        rows[rows.length - 1].push(lines[i++].trim());
+      }
+      const [head, ...body] = rows;
+      out.push(
+        `<div class="md-tw"><table class="md-tbl"><thead><tr>` +
+        head.map(c => `<th>${mdInline(esc(c))}</th>`).join("") +
+        `</tr></thead><tbody>` +
+        body.map(r => `<tr>${head.map((_, n) => `<td>${mdInline(esc(r[n] ?? ""))}</td>`).join("")}</tr>`).join("") +
+        `</tbody></table></div>`);
+      continue;
+    }
     if (isTableRow(line) && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1])) {
       const head = tableCells(line);
       i += 2;                                    /* skip the header and the separator */
@@ -3738,15 +3805,18 @@ function md(src) {
       i++;
     } else if ((m = line.match(/^\s*(\d+)\.\s+/))) {
       const start = parseInt(m[1], 10);
-      const items = [];
-      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) items.push(lines[i++].replace(/^\s*\d+\.\s+/, ""));
+      const items = listItems(/^\s*\d+\.\s+/);
       out.push(`<ol class="md-list"${start > 1 ? ` start="${start}"` : ""}>${items.map(t => `<li>${mdInline(esc(t))}</li>`).join("")}</ol>`);
     } else if (/^\s*[-*+]\s+/.test(line)) {
-      const items = [];
-      while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) items.push(lines[i++].replace(/^\s*[-*+]\s+/, ""));
+      const items = listItems(/^\s*[-*+]\s+/);
       out.push(`<ul class="md-list">${items.map(t => `<li>${mdInline(esc(t))}</li>`).join("")}</ul>`);
     } else if (/^\s*$/.test(line)) {
       i++;
+    } else if (isIndented(line)) {
+      /* pasted bullets lose their markers and keep their indent: one item per line */
+      const items = [];
+      while (i < lines.length && isIndented(lines[i])) items.push(lines[i++].trim());
+      out.push(`<ul class="md-list">${items.map(t => `<li>${mdLabelled(t)}</li>`).join("")}</ul>`);
     } else {
       /* Paragraph: gather until blank/block, and REFLOW it.
          A lone newline inside a paragraph is a SOFT wrap, not a line break — CommonMark's rule,
@@ -3758,12 +3828,13 @@ function md(src) {
          so this was every long text on the page. A deliberate break is still available the
          standard way: two trailing spaces, or a trailing backslash. */
       const para = [];
-      while (i < lines.length && !isBlock(lines[i])) {
+      while (i < lines.length && (!para.length || !isBlock(lines[i], i))) {
         const raw = lines[i++];
         const hard = /(\s\s|\\)$/.test(raw);
         para.push(mdInline(esc(raw.replace(/\s+$/, "").replace(/\\$/, ""))) + (hard ? "<br>" : ""));
       }
-      out.push(`<p class="md-p">${para.join(" ")}</p>`);
+      const lead = para.length === 1 && /^.{2,80}:$/.test(lines[i - 1].trim());
+      out.push(`<p class="md-p${lead ? " md-lead" : ""}">${para.join(" ")}</p>`);
     }
   }
   return out.join("");
@@ -10083,6 +10154,15 @@ function spAboutFacts(about) {
   }
   return parts.length ? `<div class="sp-facts">${parts.join("")}</div>` : "";
 }
+/* One grid cell per `##` section: short sections sit side by side, a long one or one carrying a
+   table spans the row and flows its text into columns, so no line runs the width of the page. */
+function spSections(src) {
+  const parts = src.split(/^(?=##\s)/m).filter(p => p.trim());
+  return `<div class="sp-secs">${parts.map(p => {
+    const wide = p.length > 900 || /^\s*\|.*\|\s*$/m.test(p) || /\n[ ]*\t\s*\n/.test(p);
+    return `<section class="sp-sec${wide ? " wide" : ""}">${md(p)}</section>`;
+  }).join("")}</div>`;
+}
 function spBrief(ctx) {
   const { card, wr, situation } = ctx;
   const aboutRaw = isReportSectionEmpty(wr.about) ? null : wr.about;
@@ -10099,7 +10179,7 @@ function spBrief(ctx) {
   return `<div class="sp-block">
     ${spHeader("brief", "Brief", compact ? "lede" : "about + full spec, inline")}
     ${aboutText ? `<p class="sp-lede"><i>${esc(stripMd(aboutText))}</i></p>` : aboutFacts}
-    ${!compact && specMd ? `<div class="sp-desc">${md(specMd)}${origBody ? `<details><summary>Original (Jira) — the ticket's text as filed</summary>${md(origBody)}</details>` : ""}</div>` : ""}
+    ${!compact && specMd ? `<div class="sp-desc">${spSections(specMd)}${origBody ? `<details><summary>Original (Jira) — the ticket's text as filed</summary>${md(origBody)}</details>` : ""}</div>` : ""}
   </div>`;
 }
 
@@ -11127,7 +11207,7 @@ function attachmentsHtml(card) {
     return `<li class="attRow">
       <span class="attKind${a.file ? "" : " link"}">${esc(attKind(a))}</span>
       <span class="attMain"><a href="${esc(a.url)}" target="_blank" rel="noopener" title="${esc(a.file ? a.file.name : a.url)}">${esc(label)}</a></span>
-      <span class="attMeta">${esc(attMeta(a))}</span>
+      ${a.file ? `<span class="attMeta">${esc(attMeta(a))}</span>` : `<a class="attMeta" href="${esc(a.url)}" target="_blank" rel="noopener" title="${esc(a.url)}">${esc(attMeta(a))}</a>`}
       <span class="attActs">${textUrl ? `<a class="attBtn" href="${esc(textUrl)}" target="_blank" rel="noopener" title="the text an agent reads">text</a>` : ""}<button type="button" class="attBtn" data-att-rm="${esc(a.id)}" title="remove from this card">remove</button></span>
     </li>`;
   }).join("");
