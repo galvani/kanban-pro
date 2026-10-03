@@ -1624,7 +1624,7 @@
     background: linear-gradient(100deg, oklch(0.285 0.05 var(--in-h) / 0.8), var(--panel) 75%); }
   .sp-intentIcon { grid-row: 1 / span 2; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
     color: oklch(0.88 0.1 var(--in-h)); background: oklch(0.36 0.09 var(--in-h) / 0.75); }
-  .sp-intentIcon svg { width: 16px; height: 16px; }
+  .sp-intentIcon svg { width: 17px; height: 17px; }
   .sp-intentText { grid-column: 2 / span 2; min-width: 0; font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
   .sp-intentText p { margin: 0 0 8px; }
   .sp-intentText p:last-child { margin-bottom: 0; }
@@ -10187,7 +10187,7 @@ function spSections(src) {
     return `<section class="sp-sec${wide ? " wide" : ""}">${md(p)}</section>`;
   }).join("")}</div>`;
 }
-const SP_QUOTE_ICON = '<path d="M7 7h4v5a4 4 0 0 1-4 4"/><path d="M15 7h4v5a4 4 0 0 1-4 4"/>';
+const SP_QUOTE_ICON = '<path fill="currentColor" stroke="none" d="M4 18v-4.5C4 9.4 6.3 6.6 10 6l.6 1.6C8.4 8.4 7.4 10 7.3 12H10v6H4zm10 0v-4.5c0-4.1 2.3-6.9 6-7.5l.6 1.6c-2.2.8-3.2 2.4-3.3 4.4H20v6h-6z"/>';
 function spIntent(card, wr) {
   const it = wr.intent;
   if (!it || typeof it !== "object" || !String(it.text || "").trim()) return "";
