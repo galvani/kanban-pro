@@ -1953,6 +1953,7 @@ async def _dashboard_leaves_out_suspended_and_retired_projects(monkeypatch, tmp_
                 "projects": [
                     {"name": live.id},
                     {"name": "paused", "jira_key": suspended.id, "suspended": True},
+                    {"name": "PAUSE", "suspended": True},
                     {"name": retired.id, "retired": True},
                 ]
             }
@@ -1960,10 +1961,20 @@ async def _dashboard_leaves_out_suspended_and_retired_projects(monkeypatch, tmp_
     )
     monkeypatch.setenv("KANBAN_PROJECTS_REGISTRY", str(reg))
 
+    signal = await backend.create_card(
+        Card(
+            title="[JIRA] PAUSE-7 changed",
+            placements=[Placement(board_id=live.id, column_id=live.columns[0].id)],
+            ext={"estes.signal": {"ticket": "PAUSE-7"}},
+        )
+    )
+    await backend.raise_attention(signal.id, "triage", for_actor="human:jan")
+
     async with _client(backend) as client:
         dash = (await client.get("/api/dashboard")).json()
+        meta = (await client.get("/api/meta")).json()
     assert [c["id"] for c in dash["attention"]] == [live_card.id]
-    assert dash["paused"] == sorted(["paused", suspended.id, retired.id])
+    assert meta["paused_boards"] == sorted(["paused", "PAUSE", suspended.id, retired.id])
 
 
 def test_worklog_confirm_forwards_the_day_and_refuses_the_future(monkeypatch) -> None:

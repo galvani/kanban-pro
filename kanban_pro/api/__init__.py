@@ -1120,6 +1120,7 @@ def create_app(
             "jan_minutes_by_ticket": jan_minutes,
             "dispatch": dispatch,
             "max_retries": max_retries,
+            "paused_boards": sorted(projects_core.paused_boards(_registry_rows())),
             "capabilities": {
                 cap.name.lower(): f.name.lower() for cap, f in core.fulfilments(be).items()
             },
@@ -1226,7 +1227,8 @@ def create_app(
     @app.get("/api/dashboard")
     async def dashboard(exclude: str = "") -> dict[str, object]:
         """What is running and what waits on Jan, across every board but the excluded ones and
-        those of suspended or retired projects (`paused`).
+        those of suspended or retired projects. A signal about a paused project's ticket is
+        left out too, wherever it sits.
 
         `running` is every card holding a live claim; `attention` every card whose state is
         `needs_you`. Each card carries `_claim` and `_state` like the board snapshot, plus
@@ -1255,6 +1257,10 @@ def create_app(
                 flagged = card.ext[STATE_EXT_KEY]["state"] == "needs_you"
                 if claim is None and not flagged:
                     continue
+                sig = card.ext.get("estes.signal")
+                ticket = str(sig.get("ticket") or "") if isinstance(sig, dict) else ""
+                if ticket and ticket.split("-")[0] in paused:
+                    continue
                 card.ext["_board"] = {"id": board.id, "name": board.name}
                 if claim is not None:
                     card.ext["_claim"] = {
@@ -1267,7 +1273,6 @@ def create_app(
         return {
             "running": list(running.values()),
             "attention": list(attention.values()),
-            "paused": sorted(paused),
         }
 
     async def _run_search(

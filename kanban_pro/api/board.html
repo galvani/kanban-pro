@@ -594,9 +594,6 @@
                           border-radius: 6px; font-size: 12.5px; cursor: pointer; }
   .dashBoardsMenu label:hover { background: oklch(0.27 0.01 260); }
   .dashBoardsMenu .bmGroup { padding: 8px 8px 3px; }
-  .dashBoardsMenu .bmPaused { cursor: default; opacity: 0.55; }
-  .dashBoardsMenu .bmPaused:hover { background: none; }
-  .dashBoardsMenu .bmTag { margin-left: auto; font-size: 11px; color: var(--warn); }
   .runTile { min-width: 0; display: flex; align-items: center; gap: 10px; cursor: pointer;
              background: oklch(0.26 0.02 var(--chip-h, 260) / 0.5); padding: 8px 12px 8px 8px;
              border: 1px solid oklch(0.45 0.08 var(--chip-h, 260) / 0.5); border-radius: 10px;
@@ -2900,7 +2897,9 @@
 <script>
 /* Push-fed board: one snapshot per board switch, then SSE deltas. No polling timers. */
 let dispatchInfo = { lanes: [], roles: {} };
-let boardId = null, lastBoard = null, activeTab = 'report', lastHas = null, cursor = 0, es = null, refreshTimer = null, reconnectTimer = null, detailRefreshTimer = null, openCardId = null, knownAssignees = [], reportRequiredByAssignee = {}, reportSectionOrder = [], janMinutesByTicket = {}, maxRetries = 5, dragging = false, pendingRefresh = false, allBoards = [], boardMenuAt = -1;
+let boardId = null, lastBoard = null, activeTab = 'report', lastHas = null, cursor = 0, es = null, refreshTimer = null, reconnectTimer = null, detailRefreshTimer = null, openCardId = null, knownAssignees = [], reportRequiredByAssignee = {}, reportSectionOrder = [], janMinutesByTicket = {}, maxRetries = 5, dragging = false, pendingRefresh = false, allBoards = [], pausedBoards = new Set(), boardMenuAt = -1;
+/* Boards of suspended or retired projects stay loaded (cards and links name them) but are never offered. */
+const listedBoards = () => allBoards.filter(b => !pausedBoards.has(b.id));
 //: the Situation Room — the card whose full page currently replaces the tasks-view list, its
 //: fetched data (rebuilt whole on every open/refresh, mirroring `reportTimes`' single-active-card
 //: convention), and the debounce timer for live SSE refreshes. null/null = the task list is showing.
@@ -3278,6 +3277,7 @@ async function loadMeta() {
   reportSectionOrder = m.report_section_order || [];
   janMinutesByTicket = m.jan_minutes_by_ticket || {};
   maxRetries = m.max_retries || 5;
+  pausedBoards = new Set(m.paused_boards || []);
 }
 
 async function loadBoards() {
@@ -3288,14 +3288,14 @@ async function loadBoards() {
   const sel = $("boardSel");
   sel.innerHTML = "";
   for (const g of BOARD_GROUPS) {
-    const mine = boards.filter(b => boardKind(b).group === g);
+    const mine = listedBoards().filter(b => boardKind(b).group === g);
     if (!mine.length) continue;
     const og = document.createElement("optgroup");
     og.label = g;
     for (const b of mine) { const k = boardKind(b); og.appendChild(new Option(k.site ? `${b.name} — ${k.site}` : b.name, b.id)); }
     sel.appendChild(og);
   }
-  if (boards.length && !boardId) boardId = boards[0].id;
+  if (boards.length && !boardId) boardId = (listedBoards()[0] || boards[0]).id;
   sel.value = boardId;
   sel.onchange = () => selectBoard(sel.value);
   renderBoardPicker();
@@ -3374,8 +3374,8 @@ function renderBoardPicker() {
     site.hidden = !k.site;
   } else site.hidden = true;
   const favs = favBoards();
-  const fav = allBoards.filter(b => favs.has(b.id));
-  const rest = allBoards.filter(b => !favs.has(b.id));
+  const fav = listedBoards().filter(b => favs.has(b.id));
+  const rest = listedBoards().filter(b => !favs.has(b.id));
   const row = b => { const k = boardKind(b); return `<div class="bmRow${b.id === boardId ? " cur" : ""}${k.cls ? " " + k.cls : ""}" role="option" data-id="${esc(b.id)}" title="${esc(k.title)}">
     <button type="button" class="bmStar${favs.has(b.id) ? " fav" : ""}" data-star="${esc(b.id)}"
             title="${favs.has(b.id) ? "unmark favorite" : "mark as favorite"}">${favs.has(b.id) ? "★" : "☆"}</button>
@@ -7290,7 +7290,7 @@ let dashCards = [];                              // cards from the current board
    `signals` starts out excluded: it is an inbox of raw signals, not work anyone runs. */
 const DASH_EXCLUDE_KEY = "dash_excluded_boards";
 const dashExcluded = () => new Set(prefGet(DASH_EXCLUDE_KEY, ["signals"]));
-let fleet = { running: [], attention: [], paused: [] };
+let fleet = { running: [], attention: [] };
 let fleetTimer = null, fleetLast = 0;
 
 async function loadFleet() {
@@ -7299,7 +7299,7 @@ async function loadFleet() {
   try { fleet = await api(`/api/dashboard?exclude=${encodeURIComponent(skip)}`); }
   catch { return; }
   refreshAttnBadge();
-  if ($("dashDlg").open) { renderDashScope(); renderActiveRuns(); renderAttnRail(); }
+  if ($("dashDlg").open) { renderActiveRuns(); renderAttnRail(); }
 }
 //: at most one board walk per 4s, however fast the change feed ticks
 function scheduleFleet() {
@@ -7782,24 +7782,21 @@ function renderActiveRuns() {
    counts alike, so the badge never counts something the dashboard will not show. */
 function renderDashScope() {
   const skip = dashExcluded();
-  const paused = new Set(fleet.paused || []);
-  const shown = allBoards.filter(b => !skip.has(b.id) && !paused.has(b.id)).length;
-  $("dashScope").textContent = shown === allBoards.length
-    ? "every board" : `${shown} of ${allBoards.length} boards`;
+  const listed = listedBoards();
+  const shown = listed.filter(b => !skip.has(b.id)).length;
+  $("dashScope").textContent = shown === listed.length
+    ? "every board" : `${shown} of ${listed.length} boards`;
   let html = "";
   for (const g of BOARD_GROUPS) {
-    const mine = allBoards.filter(b => boardKind(b).group === g);
+    const mine = listed.filter(b => boardKind(b).group === g);
     if (!mine.length) continue;
-    html += `<div class="bmGroup">${g}</div>` + mine.map(b => paused.has(b.id)
-      ? `<label class="bmPaused" title="project suspended — resume it on the Projects page">
-      <input type="checkbox" disabled><span>${esc(b.name)}</span><span class="bmTag">suspended</span></label>`
-      : `<label>
+    html += `<div class="bmGroup">${g}</div>` + mine.map(b => `<label>
       <input type="checkbox" data-board="${esc(b.id)}"${skip.has(b.id) ? "" : " checked"}>
       <span>${esc(b.name)}</span>${boardSite(boardKind(b))}</label>`).join("");
   }
   const menu = $("dashBoardsMenu");
   menu.innerHTML = html;
-  for (const el of menu.querySelectorAll("input[data-board]")) {
+  for (const el of menu.querySelectorAll("input")) {
     el.onchange = () => {
       const next = dashExcluded();
       el.checked ? next.delete(el.dataset.board) : next.add(el.dataset.board);
