@@ -1,5 +1,22 @@
 # kanban-pro — Journal
 
+## 2026-10-05 — suspended projects leave the dashboard and the board lists; `/` types in the chat
+
+Jan suspended airstop and letuska-crew on the Projects page and still saw them on the dashboard
+and in every board list. Suspension lived only in the registry and nothing on the board side read
+it. `projects.paused_boards()` turns the registry into board ids (a project's name and its Jira
+key, for suspended and retired rows). `/api/dashboard` skips those boards and any signal whose
+`estes.signal.ticket` key belongs to one, and `/api/meta` carries `paused_boards`. The board
+picker, its favourites and the dashboard's Boards menu leave them out. `/api/boards` stays
+complete, because cards and links still need those boards' names. A first version greyed
+the boards out in the menu; Jan wanted them gone from the list. control-deck applies the same
+filter to its own sqlite read (its 8bc99fc, 35357a4).
+
+Typing `/` in the chat jumped to search. The chat input is `<deep-chat>`'s contenteditable inside
+a shadow root, so `document.activeElement` is the host and the global shortcuts thought nobody was
+typing. `focusedField()` walks into shadow roots; the `/` shortcut, the Situation page's Esc, the
+deferred re-render and image paste all use it.
+
 ## 2026-10-01 — tags are slanted, with a colour stub
 
 Jan didn't like the tinted boxes, asked for something less usual, and picked option K from a
