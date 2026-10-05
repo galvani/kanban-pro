@@ -594,6 +594,9 @@
                           border-radius: 6px; font-size: 12.5px; cursor: pointer; }
   .dashBoardsMenu label:hover { background: oklch(0.27 0.01 260); }
   .dashBoardsMenu .bmGroup { padding: 8px 8px 3px; }
+  .dashBoardsMenu .bmPaused { cursor: default; opacity: 0.55; }
+  .dashBoardsMenu .bmPaused:hover { background: none; }
+  .dashBoardsMenu .bmTag { margin-left: auto; font-size: 11px; color: var(--warn); }
   .runTile { min-width: 0; display: flex; align-items: center; gap: 10px; cursor: pointer;
              background: oklch(0.26 0.02 var(--chip-h, 260) / 0.5); padding: 8px 12px 8px 8px;
              border: 1px solid oklch(0.45 0.08 var(--chip-h, 260) / 0.5); border-radius: 10px;
@@ -7287,7 +7290,7 @@ let dashCards = [];                              // cards from the current board
    `signals` starts out excluded: it is an inbox of raw signals, not work anyone runs. */
 const DASH_EXCLUDE_KEY = "dash_excluded_boards";
 const dashExcluded = () => new Set(prefGet(DASH_EXCLUDE_KEY, ["signals"]));
-let fleet = { running: [], attention: [] };
+let fleet = { running: [], attention: [], paused: [] };
 let fleetTimer = null, fleetLast = 0;
 
 async function loadFleet() {
@@ -7296,7 +7299,7 @@ async function loadFleet() {
   try { fleet = await api(`/api/dashboard?exclude=${encodeURIComponent(skip)}`); }
   catch { return; }
   refreshAttnBadge();
-  if ($("dashDlg").open) { renderActiveRuns(); renderAttnRail(); }
+  if ($("dashDlg").open) { renderDashScope(); renderActiveRuns(); renderAttnRail(); }
 }
 //: at most one board walk per 4s, however fast the change feed ticks
 function scheduleFleet() {
@@ -7779,20 +7782,24 @@ function renderActiveRuns() {
    counts alike, so the badge never counts something the dashboard will not show. */
 function renderDashScope() {
   const skip = dashExcluded();
-  const shown = allBoards.filter(b => !skip.has(b.id)).length;
+  const paused = new Set(fleet.paused || []);
+  const shown = allBoards.filter(b => !skip.has(b.id) && !paused.has(b.id)).length;
   $("dashScope").textContent = shown === allBoards.length
     ? "every board" : `${shown} of ${allBoards.length} boards`;
   let html = "";
   for (const g of BOARD_GROUPS) {
     const mine = allBoards.filter(b => boardKind(b).group === g);
     if (!mine.length) continue;
-    html += `<div class="bmGroup">${g}</div>` + mine.map(b => `<label>
+    html += `<div class="bmGroup">${g}</div>` + mine.map(b => paused.has(b.id)
+      ? `<label class="bmPaused" title="project suspended — resume it on the Projects page">
+      <input type="checkbox" disabled><span>${esc(b.name)}</span><span class="bmTag">suspended</span></label>`
+      : `<label>
       <input type="checkbox" data-board="${esc(b.id)}"${skip.has(b.id) ? "" : " checked"}>
       <span>${esc(b.name)}</span>${boardSite(boardKind(b))}</label>`).join("");
   }
   const menu = $("dashBoardsMenu");
   menu.innerHTML = html;
-  for (const el of menu.querySelectorAll("input")) {
+  for (const el of menu.querySelectorAll("input[data-board]")) {
     el.onchange = () => {
       const next = dashExcluded();
       el.checked ? next.delete(el.dataset.board) : next.add(el.dataset.board);

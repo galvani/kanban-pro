@@ -1225,14 +1225,16 @@ def create_app(
 
     @app.get("/api/dashboard")
     async def dashboard(exclude: str = "") -> dict[str, object]:
-        """What is running and what waits on Jan, across every board but the excluded ones.
+        """What is running and what waits on Jan, across every board but the excluded ones and
+        those of suspended or retired projects (`paused`).
 
         `running` is every card holding a live claim; `attention` every card whose state is
         `needs_you`. Each card carries `_claim` and `_state` like the board snapshot, plus
         `_board` so a tile can name where it lives.
         """
         be = await _backend()
-        skip = {b for b in exclude.split(",") if b}
+        paused = projects_core.paused_boards(_registry_rows())
+        skip = {b for b in exclude.split(",") if b} | paused
         claims = _claims(be)
         live = await claims.live() if claims else {}
         running: dict[str, Card] = {}
@@ -1262,7 +1264,11 @@ def create_app(
                     running[card.id] = card
                 if flagged:
                     attention[card.id] = card
-        return {"running": list(running.values()), "attention": list(attention.values())}
+        return {
+            "running": list(running.values()),
+            "attention": list(attention.values()),
+            "paused": sorted(paused),
+        }
 
     async def _run_search(
         be: core.CoreBackend,

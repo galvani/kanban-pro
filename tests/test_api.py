@@ -1935,6 +1935,37 @@ async def _dashboard_spans_boards_and_honours_exclude() -> None:
         assert [c["id"] for c in dash["attention"]] == [flagged.id]
 
 
+def test_dashboard_leaves_out_suspended_and_retired_projects(monkeypatch, tmp_path) -> None:
+    asyncio.run(_dashboard_leaves_out_suspended_and_retired_projects(monkeypatch, tmp_path))
+
+
+async def _dashboard_leaves_out_suspended_and_retired_projects(monkeypatch, tmp_path) -> None:
+    backend = _stack()
+    live, live_card = await _seed(backend)
+    suspended, suspended_card = await _seed(backend)
+    retired, retired_card = await _seed(backend)
+    for card in (live_card, suspended_card, retired_card):
+        await backend.raise_attention(card.id, "which db?", for_actor="human:jan")
+    reg = tmp_path / "projects.json"
+    reg.write_text(
+        json.dumps(
+            {
+                "projects": [
+                    {"name": live.id},
+                    {"name": "paused", "jira_key": suspended.id, "suspended": True},
+                    {"name": retired.id, "retired": True},
+                ]
+            }
+        )
+    )
+    monkeypatch.setenv("KANBAN_PROJECTS_REGISTRY", str(reg))
+
+    async with _client(backend) as client:
+        dash = (await client.get("/api/dashboard")).json()
+    assert [c["id"] for c in dash["attention"]] == [live_card.id]
+    assert dash["paused"] == sorted(["paused", suspended.id, retired.id])
+
+
 def test_worklog_confirm_forwards_the_day_and_refuses_the_future(monkeypatch) -> None:
     """The cards' HUMAN clock counts confirmed days only, and nothing had confirmed one for a
     month; the Worklog page's button is the one path, a future day is refused before it."""

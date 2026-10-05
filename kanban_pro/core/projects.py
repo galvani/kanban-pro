@@ -23,6 +23,17 @@ def state_of(row: Mapping[str, Any]) -> str:
     return "active"
 
 
+def paused_boards(registry: Iterable[Mapping[str, Any]]) -> set[str]:
+    """Board ids of suspended and retired projects: the project name and its Jira key."""
+    return {
+        str(r.get(k))
+        for r in registry
+        if state_of(r) != "active"
+        for k in ("name", "jira_key")
+        if r.get(k)
+    }
+
+
 def _card_counts(board: Board, cards: Iterable[Card]) -> dict[str, Any]:
     closed = {c.id for c in board.columns if c.category in _CLOSED}
     open_, done, last = 0, 0, None
