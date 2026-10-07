@@ -233,7 +233,7 @@ run every declared check.
 
 ### Finishing a turn (core convenience — not port ops)
 
-`finish_card(card_id, outcome, report?, checks?, next_role?, reason?, kind?, board_id?, idempotency_key?)`
+`finish_card(card_id, outcome, report?, checks?, next_role?, reason?, kind?, for_actor?, board_id?, idempotency_key?)`
 
 One call that ends a worker's turn: the work report, the check results, and where the card goes
 next — **validated as a unit, then applied**. Doing it by hand is eight-plus independent writes

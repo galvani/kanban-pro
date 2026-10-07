@@ -196,6 +196,7 @@ async def finish_card(
     next_role: str | None = None,
     reason: str | None = None,
     kind: str | None = None,
+    for_actor: str | None = None,
     idempotency_key: str | None = None,
 ) -> Card:
     """End a worker's turn on a card: report + check results + routing, validated as one unit."""
@@ -268,6 +269,12 @@ async def finish_card(
         raise Conflict(
             f"kind is meaningless for outcome {outcome!r} — it labels the flag that 'blocked' and "
             "'question' raise"
+        )
+
+    if for_actor is not None and outcome not in ("blocked", "question"):
+        raise Conflict(
+            f"for_actor is meaningless for outcome {outcome!r} — it addresses the flag that "
+            "'blocked' and 'question' raise"
         )
 
     if outcome in ("blocked", "question") and not (reason or "").strip():
@@ -380,7 +387,11 @@ async def finish_card(
         # auto-clear lane, so flagging first would either fail or strand the card behind a flag
         # nothing clears.
         updated = await rec.raise_attention(
-            card_id, (reason or "").strip(), severity="block", kind=kind or "work"
+            card_id,
+            (reason or "").strip(),
+            for_actor=for_actor,
+            severity="block",
+            kind=kind or "work",
         )
 
     if rec and rec.claims is not None:

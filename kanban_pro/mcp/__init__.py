@@ -1074,6 +1074,7 @@ async def finish_card(
     next_role: str | None = None,
     reason: str | None = None,
     kind: str | None = None,
+    for_actor: str | None = None,
     board_id: str | None = None,
     idempotency_key: str | None = None,
 ) -> dict[str, Any]:
@@ -1103,7 +1104,9 @@ async def finish_card(
       question  you need a decision before continuing. Requires `reason`. → same as blocked; the
                 difference is what your reason asks for. Optional `kind` (`work` | `machinery`)
                 labels the flag: `machinery` for a fault in the plumbing around you, routed to
-                whoever maintains it rather than to a person. Refused on any other outcome.
+                whoever maintains it rather than to a person. Optional `for_actor` addresses the
+                flag to that actor, as `raise_attention(for_actor=)` does. Both are refused on any
+                other outcome.
 
     `report` is the whole work_report at once: `{"findings": [...], "verdict": {...}}` — list
     sections take a list (upserted by item id), singletons (`about`, `handoff`, `verdict`) take
@@ -1134,6 +1137,7 @@ async def finish_card(
                 next_role=next_role,
                 reason=reason,
                 kind=kind,
+                for_actor=for_actor,
                 idempotency_key=idempotency_key,
             )
         )

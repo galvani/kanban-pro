@@ -351,6 +351,37 @@ def test_kind_on_any_other_outcome_is_refused() -> None:
     asyncio.run(go())
 
 
+def test_for_actor_reaches_the_attention_on_blocked_and_question() -> None:
+    async def go() -> None:
+        for outcome in ("blocked", "question"):
+            be, _ = _stack()
+            _, card = await _seed(be)
+            out = await finish_card(
+                be, card.id, outcome, reason="verde's call", for_actor="agent:verde"
+            )
+            assert out.ext["kanban_pro.attention"]["for"] == "agent:verde"
+        be, _ = _stack()
+        _, card = await _seed(be)
+        out = await finish_card(be, card.id, "blocked", reason="need a call")
+        assert out.ext["kanban_pro.attention"].get("for") is None
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("outcome", ["done", "handoff", "continue"])
+def test_for_actor_on_any_other_outcome_is_refused(outcome: str) -> None:
+    async def go() -> None:
+        be, _ = _stack()
+        _, card = await _seed(be)
+        extra: dict[str, object] = {"handoff": {"next_role": "other"}}.get(outcome, {})
+        if outcome == "continue":
+            extra = {"reason": "run 1 done", "report": {"findings": [{"id": "r1", "text": "t"}]}}
+        with pytest.raises(Conflict, match="for_actor is meaningless"):
+            await finish_card(be, card.id, outcome, for_actor="agent:verde", **extra)  # type: ignore[arg-type]
+
+    asyncio.run(go())
+
+
 def test_a_missing_outcome_lane_is_a_clear_refusal_not_a_crash() -> None:
     async def go() -> None:
         be, _ = _stack()
