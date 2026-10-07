@@ -1415,7 +1415,10 @@
      as its tooltip */
   .activity .who { flex: none; width: 126px; overflow: hidden; white-space: nowrap; }
   .activity .ev > .opPill { flex: none; }
-  .activity .evTxt { flex: 1; min-width: 0; color: oklch(0.8 0.008 260); overflow-wrap: anywhere; }
+  .activity .evTxt { flex: 1; min-width: 0; color: oklch(0.8 0.008 260); white-space: nowrap;
+                     overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+  .activity .ev.open .evTxt { white-space: pre-wrap; overflow-wrap: anywhere; cursor: auto; }
+  .sp-activity { max-height: min(62vh, 640px); margin-top: 10px; }
   .activity .forced { color: var(--danger); font-weight: 600; }
   /* the date, once, where the day turns over — instead of on all forty rows */
   .activity .daySep { display: flex; align-items: center; gap: 8px; margin: 10px 0 2px;
@@ -1524,6 +1527,10 @@
   .logView .le.raw { opacity: .45; }
   .logView .le.raw:hover { opacity: .9; }
   .logView .le.raw code { font-size: 11px; color: oklch(0.66 0.02 260); }
+  .logView .le.raw code { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+                          cursor: pointer; }
+  .logView .le.raw.open { opacity: .9; }
+  .logView .le.raw.open code { white-space: pre-wrap; overflow-wrap: anywhere; cursor: auto; }
   /* rendered markdown (card description + comments) */
   .md-h { font-size: 13px; font-weight: 600; text-transform: none; letter-spacing: 0;
           color: var(--text); margin: 12px 0 4px; }
@@ -1870,6 +1877,7 @@
     padding: 4px; border-radius: 8px; border: 1px solid var(--border-hi); background: var(--panel); box-shadow: 0 8px 24px oklch(0 0 0 / .4); }
   .sp-addMenu button { text-align: left; padding: 6px 10px; border: 0; border-radius: 6px; background: none; color: var(--text); font-size: 12.5px; cursor: pointer; }
   .sp-addMenu button:hover { background: oklch(0.28 0.02 260); }
+  .sp-addNone { padding: 6px 10px; font-size: 12px; color: var(--dim); max-width: 240px; }
   .sp-grip { flex: none; padding: 0 4px; font-size: 15px; line-height: 1;
     color: oklch(0.5 0.02 260); cursor: grab; user-select: none; }
   .sp-grip:hover { color: oklch(0.8 0.05 var(--sp-h, 260)); }
@@ -2133,39 +2141,23 @@
   .sp-plan .sp-doing { color: oklch(0.8 0.1 220); }
   .sp-plan .sp-blocked { color: oklch(0.82 0.14 25); }
   .sp-log { padding-left: 20px; margin: 4px 0; font-size: 12.5px; color: var(--dim); }
-  .sp-events { list-style: none; padding: 0; margin: 8px 0 0; font-size: 12.5px; color: var(--dim); }
-  .sp-events li { display: grid; grid-template-columns: 7ch max-content minmax(0, 1fr); gap: 10px; padding: 3px 0; align-items: baseline; }
-  .sp-events time { font-family: var(--mono); font-size: 11px; white-space: nowrap; }
-  .sp-events b { color: var(--text); font-weight: 600; }
-  .sp-events .sp-evMove span { color: var(--text); }
-  .sp-events .sp-evAttn span { color: oklch(0.82 0.12 70); }
   .sp-path { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 8px; font-size: 12.5px; }
   .sp-hop { display: inline-flex; flex-direction: column; line-height: 1.2; }
   .sp-hop small { font-size: 10.5px; color: var(--dim); }
   .sp-hopForced b::after { content: " ⚡"; }
-  .sp-logtail { background: #14161a; color: oklch(0.8 0.02 150); font-family: var(--mono);
-    font-size: 11.5px; padding: 10px 12px; border-radius: 8px; overflow-x: auto;
-    white-space: pre-wrap; line-height: 1.5; margin-top: 8px; max-height: 18em; overflow-y: auto; }
+  .sp-logtail { margin-top: 8px; }
   .sp-liveOn { color: oklch(0.8 0.17 150); }
   .sp-liveBlock { display: flex; flex-direction: column; }
   .sp-liveTop { display: flex; flex-wrap: wrap; align-items: start; gap: 10px 28px; }
   .sp-liveTop .sp-liveNow { flex: 1 1 320px; margin: 0; }
   .sp-liveTop .sp-sideBtn { width: auto; align-self: center; }
-  .sp-liveBody { display: grid; grid-template-columns: minmax(0, 85fr) minmax(0, 15fr); gap: 10px;
+  .sp-liveBody { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px;
                  flex: 1 1 auto; margin-top: 10px; }
-  .sp-liveBody.solo { grid-template-columns: minmax(0, 1fr); }
-  .sp-sessCol { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  .sp-sessCol .flowBtn { width: 100%; min-width: 0; }
+  .sp-sessCol { order: -1; display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+  .sp-sessCol .flowBtn { width: auto; min-width: 0; }
   .sp-sessCol .sessWhen { margin-left: auto; flex: none; }
-  .sp-ll { padding-left: 10ch; text-indent: -10ch; }
-  .sp-llT { display: inline-block; width: 10ch; text-indent: 0; color: oklch(0.6 0.02 150); }
   .sp-logEmpty { color: var(--dim); font-style: italic; }
-  @container (max-width: 559px) {
-    .sp-liveBody { grid-template-columns: minmax(0, 1fr); }
-    .sp-sessCol { order: -1; flex-direction: row; flex-wrap: wrap; }
-    .sp-sessCol .flowBtn { width: auto; }
-  }
-  .sp-liveLog { position: relative; min-height: 18em; }
+  .sp-liveLog { position: relative; height: min(62vh, 640px); }
   .sp-liveLog .sp-logtail { position: absolute; inset: 0; margin: 0; max-height: none; }
   /* --- family --- */
   .sp-famRow { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content;
@@ -7478,7 +7470,7 @@ function digest(e, audit = false) {
   const card = dashCards.find(c => c.id === cardId);
   const lane = (lastBoard ? lastBoard.columns : []).find(c => c.id === d.column_id);
   const kind = `${e.entity}.${e.op}`;
-  const short = s => clip(s, 90);
+  const short = s => audit ? String(s ?? "") : clip(s, 90);
   switch (kind) {
     case "card.moved":
       return { label: d.forced ? "FORCED" : "moved", hue: d.forced ? 25 : 220, cardId,
@@ -7676,7 +7668,7 @@ const actRow = (e, sameActor) => {
     <span class="t" title="${esc(fmtDateTime(e.ts))}">${clock(e.ts)}</span>
     <span class="who" title="${esc(e.actor)}">${sameActor ? "" : agentChip(e.actor)}</span>
     <span class="opPill" style="--op-h:${g.hue}">${esc(g.label)}</span>
-    <span class="evTxt">${esc(g.text || "")}</span></div>`;
+    <span class="evTxt" title="${esc(g.text || "")}">${esc(g.text || "")}</span></div>`;
 };
 
 function renderActivity(activity) {
@@ -9126,13 +9118,18 @@ function logEntryEl(e) {
   // a tool payload / JSON fragment: collapse it — it is machine chatter between the sentences
   if (JSON_LINE.test(text) || /^\s*"[\w_]+":/.test(text) || /^\s*[\]}],?\s*$/.test(text)) {
     div.classList.add("raw");
-    div.innerHTML = clock + `<div class="lebody">${head}<code>${
-      esc(clip(text, 160))}</code></div>`;
+    div.innerHTML = clock + `<div class="lebody">${head}<code title="click to show all">${esc(text)}</code></div>`;
     return div;
   }
   div.innerHTML = clock + `<div class="lebody">${head}<div class="lemd">${md(text)}</div></div>`;
   return div;
 }
+// a row clipped to the window's width opens in place; selecting text inside it does not
+document.addEventListener("click", ev => {
+  if (getSelection().toString()) return;
+  const row = ev.target.closest(".logView .le.raw code, .activity .evTxt");
+  if (row) row.closest(".le, .ev").classList.toggle("open");
+});
 /* Log-only: a failed log poll must not also kill the picker refresh — the picker is how you find
    out the session came back. `stopSessionWatch` is the one that tears down both. */
 function stopLogPolling() { clearInterval(logTimer); logTimer = null; }
@@ -9509,7 +9506,7 @@ function spDeriveSituation(card) {
   }
 }
 
-const SP_SPINE = ["links", "brief", "numbers", "verification", "work", "record", "family", "trail", "comments", "footer"];
+const SP_SPINE = ["links", "brief", "numbers", "verification", "work", "record", "family", "session", "trail", "comments", "footer"];
 const SP_TEMPLATES = {
   question: { lead: "decision" }, needs: { lead: null }, triage: { lead: "disposition" }, backlog: { lead: null },
   running: { lead: "live" }, stalled: { lead: "stall" }, blocked: { lead: "blocker" }, review: { lead: "signoff" },
@@ -9522,6 +9519,7 @@ const SP_BID = {
   ondesk: [45, "☞"],   // same amber family as decision — both mean "yours to act on"
   links: [200, "↗"],
   stall: [25, "⏸"],
+  session: [150, "▤"],
 };
 
 /* --- the layout: block ORDER is one arrangement for every card; block WIDTHS are remembered
@@ -9551,7 +9549,7 @@ function spSaveSpan(id, span, sit) {
   prefSet(spSpanKey(sit), Object.keys(spans).length ? spans : null);
 }
 const SP_TITLE = { links: "Links", brief: "Brief", numbers: "Numbers", verification: "Verification", work: "Findings & plan",
-  record: "Record", family: "Family", trail: "Trail", comments: "Comments", footer: "Footer", ondesk: "On your desk",
+  record: "Record", family: "Family", session: "Session log", trail: "Trail", comments: "Comments", footer: "Footer", ondesk: "On your desk",
   decision: "Decision", "decision-condensed": "Decision", disposition: "Disposition", live: "Live", stall: "Stalled", blocker: "Blocked",
   signoff: "Sign-off", outcome: "Outcome" };
 const spHiddenKey = sit => `sp_hidden.${sit || "all"}`;
@@ -9657,14 +9655,14 @@ async function fetchAndRenderSituationPage(cardId) {
   noteVisit(card);
   spStopLiveTail();
   let logTail = [], live = null, logEof = -1;
-  if (["running", "stalled"].includes(spDeriveSituation(card))) {
+  if ((sessions || []).some(s => s.exists !== false)) {
     const picked = spSessionPick.cardId === cardId
       && (sessions || []).find(s => s.role === spSessionPick.role && s.exists !== false);
     live = picked || spLiveSession(sessions || [], claim);
     if (live) {
       try {
         const log = await api(`/api/cards/${cardId}/session-log?after=-1&role=${encodeURIComponent(live.role)}`);
-        logTail = (log.entries || []).slice(-8).map(spLogLine);
+        logTail = (log.entries || []).slice(-SP_TAIL_MAX).map(spLogLine);
         logEof = log.eof_offset ?? -1;
       } catch {}   // the log tail is a nicety — its absence must not sink the whole page
     }
@@ -9678,11 +9676,22 @@ async function fetchAndRenderSituationPage(cardId) {
   if (live && live.live && logEof >= 0) spStartLiveTail(cardId, live.role, logEof);
 }
 
+// the transcript on every card that has one; the running and stalled leads already carry it
+function spSession(ctx) {
+  const lead = (SP_TEMPLATES[ctx.situation] || {}).lead;
+  if (lead === "live" || lead === "stall" || !(ctx.sessions || []).some(s => s.exists !== false)) return "";
+  const live = ctx.live;
+  return `<div class="sp-block sp-liveBlock">
+    ${spHeader("session", "Session log", live ? `${live.role}${live.model ? ` · ${live.model}` : ""}${live.live ? " · writing now" : ""}` : "")}
+    ${spLiveBody(ctx, "spLiveTail")}
+  </div>`;
+}
+
 function spLiveBody(ctx, tailId) {
   const all = (ctx.sessions || []).filter(s => s.exists !== false);
   const tail = ctx.logTail || [];
-  const log = tail.length ? `<div class="sp-logtail"${tailId ? ` id="${tailId}"` : ""}>${tail.join("")}</div>`
-    : `<div class="sp-logtail sp-logEmpty">${ctx.live ? `no log output from ${esc(ctx.live.role)}` : "no session has run on this card"}</div>`;
+  const log = tail.length ? `<div class="logView sp-logtail"${tailId ? ` id="${tailId}"` : ""}>${tail.join("")}</div>`
+    : `<div class="logView sp-logtail sp-logEmpty">${ctx.live ? `no log output from ${esc(ctx.live.role)}` : "no session has run on this card"}</div>`;
   const chips = all.length ? `<div class="sp-sessCol">${all.map(s => sessionChip(s, ctx.live && ctx.live.role === s.role, "data-spsrole", true)).join("")}</div>` : "";
   return `<div class="sp-liveBody${chips ? "" : " solo"}"><div class="sp-liveLog">${log}</div>${chips}</div>`;
 }
@@ -9695,9 +9704,7 @@ function spLiveSession(sessions, claim) {
     .sort((a, b) => String(b.last_write || "").localeCompare(String(a.last_write || "")));
   return byRecency.find(s => s.live) || byRecency.find(s => s.role === owner) || byRecency[0] || null;
 }
-function spLogLine(e) {
-  return `<div class="sp-ll"><span class="sp-llT">${esc(logClock(e.ts))}</span>${esc(`${e.role ? e.role + ": " : ""}${String(e.text || "").split("\n")[0]}`)}</div>`;
-}
+const spLogLine = e => logEntryEl(e).outerHTML;
 /* What a session is doing right now, from the two signals the server has: its log's last write
    and its last model call. A run inside a subagent writes no log for as long as the subagent
    works, so the model call is what keeps it honest. */
@@ -9716,7 +9723,7 @@ function spSessionState(s) {
 }
 
 let spLiveTimer = null, spLiveTicks = 0;
-const SP_TAIL_MAX = 40;
+const SP_TAIL_MAX = 400;
 function spStopLiveTail() { clearInterval(spLiveTimer); spLiveTimer = null; }
 function spStartLiveTail(cardId, role, eof) {
   spLiveTicks = 0;
@@ -10675,34 +10682,6 @@ function spFamily(ctx) {
 /* One line per change-log event, in words a reader can act on: who, what, and for a move the
    lane it went to. Bursts of the same thing by the same actor (six work-report upserts in one
    second) fold into one line with a count. */
-function spEventText(e) {
-  const d = e.data || {};
-  const lane = id => ((laneIndex && laneIndex.get(id)) || {}).name || String(id || "").split(":").pop();
-  if (e.entity === "card") {
-    switch (e.op) {
-      case "created": return `created in ${lane(d.column_id)}`;
-      case "moved": return `→ ${lane(d.column_id)}${d.forced ? ` (forced${d.forced_by ? ` by ${d.forced_by}` : ""})` : ""}`;
-      case "claimed": return "claimed";
-      case "released": return "released the claim";
-      case "archived": return "archived";
-      case "unarchived": return "unarchived";
-      case "updated": {
-        const keys = d.ext_keys || [];
-        if (keys.includes("work_report")) return "work report";
-        if (keys.includes("kanban_pro.sessions")) return "session bound";
-        if (keys.length) return `ext ${keys.join(", ")}`;
-        return `updated ${(d.fields || []).join(", ") || "card"}`;
-      }
-    }
-  }
-  if (e.entity === "comment") return "commented";
-  if (e.entity === "work_report") return `${d.op === "remove" ? "removed" : "filed"} ${d.section || "report"}${d.item_id && !String(d.item_id).startsWith("auto-") ? ` ${d.item_id}` : ""}`;
-  if (e.entity === "attention") return e.op === "raised" ? `raised attention${d.severity ? ` (${d.severity})` : ""}${d.reason ? `: ${stripMd(String(d.reason)).slice(0, 120)}` : ""}`
-    : `cleared attention${d.resolution ? `: ${stripMd(String(d.resolution)).slice(0, 120)}` : ""}`;
-  if (e.entity === "relation") return e.op === "added" ? `linked ${d.kind || ""}`.trim() : `unlinked ${d.kind || ""}`.trim();
-  if (e.entity === "check") return `${d.status || e.op} check ${d.key || ""}`.trim();
-  return `${e.op || ""} ${e.entity || ""}`.trim();
-}
 function spTrail(ctx) {
   const { card, trans, activity, sessions } = ctx;
   const laneName = id => ((laneIndex && laneIndex.get(id)) || {}).name || "";
@@ -10721,21 +10700,13 @@ function spTrail(ctx) {
   const sessRows = (sessions || []).map(s =>
     `<tr><td>${esc(s.role || "")}</td><td class="mono">${esc(s.model || "")}</td><td>${esc(s.where || "")}</td>
      <td class="mono">${esc(s.runs != null ? String(s.runs) : "")}</td><td class="mono">${esc(fmtDuration((s.seconds_total || 0) * 1000))}</td></tr>`).join("");
-  const folded = [];
-  for (const e of [...activity].reverse()) {
-    const text = spEventText(e), who = String(e.actor || "").split(":").pop();
-    const last = folded[folded.length - 1];
-    if (last && last.text === text && last.who === who && Math.abs(new Date(last.ts) - new Date(e.ts)) < 120000) { last.n++; continue; }
-    folded.push({ text, who, ts: e.ts, n: 1, move: e.entity === "card" && e.op === "moved", attn: e.entity === "attention" });
-    if (folded.length >= 8) break;
-  }
-  const events = folded.map(f => `<li class="${f.move ? "sp-evMove" : f.attn ? "sp-evAttn" : ""}"><time title="${esc(fmtDateTime(f.ts))}">${esc(age(f.ts))} ago</time><b>${esc(f.who)}</b><span>${esc(f.text)}${f.n > 1 ? ` ×${f.n}` : ""}</span></li>`).join("");
+  const events = activity.length ? renderActivity(activity) : "";
   if (!path && !sessRows && !events) return "";
   return `<div class="sp-block">
     ${spHeader("trail", "Trail", hops.length > 1 ? `${hops.length - 1} lane move${hops.length > 2 ? "s" : ""}` : "")}
     ${path ? `<div class="sp-path">${path}</div>` : ""}
     ${sessRows ? `<table class="sp-tbl"><tr><th>role</th><th>model</th><th>where</th><th>runs</th><th>time</th></tr>${sessRows}</table>` : ""}
-    ${events ? `<ul class="sp-events">${events}</ul>` : ""}
+    ${events ? `<div class="activity sp-activity">${events}</div>` : ""}
   </div>`;
 }
 
@@ -11338,7 +11309,7 @@ function spOnDesk(ctx) {
 const SP_BLOCKS = {
   disposition: spDisposition, live: spLive, stall: spStall, blocker: spBlocker, signoff: spSignoff, outcome: spOutcome,
   brief: spBrief, numbers: spNumbers, verification: spVerification, work: spWork, record: spRecord,
-  family: spFamily, trail: spTrail, comments: spComments, footer: spFooter, ondesk: spOnDesk,
+  family: spFamily, session: spSession, trail: spTrail, comments: spComments, footer: spFooter, ondesk: spOnDesk,
   links: spLinks,
 };
 
@@ -11678,8 +11649,9 @@ function renderSituationPage() {
       <button type="button" class="sp-back" id="spBack">${wlReturnFromPage ? "← back to worklog" : "← board"}</button>
       <button type="button" class="sp-back" id="spShowInList">show in list</button>
       <span class="sp-layoutFor" title="order, widths and hidden sections are remembered per situation; a situation without its own order uses the shared one">layout for <b>${esc(situation)}</b> cards</span>
-      ${hiddenHere.length ? `<span class="sp-addWrap"><button type="button" class="sp-reset sp-add" id="spAddSection">+ section (${hiddenHere.length} hidden)</button>
-        <span class="sp-addMenu" id="spAddMenu" hidden>${[...new Set(hiddenHere)].map(id => `<button type="button" data-unhide="${esc(id)}">${esc(SP_TITLE[id] || id)}</button>`).join("")}</span></span>` : ""}
+      <span class="sp-addWrap"><button type="button" class="sp-reset sp-add" id="spAddSection">+ section${hiddenHere.length ? ` (${hiddenHere.length} hidden)` : ""}</button>
+        <span class="sp-addMenu" id="spAddMenu" hidden>${hiddenHere.length ? [...new Set(hiddenHere)].map(id => `<button type="button" data-unhide="${esc(id)}">${esc(SP_TITLE[id] || id)}</button>`).join("")
+          : `<span class="sp-addNone">Every section is on the page. Hide one with its ✕ to move it here.</span>`}</span></span>
       ${adjusted ? `<button type="button" class="sp-reset" id="spResetLayout">reset layout</button>` : ""}
     </div>
     ${spMasthead(ctx)}
@@ -11690,6 +11662,7 @@ function renderSituationPage() {
   </div>`;
 
   $("spBack").onclick = closeSituationPage;
+  for (const t of host.querySelectorAll(".sp-liveLog .logView")) t.scrollTop = t.scrollHeight;
   const showInListBtn = $("spShowInList");
   if (showInListBtn) showInListBtn.onclick = () => revealCardInTasks(card.id);
   const resetBtn = $("spResetLayout");
