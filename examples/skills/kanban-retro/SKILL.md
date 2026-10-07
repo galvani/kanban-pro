@@ -358,6 +358,7 @@ Rules for the entries you propose:
 - `remove_placement(card_id, board_id)` — Take a card off one board (its other placements stay). The last placement can't
 - `resolve_wait(card_id, wait_id, state, resolution, idempotency_key?)` — Dispatcher tool: close an open wait as `fired` (its conditions held and `then` ran) or
 - `retract_check(card_id, key, reason)` — Remove a declared check from a card. Requires a reason; permanently audited.
+- `set_board_instructions(board_id, topic, text, reason)` — Set a board's free-form instructions for one topic — what an agent reads before it works
 - `set_check_gate(board_id, column_ids)` — Turn the verification gate ON (or off) for a live board — which lanes refuse an
 - `set_flow(board_id, transitions)` — Replace a board's whole workflow. `transitions` maps a from-column id to the list
 - `set_route(board_id, name, transitions)` — Declare or replace one NAMED ROUTE on a board: an alternative workflow over the same

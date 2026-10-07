@@ -30,10 +30,12 @@ import asyncio
 import json
 import logging
 import os
+import re
 import shutil
 import socket
 from collections.abc import Awaitable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -532,6 +534,54 @@ async def create_board(board: Board, idempotency_key: str | None = None) -> Boar
 async def update_board(board_id: str, patch: BoardPatch) -> Board:
     """Partially update a board — only the fields set in `patch` are applied."""
     return await _call((await _get_backend()).update_board(board_id, patch))
+
+
+_INSTRUCTION_TOPIC = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
+_INSTRUCTION_HISTORY = 10
+
+
+@mcp.tool(annotations=_WRITE, structured_output=False)
+async def set_board_instructions(board_id: str, topic: str, text: str, reason: str) -> Board:
+    """Set a board's free-form instructions for one topic — what an agent reads before it works
+    that topic on this project. First topic: `estimate`, how prepare sizes work here (e.g.
+    "every deploy adds 70 min of Jan's time"). Agents that learn from outcomes adjust them.
+
+    Stored at `board.ext["instructions"][topic]` as `{text, by, at, reason, history}`; every
+    change records who, when and why, and the previous versions (newest first, at most 10)
+    stay in `history`. `reason` is required — it is the audit trail. Blank `text` removes the
+    topic; identical text is a no-op. Read them back with `get_board` (`ext.instructions`)."""
+    if not _INSTRUCTION_TOPIC.fullmatch(topic):
+        raise ToolError(
+            f"invalid: topic {topic!r} must match ^[a-z][a-z0-9-]{{0,39}}$ "
+            "(lowercase letters, digits and hyphens, starting with a letter)"
+        )
+    if not reason.strip():
+        raise ToolError("invalid: `reason` must not be blank — it is the audit trail of the change")
+    backend = await _get_backend()
+    board = await _call(backend.get_board(board_id))
+    current = dict((board.ext or {}).get("instructions") or {})
+    old = current.get(topic)
+    if not text.strip():
+        if old is None:
+            return board
+        current.pop(topic)
+    else:
+        if old is not None and old.get("text") == text:
+            return board
+        recording = core.unwrap(backend, core.RecordingBackend)
+        history = []
+        if old is not None:
+            prev = {k: old.get(k) for k in ("text", "by", "at", "reason")}
+            history = [prev, *(old.get("history") or [])][:_INSTRUCTION_HISTORY]
+        current[topic] = {
+            "text": text,
+            "by": (recording.actor if recording else None) or "unknown",
+            "at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "reason": reason.strip(),
+            "history": history,
+        }
+    patch = BoardPatch(ext={"instructions": current or None})
+    return await _call(backend.update_board(board_id, patch))
 
 
 @mcp.tool(annotations=_DESTRUCTIVE, structured_output=False)

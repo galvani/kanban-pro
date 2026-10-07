@@ -64,7 +64,7 @@ def test_tools_registered_match_methods_doc() -> None:
         "list_relations", "add_relation", "delete_relation",
         "list_changes", "list_transitions", "list_flows",
         "set_flow", "set_transitions", "set_route", "clear_flow", "init_board",
-        "set_check_gate", "list_work", "claim_card", "heartbeat_claim", "release_claim",
+        "set_check_gate", "set_board_instructions", "list_work", "claim_card", "heartbeat_claim", "release_claim",
         "raise_attention", "clear_attention", "wait_changes", "capabilities",
         "add_wait", "cancel_wait", "mark_wait_met", "resolve_wait", "list_open_waits",
     }  # fmt: skip

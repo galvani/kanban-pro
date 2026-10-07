@@ -32,7 +32,7 @@ questions — with no bespoke integration per agent.
 Be precise about this. The README marks unbuilt things with 🔜; they are not features.
 
 WORKS:
-- MCP server over stdio: 55 tools + 9 `kanban://` resources. No daemon, no port.
+- MCP server over stdio: 56 tools + 9 `kanban://` resources. No daemon, no port.
 - Native SQLite board (the default). Also a `memory` profile (ephemeral), a `hermes`
   adapter (drives an existing Hermes harness board), and a Jira adapter — a Jira project
   is a board, a ticket a card, the card id the Jira key, whitelisted per project. Per-board
