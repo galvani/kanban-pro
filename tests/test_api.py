@@ -2578,3 +2578,44 @@ async def _worklog_jira_caches_ticket_lookup_until_fresh(monkeypatch) -> None:
         assert calls == 2
     finally:
         worklog_jira.invalidate()
+
+
+def _serve_worklog(body: dict) -> tuple[str, object]:
+    import http.server
+    import threading
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            raw = json.dumps(body).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def log_message(self, *a: object) -> None:
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{server.server_port}", server
+
+
+def test_jan_minutes_are_reread_and_say_when_the_worklog_is_down(monkeypatch) -> None:
+    asyncio.run(_jan_minutes(monkeypatch))
+
+
+async def _jan_minutes(monkeypatch) -> None:
+    monkeypatch.setenv("KANBAN_WORKLOG_URL", "http://127.0.0.1:9")
+    async with _client(_stack()) as c:
+        down = (await c.get("/api/jan-minutes")).json()
+        meta = (await c.get("/api/meta")).json()
+        assert down == {"reachable": False, "minutes": {}}
+        assert meta["jan_minutes_reachable"] is False
+
+        url, server = _serve_worklog({"VLM-126": {"confirmed": 0, "total": 85}})
+        monkeypatch.setenv("KANBAN_WORKLOG_URL", url)
+        try:
+            up = (await c.get("/api/jan-minutes")).json()
+        finally:
+            server.shutdown()
+    assert up == {"reachable": True, "minutes": {"VLM-126": {"confirmed": 0, "total": 85}}}

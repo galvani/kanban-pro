@@ -322,6 +322,24 @@ def _comment_preview(body: str, limit: int = 600) -> str:
 #: A ticket key as every other system spells it: `AIR-2915`, `LETU-77`.
 _TICKET_KEY_RE = re.compile(r"\b([A-Z][A-Z0-9]*-\d+)\b")
 
+
+def _jan_minutes() -> dict[str, dict[str, int]] | None:
+    """Jan's time per ticket from verde's worklog service: every day, with the confirmed share
+    beside it, never summed with agent time. None when the service cannot be reached, which the
+    board must show as unknown rather than as no time recorded."""
+    worklog_url = os.environ.get("KANBAN_WORKLOG_URL", "http://127.0.0.1:8786")
+    try:
+        with urllib.request.urlopen(f"{worklog_url}/jan", timeout=2.0) as resp:
+            raw = json.loads(resp.read().decode())
+    except Exception:  # noqa: BLE001 — an unreachable worklog must not break the board
+        return None
+    return {
+        str(k): {"confirmed": int(v.get("confirmed") or 0), "total": int(v.get("total") or 0)}
+        for k, v in raw.items()
+        if isinstance(v, dict)
+    }
+
+
 #: What a query token matching a given field is worth. An id or a ticket key is what you type
 #: when you already KNOW which card you want, so it outranks everything else; a spec hit is the
 #: last resort, because every long card mentions half the vocabulary of its board.
@@ -1085,24 +1103,7 @@ def create_app(
                 report_required_by_assignee[str(role)] = [
                     str(section) for section in required if section
                 ]
-        # JAN'S TIME PER TICKET, from verde's worklog service — every day, with the confirmed
-        # share beside it, and never summed with agent time: an agent may work three cards at
-        # once, a person may not. The service is optional; the board renders without it.
-        jan_minutes: dict[str, dict[str, int]] = {}
-        worklog_url = os.environ.get("KANBAN_WORKLOG_URL", "http://127.0.0.1:8786")
-        try:
-            with urllib.request.urlopen(f"{worklog_url}/jan", timeout=2.0) as resp:
-                raw = json.loads(resp.read().decode())
-            jan_minutes = {
-                str(k): {
-                    "confirmed": int(v.get("confirmed") or 0),
-                    "total": int(v.get("total") or 0),
-                }
-                for k, v in raw.items()
-                if isinstance(v, dict)
-            }
-        except Exception:  # noqa: BLE001 — an unreachable worklog must not break the board
-            jan_minutes = {}
+        jan_minutes = _jan_minutes()
 
         # With keys, "who am I" is the KEY's answer, not the process's — a page told the
         # server's --actor while writing as someone else is a page that lies about attribution.
@@ -1117,7 +1118,8 @@ def create_app(
             "known_assignees": known_assignees,
             "report_required_by_assignee": report_required_by_assignee,
             "report_section_order": report_section_order,
-            "jan_minutes_by_ticket": jan_minutes,
+            "jan_minutes_by_ticket": jan_minutes or {},
+            "jan_minutes_reachable": jan_minutes is not None,
             "dispatch": dispatch,
             "max_retries": max_retries,
             "paused_boards": sorted(projects_core.paused_boards(_registry_rows())),
@@ -1786,6 +1788,13 @@ def create_app(
         if data is None or data.get("not_found"):
             return {"key": key, "unreadable": True}
         return data
+
+    @app.get("/api/jan-minutes")
+    async def jan_minutes_route() -> dict[str, Any]:
+        """Jan's worklog minutes per ticket, re-read on every board refresh and card open: the
+        worklog service may come up after the page loaded."""
+        minutes = await asyncio.to_thread(_jan_minutes)
+        return {"reachable": minutes is not None, "minutes": minutes or {}}
 
     @app.get("/api/boards/{board_id}/spend")
     async def board_spend_route(board_id: str) -> dict[str, BoardSpendRow]:

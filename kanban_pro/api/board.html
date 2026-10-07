@@ -2897,7 +2897,7 @@
 <script>
 /* Push-fed board: one snapshot per board switch, then SSE deltas. No polling timers. */
 let dispatchInfo = { lanes: [], roles: {} };
-let boardId = null, lastBoard = null, activeTab = 'report', lastHas = null, cursor = 0, es = null, refreshTimer = null, reconnectTimer = null, detailRefreshTimer = null, openCardId = null, knownAssignees = [], reportRequiredByAssignee = {}, reportSectionOrder = [], janMinutesByTicket = {}, maxRetries = 5, dragging = false, pendingRefresh = false, allBoards = [], pausedBoards = new Set(), boardMenuAt = -1;
+let boardId = null, lastBoard = null, activeTab = 'report', lastHas = null, cursor = 0, es = null, refreshTimer = null, reconnectTimer = null, detailRefreshTimer = null, openCardId = null, knownAssignees = [], reportRequiredByAssignee = {}, reportSectionOrder = [], janMinutesByTicket = {}, janWorklogReachable = true, maxRetries = 5, dragging = false, pendingRefresh = false, allBoards = [], pausedBoards = new Set(), boardMenuAt = -1;
 /* Boards of suspended or retired projects stay loaded (cards and links name them) but are never offered. */
 const listedBoards = () => allBoards.filter(b => !pausedBoards.has(b.id));
 //: the Situation Room — the card whose full page currently replaces the tasks-view list, its
@@ -3276,8 +3276,17 @@ async function loadMeta() {
   reportRequiredByAssignee = m.report_required_by_assignee || {};
   reportSectionOrder = m.report_section_order || [];
   janMinutesByTicket = m.jan_minutes_by_ticket || {};
+  janWorklogReachable = m.jan_minutes_reachable !== false;
   maxRetries = m.max_retries || 5;
   pausedBoards = new Set(m.paused_boards || []);
+}
+
+async function loadJanMinutes() {
+  try {
+    const r = await api("/api/jan-minutes");
+    janMinutesByTicket = r.minutes || {};
+    janWorklogReachable = r.reachable !== false;
+  } catch { janWorklogReachable = false; }
 }
 
 async function loadBoards() {
@@ -3975,7 +3984,7 @@ function addGhostLane(col) {
 async function refresh() {
   if (!boardId) return;
   if (dragging) { pendingRefresh = true; return; }   // don't reshuffle lanes under an active drag
-  const snap = await api(`/api/boards/${boardId}`);
+  const [snap] = await Promise.all([api(`/api/boards/${boardId}`), loadJanMinutes()]);
   lastBoard = snap.board;          // the dialog needs every lane (incl. flow-illegal ones)
   dashCards = snap.cards;
   payGaps = computePayGaps(snap);
@@ -5878,6 +5887,9 @@ function janTime(card) {
   const tkey = (card.title || "").match(/\b([A-Z][A-Z0-9]+-\d+)\b/);
   const jan = tkey ? janMinutesByTicket[tkey[1]] : null;
   return jan && jan.total > 0 ? jan : null;
+}
+function janNone() {
+  return janWorklogReachable ? "nothing recorded" : "worklog not reachable";
 }
 function janConfirmedLine(jan) {
   return jan.confirmed >= jan.total ? "all confirmed"
@@ -9629,6 +9641,7 @@ async function fetchAndRenderSituationPage(cardId) {
       api(`/api/cards/${cardId}/spend`).catch(() => null),
       api(`/api/cards/${cardId}/why`).catch(() => null),
       api(`/api/cards/${cardId}/jira-time`).catch(() => null),
+      loadJanMinutes(),
     ]);
   } catch (e) {
     if (pageCardId === cardId && host)
@@ -10407,11 +10420,11 @@ function spNumbers(ctx) {
     cells.push(`<div class="sp-numCell"><div class="sp-numLbl">Agent</div><div class="sp-numVal dim">—</div><div class="sp-numSub">no runs recorded</div></div>`);
   }
   const jan = janTime(card);
-  mini.push(["Jan", jan ? fmtDuration(jan.total * 60000) : "—", jan ? janConfirmedLine(jan) : "nothing recorded"]);
+  mini.push(["Jan", jan ? fmtDuration(jan.total * 60000) : "—", jan ? janConfirmedLine(jan) : janNone()]);
   mini.push(spJiraMini(ctx.jira));
   mini.push(spSpendMini(ctx.spend));
   cells.push(`<div class="sp-numCell"><div class="sp-numLbl">Jan</div><div class="sp-numVal${jan ? "" : " dim"}">${jan ? esc(fmtDuration(jan.total * 60000)) : "—"}</div>
-    <div class="sp-numSub">${jan ? esc(janConfirmedLine(jan)) : "nothing recorded on this ticket"}</div></div>`);
+    <div class="sp-numSub">${jan ? esc(janConfirmedLine(jan)) : janWorklogReachable ? "nothing recorded on this ticket" : "worklog not reachable"}</div></div>`);
   cells.push(spJiraCell(ctx.jira));
   cells.push(spSpendCell(ctx.spend));
   const body = detailed ? `<div class="sp-nums">${cells.join("")}</div>`
