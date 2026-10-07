@@ -233,7 +233,7 @@ run every declared check.
 
 ### Finishing a turn (core convenience — not port ops)
 
-`finish_card(card_id, outcome, report?, checks?, next_role?, reason?, board_id?, idempotency_key?)`
+`finish_card(card_id, outcome, report?, checks?, next_role?, reason?, kind?, board_id?, idempotency_key?)`
 
 One call that ends a worker's turn: the work report, the check results, and where the card goes
 next — **validated as a unit, then applied**. Doing it by hand is eight-plus independent writes
@@ -245,7 +245,7 @@ up assigned to the role that just finished it, or moved with a stale assignee.
 
 | `outcome` | Requires | Lands in | Also |
 |---|---|---|---|
-| `handoff` | `next_role`, and it may **not** be the current assignee | `ready` | assignee ← `next_role` |
+| `handoff` | `next_role`, and it may **not** be the current assignee | `ready`, or the lane `kanban_pro.role_lanes` names for `next_role` | assignee ← `next_role` |
 | `continue` | `reason` and a `report` entry from this run; no `next_role` | `ready` | assignee unchanged; `reason` posted as a comment |
 | `done` | every **required** check `passed` | `done` | — |
 | `blocked` | `reason` | `blocked` | blocking `attention.raised` |
@@ -389,6 +389,7 @@ Three board-level policies live in `board.ext` (set at `init_board`, changed wit
 | Key | Values | Meaning |
 |---|---|---|
 | `anonymous_writes` | `"refuse"` (default) / `"allow"` | may a connection with no actor write to this board? `refuse` → every write from an unidentified connection is a `conflict`; reads always work |
+| `kanban_pro.role_lanes` | `{role: column_name}` (default none) | the lane a `finish_card(handoff)` to that role lands in, for a board that dispatches the role from somewhere other than `ready`. A role not listed lands in the outcome's lane |
 | `kanban_pro.outcome_lanes` | `{outcome: column_name}` (default none) | overrides where `finish_card` sends each outcome, for a board whose lanes are not named `ready`/`done`/`blocked`. Unlisted outcomes keep the default |
 | `auto_clear_attention_columns` | `[column_id, …]` (default none) | the resting lanes: arriving there clears the card's attention flag. A `block` flag cannot be raised on a card already resting in one (it would be stranded). Never list a lane where cards WAIT on a human (e.g. `scheduled`) — the move would wipe the flag asking for the decision |
 

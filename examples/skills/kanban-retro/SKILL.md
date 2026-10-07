@@ -332,7 +332,7 @@ Rules for the entries you propose:
 - `delete_column(column_id)` — Delete a column permanently. Refused while live cards sit in it — move/archive first.
 - `delete_comment(comment_id)` — Delete a comment permanently.
 - `delete_relation(relation_id)` — Delete a relation permanently.
-- `finish_card(card_id, outcome, report?, checks?, next_role?, reason?, board_id?, idempotency_key?)` — End your turn on a card in ONE call: report + check results + where it goes next.
+- `finish_card(card_id, outcome, report?, checks?, next_role?, reason?, kind?, board_id?, idempotency_key?)` — End your turn on a card in ONE call: report + check results + where it goes next.
 - `get_board(board_id)` — Get one board (includes its columns and label registry).
 - `get_card(card_id, board_id?, fields?)` — Get one card (works for archived cards too).
 - `heartbeat_claim(card_id, ttl_seconds?, owner?)` — Renew your live lease on a card while still working it. `owner` must match

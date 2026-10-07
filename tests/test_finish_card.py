@@ -15,7 +15,7 @@ import pytest
 from kanban_pro.adapters.memory import MemoryBackend
 from kanban_pro.core import AugmentingBackend, ChangeLog, ClaimStore, RecordingBackend
 from kanban_pro.core.checks import declare_checks
-from kanban_pro.core.finish import OUTCOME_LANES_EXT_KEY, finish_card
+from kanban_pro.core.finish import OUTCOME_LANES_EXT_KEY, ROLE_LANES_EXT_KEY, finish_card
 from kanban_pro.domain import (
     Board,
     Card,
@@ -298,6 +298,55 @@ def test_a_board_may_rename_its_outcome_lanes() -> None:
         )
         out = await finish_card(be, card.id, "handoff", next_role="b")
         assert out.placements[0].column_id == board.columns[0].id
+
+    asyncio.run(go())
+
+
+def test_a_handoff_lands_in_the_lane_the_board_declares_for_the_role() -> None:
+    async def go() -> None:
+        be, _ = _stack()
+        board = await be.create_board(
+            Board(
+                name="B",
+                columns=[
+                    Column(name="ready", category=ColumnCategory.UNSTARTED),
+                    Column(name="review", category=ColumnCategory.STARTED),
+                ],
+                ext={ROLE_LANES_EXT_KEY: {"lab-reviewer": "review"}},
+            )
+        )
+        placement = [Placement(board_id=board.id, column_id=board.columns[0].id)]
+        a = await be.create_card(Card(title="a", assignees=["lab"], placements=placement))
+        b = await be.create_card(Card(title="b", assignees=["lab"], placements=placement))
+        out = await finish_card(be, a.id, "handoff", next_role="lab-reviewer")
+        assert out.placements[0].column_id == board.columns[1].id
+        out = await finish_card(be, b.id, "handoff", next_role="other")
+        assert out.placements[0].column_id == board.columns[0].id
+
+    asyncio.run(go())
+
+
+def test_kind_reaches_the_attention_on_blocked_and_question() -> None:
+    async def go() -> None:
+        for outcome in ("blocked", "question"):
+            be, _ = _stack()
+            _, card = await _seed(be)
+            out = await finish_card(be, card.id, outcome, reason="worktree gone", kind="machinery")
+            assert out.ext["kanban_pro.attention"]["kind"] == "machinery"
+        be, _ = _stack()
+        _, card = await _seed(be)
+        out = await finish_card(be, card.id, "blocked", reason="need a call")
+        assert out.ext["kanban_pro.attention"]["kind"] == "work"
+
+    asyncio.run(go())
+
+
+def test_kind_on_any_other_outcome_is_refused() -> None:
+    async def go() -> None:
+        be, _ = _stack()
+        _, card = await _seed(be)
+        with pytest.raises(Conflict, match="kind is meaningless"):
+            await finish_card(be, card.id, "done", kind="machinery")
 
     asyncio.run(go())
 

@@ -1073,6 +1073,7 @@ async def finish_card(
     checks: list[dict[str, object]] | None = None,
     next_role: str | None = None,
     reason: str | None = None,
+    kind: str | None = None,
     board_id: str | None = None,
     idempotency_key: str | None = None,
 ) -> dict[str, Any]:
@@ -1089,7 +1090,8 @@ async def finish_card(
 
       handoff   passing the work to another role. Requires `next_role`, and it may not be the
                 role you are: handing a card back to yourself makes the dispatcher re-run you.
-                → lane `ready`, assignee `next_role`.
+                → assignee `next_role`; lane `ready`, or the lane the board declares for that role
+                (`ext["kanban_pro.role_lanes"]`).
       continue  this run of YOUR role is over and the next run of the same role picks the card
                 up — for a card planned as several sequential runs. Requires `reason` (what this
                 run did, what the next one starts on; posted as a comment) and a `report` entry
@@ -1099,7 +1101,9 @@ async def finish_card(
       blocked   you cannot proceed and a human must fix something. Requires `reason`.
                 → lane `blocked` + a blocking attention flag.
       question  you need a decision before continuing. Requires `reason`. → same as blocked; the
-                difference is what your reason asks for.
+                difference is what your reason asks for. Optional `kind` (`work` | `machinery`)
+                labels the flag: `machinery` for a fault in the plumbing around you, routed to
+                whoever maintains it rather than to a person. Refused on any other outcome.
 
     `report` is the whole work_report at once: `{"findings": [...], "verdict": {...}}` — list
     sections take a list (upserted by item id), singletons (`about`, `handoff`, `verdict`) take
@@ -1129,6 +1133,7 @@ async def finish_card(
                 checks=checks or (),
                 next_role=next_role,
                 reason=reason,
+                kind=kind,
                 idempotency_key=idempotency_key,
             )
         )
