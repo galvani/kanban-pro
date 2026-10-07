@@ -2022,6 +2022,9 @@
   .sp-secs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 30em), 1fr));
              gap: 22px 40px; font-size: 14.5px; }
   .sp-sec { min-width: 0; }
+  .sp-sec code { overflow-wrap: anywhere; }
+  .sp-numToggle.sp-briefToggle { margin: 4px auto 0 0; }
+  .sp-desc > .sp-secs + .sp-secs { margin-top: 18px; }
   .sp-sec.wide { grid-column: 1 / -1; columns: 2 30em; column-gap: 40px; }
   .sp-sec.wide > :is(h1, h2, h3, .md-tw, .md-code, .md-lead) { column-span: all; }
   .sp-sec :is(.md-p, li) { break-inside: avoid; }
@@ -10347,7 +10350,7 @@ document.addEventListener("click", async ev => {
 });
 
 function spBrief(ctx) {
-  const { card, wr, situation } = ctx;
+  const { card, wr, situation, promote } = ctx;
   const aboutRaw = isReportSectionEmpty(wr.about) ? null : wr.about;
   const aboutText = aboutRaw ? reportText(aboutRaw) : "";
   const aboutFacts = aboutRaw && !aboutText && typeof aboutRaw === "object" ? spAboutFacts(aboutRaw) : "";
@@ -10360,11 +10363,23 @@ function spBrief(ctx) {
   const origBody = split ? desc.slice(split.index + split[0].length).replace(/^\n+/, "") : "";
   const intent = spIntent(card, wr);
   if (!intent && !aboutFacts && !desc) return "";
+  // the TL;DR is what precedes the spec's first `## ` heading (or its first section when it opens
+  // with one); everything after it folds behind the toggle unless Jan opened it
+  const cut = specMd.search(/^##\s/m);
+  const head = cut > 0 ? specMd.slice(0, cut).replace(/\n+$/, "") : cut === 0 ? specMd.split(/^(?=##\s)/m)[0] : specMd;
+  const rest = specMd.slice(head.length).replace(/^\n+/, "");
+  const foldable = !!(rest.trim() || origBody);
+  const full = !foldable || (promote || []).includes("brief") || prefGet(SP_BRIEF_FULL, false);
+  const orig = origBody ? `<details><summary>Original (Jira) — the ticket's text as filed</summary>${md(origBody)}</details>` : "";
   return `<div class="sp-block">
-    ${spHeader("brief", "Brief", compact ? "lede" : "about + full spec, inline")}
+    ${spHeader("brief", "Brief", compact ? "lede" : full ? "TL;DR + full spec" : "TL;DR, full spec folded")}
     ${intent}
     ${aboutText ? "" : aboutFacts}
-    ${!compact && specMd ? `<div class="sp-desc">${spSections(specMd)}${origBody ? `<details><summary>Original (Jira) — the ticket's text as filed</summary>${md(origBody)}</details>` : ""}</div>` : ""}
+    ${!compact && specMd ? `<div class="sp-desc">
+      <div class="sp-secs"><section class="sp-sec wide">${md(head)}</section></div>
+      ${full ? `${rest.trim() ? spSections(rest) : ""}${orig}` : ""}
+      ${foldable ? `<button type="button" class="sp-numToggle sp-briefToggle">${full ? "less ▴" : "full spec ▾"}</button>` : ""}
+    </div>` : ""}
   </div>`;
 }
 
@@ -10439,6 +10454,7 @@ function spNumbers(ctx) {
 }
 
 const SP_NUMBERS_DETAILED = "sp_numbers_detailed";
+const SP_BRIEF_FULL = "sp_brief_full";
 function spJiraMini(j) {
   if (!j || !j.key || j.error || j.unreadable) return ["Jira", "—", j && j.key ? j.key : "no ticket"];
   const logged = Number(j.logged_minutes) || 0, est = Number(j.estimate_minutes) || 0;
@@ -11862,7 +11878,10 @@ function spWireBlockActions(ctx) {
   document.querySelectorAll("#spBlocks [data-spsrole]").forEach(b => {
     b.onclick = () => { spSessionPick = { cardId, role: b.dataset.spsrole }; writeRoute(); fetchAndRenderSituationPage(cardId); };
   });
-  document.querySelectorAll("#spBlocks .sp-numToggle").forEach(b => {
+  document.querySelectorAll("#spBlocks .sp-briefToggle").forEach(b => {
+    b.onclick = () => { prefSet(SP_BRIEF_FULL, !prefGet(SP_BRIEF_FULL, false)); renderSituationPage(); };
+  });
+  document.querySelectorAll("#spBlocks .sp-numToggle:not(.sp-briefToggle)").forEach(b => {
     b.onclick = () => { prefSet(SP_NUMBERS_DETAILED, !prefGet(SP_NUMBERS_DETAILED, false)); renderSituationPage(); };
   });
   const footerCopy = $("spFooterCopy");
