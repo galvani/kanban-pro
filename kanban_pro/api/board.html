@@ -1937,15 +1937,30 @@
   .sp-qid { font-family: var(--mono); font-weight: 700; color: oklch(0.8 0.12 var(--sp-h, 45));
             margin-right: 8px; }
   .sp-qText { margin-bottom: 8px; }
-  .sp-qOpts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
-  .sp-optBtn { font-size: 12.5px; font-weight: 600; padding: 6px 12px; border-radius: 8px; cursor: pointer;
-    border: 1.5px solid oklch(0.6 0.14 45 / 0.6); color: oklch(0.85 0.14 45); background: oklch(0.24 0.03 45 / 0.25); }
-  .sp-optBtn:hover { background: oklch(0.5 0.12 45); color: oklch(0.14 0.02 45); }
+  .sp-qContext { margin: 0 0 12px; padding: 10px 14px; font-size: 13px; max-height: 26em; overflow-y: auto;
+    border-left: 3px solid oklch(0.6 0.12 45 / 0.5); border-radius: 0 8px 8px 0; background: oklch(0.2 0.012 260); }
+  .sp-qOpts { display: grid; gap: 6px; margin-bottom: 10px; }
+  .sp-optBtn { display: grid; grid-template-columns: 2ch minmax(0, 1fr); gap: 10px; width: 100%; text-align: left;
+    padding: 8px 12px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 13px; color: var(--text);
+    border: 1px solid var(--border-hi); background: oklch(0.21 0.01 260); }
+  .sp-optBtn:hover { border-color: oklch(0.62 0.13 45 / 0.8); }
+  .sp-optBtn[aria-pressed="true"] { border-color: oklch(0.74 0.15 45); background: oklch(0.32 0.07 45 / 0.45); }
+  .sp-optN { font-family: var(--mono); font-weight: 700; color: oklch(0.76 0.13 45); }
+  .sp-optMain { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .sp-optThen { color: var(--dim); font-size: 12px; }
+  .sp-qForm { display: flex; flex-direction: column; gap: 6px; }
+  .sp-qForm textarea { font: inherit; font-size: 12.5px; padding: 7px 9px; border-radius: 8px; resize: vertical;
+    border: 1px solid var(--border-hi); background: oklch(0.19 0.01 260); color: var(--text); }
+  .sp-qSendRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .sp-qSendRow .sp-conseq { margin: 0; }
   .sp-qAnswer { display: flex; gap: 8px; margin-bottom: 4px; }
   .sp-qAnswer textarea { flex: 1; font: inherit; font-size: 12.5px; padding: 7px 9px; border-radius: 8px;
     border: 1px solid var(--border-hi); background: oklch(0.19 0.01 260); color: var(--text); resize: vertical; }
-  .sp-answerBtn { flex: none; align-self: flex-start; padding: 7px 12px; border-radius: 8px;
-    font-size: 12px; font-weight: 700; cursor: pointer; border: 0; background: var(--accent); color: #fff; }
+  .sp-answerBtn { flex: none; align-self: flex-start; padding: 7px 14px; border-radius: 8px; max-width: 60%;
+    font-size: 12.5px; font-weight: 700; cursor: pointer; border: 0; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; background: oklch(0.74 0.15 45); color: oklch(0.18 0.03 45); }
+  .sp-answerBtn:hover:not(:disabled) { background: oklch(0.8 0.15 45); }
+  .sp-answerBtn:disabled { background: oklch(0.27 0.01 260); color: var(--dim); cursor: default; }
   .sp-refs { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 10px; }
   .sp-refs h5 { font-size: 10.5px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase;
     color: var(--dim); margin: 0 0 8px; }
@@ -9937,16 +9952,21 @@ function spQuestionHtml(q, condensed) {
   // answer_work_report_question (work_report.py): posts the answer, mirrors it as a comment, and
   // retracts the flag ONLY when it was addressed to a person — verbatim, not a guess
   const conseq = `posts this as the answer to ${q.id || "the question"} · adds it as a comment · clears the flag if it was waiting on you`;
-  const optBtns = opts.map(o => {
+  const optRows = opts.map((o, i) => {
     const label = typeof o === "string" ? o : String((o && o.label) ?? "");
-    return `<button type="button" class="sp-optBtn" data-qid="${esc(q.id)}" data-opt="${esc(label)}" data-conseq="${esc(conseq)}">${esc(label)}</button>`;
+    const then = (o && typeof o === "object" && o.then) ? String(o.then) : "";
+    return `<button type="button" class="sp-optBtn" aria-pressed="false" data-qid="${esc(q.id)}" data-label="${esc(label)}"
+      data-opt="${esc(`option ${i + 1} — ${label}`)}" data-conseq="${esc(conseq)}"><span class="sp-optN">${i + 1}</span>
+      <span class="sp-optMain"><b>${esc(label)}</b>${then ? `<span class="sp-optThen">${esc(then)}</span>` : ""}</span></button>`;
   }).join("");
   return `<div class="sp-q">
     <div class="sp-qText"><span class="sp-qid mono">${esc(q.id || "")}</span>${md(q.question || q.text || "")}</div>
-    ${optBtns ? `<div class="sp-qOpts">${optBtns}</div>` : ""}
-    ${condensed ? "" : `${spConseq(conseq)}<div class="sp-qAnswer">
-      <textarea id="spAns-${esc(q.id)}" rows="2" placeholder="or answer in your own words… (⌘/Ctrl+Enter to send)"></textarea>
-      <button type="button" class="sp-answerBtn" data-qid="${esc(q.id)}" data-conseq="${esc(conseq)}">Answer ${esc(q.id || "")}</button>
+    ${!condensed && q.context ? `<div class="sp-qContext sp-prose">${md(String(q.context))}</div>` : ""}
+    ${optRows ? `<div class="sp-qOpts">${optRows}</div>` : ""}
+    ${condensed ? "" : `<div class="sp-qForm">
+      <textarea id="spAns-${esc(q.id)}" rows="2" placeholder="${opts.length ? "Add a note to your choice, or answer in your own words" : "Your answer"} (⌘/Ctrl+Enter sends)"></textarea>
+      <div class="sp-qSendRow">${spConseq(conseq)}
+        <button type="button" class="sp-answerBtn sp-qSend" data-qid="${esc(q.id)}" disabled>${opts.length ? "Choose an option or write an answer" : "Send answer"}</button></div>
     </div>`}
   </div>`;
 }
@@ -11714,17 +11734,51 @@ function spWireBlockActions(ctx) {
   });
   // every confirm() repeats the SAME sentence the button's own dim consequence line already
   // shows — Jan's complaint was not knowing what a press would do, so the two must never drift
+  const qState = q => {
+    const send = q.querySelector(".sp-qSend");
+    if (!send) return;
+    const sel = q.querySelector(".sp-optBtn[aria-pressed='true']");
+    const note = q.querySelector("textarea").value.trim();
+    send.disabled = !sel && !note;
+    send.textContent = sel ? `Send: ${sel.dataset.label}${note ? " + note" : ""}`
+      : note ? "Send answer" : "Choose an option or write an answer";
+  };
   document.querySelectorAll("#spBlocks .sp-optBtn").forEach(b => {
     b.onclick = () => {
-      if (!confirm(`Answer ${b.dataset.qid} with "${b.dataset.opt}"? — ${b.dataset.conseq}`)) return;
-      spAnswerQuestion(cardId, b.dataset.qid, b.dataset.opt);
+      const q = b.closest(".sp-q");
+      if (!q.querySelector(".sp-qSend")) {   // the condensed form has no note box: a click answers
+        if (!confirm(`Answer ${b.dataset.qid} with "${b.dataset.opt}"? — ${b.dataset.conseq}`)) return;
+        return spAnswerQuestion(cardId, b.dataset.qid, b.dataset.opt);
+      }
+      const on = b.getAttribute("aria-pressed") !== "true";
+      q.querySelectorAll(".sp-optBtn").forEach(x => x.setAttribute("aria-pressed", "false"));
+      b.setAttribute("aria-pressed", String(on));
+      qState(q);
+    };
+  });
+  document.querySelectorAll("#spBlocks .sp-qForm textarea").forEach(ta => {
+    ta.oninput = () => qState(ta.closest(".sp-q"));
+    ta.onkeydown = ev => {
+      if (ev.key !== "Enter" || !(ev.metaKey || ev.ctrlKey)) return;
+      ev.preventDefault();
+      const send = ta.closest(".sp-q").querySelector(".sp-qSend");
+      if (!send.disabled) send.click();
+    };
+  });
+  document.querySelectorAll("#spBlocks .sp-qSend").forEach(b => {
+    b.onclick = () => {
+      const q = b.closest(".sp-q");
+      const sel = q.querySelector(".sp-optBtn[aria-pressed='true']");
+      const note = q.querySelector("textarea").value.trim();
+      const text = sel ? sel.dataset.opt + (note ? `: ${note}` : "") : note;
+      if (text) spAnswerQuestion(cardId, b.dataset.qid, text);
     };
   });
   document.querySelectorAll("#spBlocks .sp-linkCopy").forEach(b => {
     b.onclick = ev => { ev.stopPropagation(); navigator.clipboard.writeText(b.dataset.url).then(() => toast("copied")); };
   });
   wireAttachments($("spBlocks"), spRefresh);
-  document.querySelectorAll("#spBlocks .sp-answerBtn").forEach(b => {
+  document.querySelectorAll("#spBlocks .sp-answerBtn:not(.sp-qSend)").forEach(b => {
     b.onclick = () => {
       const ta = $("spAns-" + b.dataset.qid);
       const text = ta ? ta.value.trim() : "";
