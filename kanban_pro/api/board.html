@@ -1480,13 +1480,16 @@
   .logView { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: #14161a;
              border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-top: 10px;
              max-height: 62vh; overflow-y: auto; white-space: pre-wrap; word-break: break-word; }
-  .logView .le { display: flex; gap: 8px; padding: 3px 0; border-top: 1px solid #20242c; }
+  .logView .le { display: flex; gap: 8px; padding: 1px 0; border-top: 1px solid #20242c; }
   .logView .le:first-child { border-top: 0; }
   /* the clock column. Every line reserves it, stamped or not, so the prose stays on one left edge
      instead of stair-stepping — and the stamps you DO have line up as a readable column. */
   .logView .lets { flex: none; width: 56px; color: var(--dim); font-size: 10.5px;
                    font-variant-numeric: tabular-nums; }
-  .logView .lebody { flex: 1; min-width: 0; }
+  .logView .lebody { flex: 1; min-width: 0; display: grid; grid-template-columns: 11ch minmax(0, 1fr);
+                     column-gap: 8px; align-items: baseline; }
+  .logView .le.meta .lebody { display: block; }
+  .logView .lebody > .role { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; }
   .logView .role { color: var(--dim); font-size: 10px; text-transform: uppercase;
                    letter-spacing: .05em; margin-right: 6px; }
   .logView .le.assistant .role { color: var(--accent); }
@@ -1505,9 +1508,9 @@
   .logView .le.assistant { color: var(--think); }
   .logView .le.summary { color: var(--dim); }
   /* the agent's own prose, rendered as the markdown it is */
-  .logView .lemd { display: inline; }
+  .logView .lemd { display: block; white-space: normal; min-width: 0; }
   .logView .lemd .md-h { margin: 8px 0 2px; color: oklch(0.95 0.01 260); font-size: 12.5px; }
-  .logView .lemd .md-p { margin: 2px 0; }
+  .logView .lemd .md-p { margin: 0; }
   .logView .lemd strong { color: oklch(0.97 0.005 260); }
   .logView .lemd code.md-ic { background: oklch(0.24 0.012 260); color: oklch(0.84 0.07 250); }
   .logView .lemd .md-list { margin: 2px 0; padding-left: 18px; }
@@ -9104,7 +9107,7 @@ function logEntryEl(e) {
   if (e.role === "log") label = { tool_use: "→ call", tool_result: "← result" }[e.kind] || "";
   else label = e.role + (e.kind && e.kind !== "text" && e.kind !== "line" ? "/" + e.kind : "");
   const text = e.text || "";
-  const head = label ? `<span class="role">${esc(label)}</span>` : "";
+  const head = `<span class="role" title="${esc(label)}">${esc(label)}</span>`;
   const clock = `<span class="lets">${esc(logClock(e.ts))}</span>`;
 
   /* Step/token accounting is ONE line and must render as one row. The generic shape below puts
