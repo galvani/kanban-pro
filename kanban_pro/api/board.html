@@ -4004,6 +4004,7 @@ async function refresh() {
   payGaps = computePayGaps(snap);
   cursor = Math.max(cursor, snap.cursor);
   const root = $("board");
+  keepFocusAcross(root);
   root.innerHTML = "";
   const f = filterState();
   root.classList.toggle("tasksView", viewMode === "tasks");
@@ -5038,7 +5039,10 @@ async function expandFar(card, afterEl, depth) {
 
 function scheduleRefresh() {           /* debounce bursts of pushed events */
   clearTimeout(refreshTimer);
-  refreshTimer = setTimeout(refresh, 150);
+  refreshTimer = setTimeout(() => {
+    if (userBusyIn($("board"))) { pendingBoardRender = true; return; }
+    refresh();
+  }, 150);
 }
 
 function scheduleOpenCardRefresh() {    /* keep an already-open detail dialog live */
@@ -5076,7 +5080,30 @@ const typingIn = root => {
   const draft = el.isContentEditable ? el.textContent : el.value;
   return !!(draft || "").trim();
 };
-let pendingDetailRender = false, pendingAttnRender = false;
+/* A selection held inside a live region is the user's too: a rebuild drops it mid-drag. */
+const selectingIn = root => {
+  const sel = getSelection();
+  return !!(root && sel && !sel.isCollapsed && sel.rangeCount && root.contains(sel.anchorNode));
+};
+const userBusyIn = root => typingIn(root) || selectingIn(root);
+/* An empty box a live render is allowed to rebuild still keeps its caret: the same element by
+   id, else by its child-index path under the region's host, which a rebuild leaves in place. */
+function keepFocusAcross(root) {
+  const el = focusedField();
+  if (!el || !root || !root.contains(el)) return;
+  const path = [];
+  for (let n = el; n && n !== root; n = n.parentElement) path.unshift([...n.parentElement.children].indexOf(n));
+  const { id, tagName } = el, start = el.selectionStart, end = el.selectionEnd;
+  queueMicrotask(() => {
+    if (document.activeElement && document.activeElement !== document.body) return;
+    let target = id ? document.getElementById(id) : root;
+    if (!id) for (const i of path) target = target && target.children[i];
+    if (!target || target.tagName !== tagName || !root.contains(target)) return;
+    target.focus({ preventScroll: true });
+    try { if (start != null) target.setSelectionRange(start, end); } catch {}
+  });
+}
+let pendingDetailRender = false, pendingAttnRender = false, pendingBoardRender = false, pendingPageRender = false;
 
 /* Clicking Answer BLURS the box, and blur is what releases the deferred render — so without this
    the panel could be rebuilt between mousedown and click, deleting the very button under the
@@ -5090,18 +5117,30 @@ document.addEventListener("pointerup", () => {
 
 function flushDeferredRenders() {
   if (pointerHeld) return;                   // a press is mid-flight — it owns the DOM until it lands
-  if (pendingDetailRender && !typingIn($("cardDlg"))) {
+  if (pendingDetailRender && !userBusyIn($("cardDlg"))) {
     pendingDetailRender = false;
     if (openCardId) openCard(openCardId);
   }
-  if (pendingAttnRender && !typingIn($("dashAttn"))) {
+  if (pendingAttnRender && !userBusyIn($("dashAttn"))) {
     pendingAttnRender = false;
     renderAttnRail();
+  }
+  if (pendingBoardRender && !userBusyIn($("board"))) {
+    pendingBoardRender = false;
+    refresh();
+  }
+  if (pendingPageRender && !userBusyIn($("spPage"))) {
+    pendingPageRender = false;
+    spRefresh();
   }
 }
 /* focusout fires BEFORE the next element takes focus, so settle on a macrotask — tabbing from the
    answer box to the reply box next to it must not read as "the user stopped typing". */
 document.addEventListener("focusout", () => setTimeout(flushDeferredRenders, 0));
+document.addEventListener("selectionchange", () => {
+  if (pendingBoardRender || pendingPageRender || pendingDetailRender || pendingAttnRender)
+    setTimeout(flushDeferredRenders, 0);
+});
 
 function connect() {
   /* A live/connecting stream is fine; a CLOSED one (e.g. died silently on sleep,
@@ -6852,7 +6891,7 @@ async function openCard(id, opts = {}) {
   if (editing && editing.cardId === id) return;
   // ...and so does a caret in an answer/reply box, which is an editor by any other name. Only a
   // PUSHED render defers; an explicit one (a click, a save) is the user asking for fresh truth.
-  if (opts.live && typingIn($("cardDlg"))) { pendingDetailRender = true; return; }
+  if (opts.live && userBusyIn($("cardDlg"))) { pendingDetailRender = true; return; }
   openCardId = id;
   // a `tab=` in the route is as explicit as a click — the dashboard's ACTIVE RUNS deep-links
   // straight into a session log, and that must survive the card's own event stream
@@ -6869,6 +6908,7 @@ async function openCard(id, opts = {}) {
     // claim/release pairs in the activity window — see deriveWorkSpan
     api(`/api/cards/${id}/sessions`).catch(() => []),
   ]);
+  if (opts.live && userBusyIn($("cardDlg"))) { pendingDetailRender = true; return; }
   // must precede any render of the work report. An empty map (old server / no changelog) means no
   // stamps anywhere — the honest degrade, and the same shape as "this card has no events yet".
   reportTimes = new Map(Object.entries(times));
@@ -7399,7 +7439,8 @@ function paintAttnHead() {
 function renderAttnRail() {
   const host = $("dashAttn");
   // a reply half-typed into one of these cards outranks a fresher rail — see typingIn
-  if (typingIn(host)) { pendingAttnRender = true; return; }
+  if (userBusyIn(host)) { pendingAttnRender = true; return; }
+  keepFocusAcross(host);
   const items = attentionCards();
   paintAttnHead();
   /* The whole section goes away when nothing is flagged, rather than standing there saying
@@ -9650,7 +9691,9 @@ function scheduleSituationPageRefresh() {
   if (!pageCardId) return;
   clearTimeout(spPageRefreshTimer);
   spPageRefreshTimer = setTimeout(() => {
-    if (pageCardId && !typingIn($("spPage"))) fetchAndRenderSituationPage(pageCardId);
+    if (!pageCardId) return;
+    if (userBusyIn($("spPage"))) { pendingPageRender = true; return; }
+    fetchAndRenderSituationPage(pageCardId, { live: true });
   }, 150);
 }
 //: after any action (answer/move/clear/retry/comment) — the spec's "re-fetch and re-render in place"
@@ -9658,7 +9701,7 @@ function spRefresh() { if (pageCardId) fetchAndRenderSituationPage(pageCardId); 
 
 /* Fetches exactly the 5 requests openCard() already fires, plus (only when the derived situation
    is "running") a session-log tail for the Live block — a static snapshot, no polling, per spec. */
-async function fetchAndRenderSituationPage(cardId) {
+async function fetchAndRenderSituationPage(cardId, opts = {}) {
   const host = $("spPage");
   if (host && !spData) host.innerHTML = `<div class="sp-wrap"><p class="sp-numSub" style="padding:40px 0">loading…</p></div>`;
   let d, trans, activity, times, sessions, spend, why, jira;
@@ -9700,8 +9743,10 @@ async function fetchAndRenderSituationPage(cardId) {
   if (pageCardId !== cardId) return;
   const family = await spFetchFamily(cardId);
   if (pageCardId !== cardId) return;
+  if (opts.live && userBusyIn(host)) { pendingPageRender = true; return; }
   spData = { card, claim, trans, activity: activity || [], sessions: sessions || [],
              relations: d.relations || [], comments: d.comments || [], logTail, live, family, spend, why, jira };
+  keepFocusAcross(host);
   renderSituationPage();
   if (live && live.live && logEof >= 0) spStartLiveTail(cardId, live.role, logEof);
 }
