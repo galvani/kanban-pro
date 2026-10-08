@@ -3995,7 +3995,7 @@ function addGhostLane(col) {
   board.insertBefore(el, after || null);
 }
 
-async function refresh() {
+async function refresh(opts = {}) {
   if (!boardId) return;
   if (dragging) { pendingRefresh = true; return; }   // don't reshuffle lanes under an active drag
   const [snap] = await Promise.all([api(`/api/boards/${boardId}`), loadJanMinutes()]);
@@ -4004,6 +4004,7 @@ async function refresh() {
   payGaps = computePayGaps(snap);
   cursor = Math.max(cursor, snap.cursor);
   const root = $("board");
+  if (opts.live && userBusyIn(root)) { pendingBoardRender = true; return; }
   keepFocusAcross(root);
   root.innerHTML = "";
   const f = filterState();
@@ -5041,7 +5042,7 @@ function scheduleRefresh() {           /* debounce bursts of pushed events */
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(() => {
     if (userBusyIn($("board"))) { pendingBoardRender = true; return; }
-    refresh();
+    refresh({ live: true });
   }, 150);
 }
 
@@ -5080,25 +5081,38 @@ const typingIn = root => {
   const draft = el.isContentEditable ? el.textContent : el.value;
   return !!(draft || "").trim();
 };
-/* A selection held inside a live region is the user's too: a rebuild drops it mid-drag. */
+/* A selection held inside a live region is the user's too: a rebuild drops it mid-drag. It holds
+   only while fresh — a selection left behind after a copy must not freeze a region for good. */
+let lastSelectAt = 0;
+document.addEventListener("selectionchange", () => { lastSelectAt = Date.now(); });
 const selectingIn = root => {
   const sel = getSelection();
-  return !!(root && sel && !sel.isCollapsed && sel.rangeCount && root.contains(sel.anchorNode));
+  return !!(root && sel && !sel.isCollapsed && sel.rangeCount && root.contains(sel.anchorNode))
+    && Date.now() - lastSelectAt < 15000;
 };
 const userBusyIn = root => typingIn(root) || selectingIn(root);
-/* An empty box a live render is allowed to rebuild still keeps its caret: the same element by
-   id, else by its child-index path under the region's host, which a rebuild leaves in place. */
+/* An empty box a live render is allowed to rebuild still keeps its caret — but only when it can
+   be found again by identity: the nearest ancestor carrying an id or a card/question key, then
+   the same path under it. A list reorders, so a bare position could land in another card's box. */
+const FOCUS_KEYS = ["data-key", "data-id", "data-qid", "data-request", "data-card-id"];
 function keepFocusAcross(root) {
   const el = focusedField();
   if (!el || !root || !root.contains(el)) return;
   const path = [];
-  for (let n = el; n && n !== root; n = n.parentElement) path.unshift([...n.parentElement.children].indexOf(n));
-  const { id, tagName } = el, start = el.selectionStart, end = el.selectionEnd;
+  let anchor = el, sel = null;
+  for (; anchor && anchor !== root; anchor = anchor.parentElement) {
+    if (anchor.id) { sel = `#${CSS.escape(anchor.id)}`; break; }
+    const attr = FOCUS_KEYS.find(a => anchor.hasAttribute(a));
+    if (attr) { sel = `[${attr}="${CSS.escape(anchor.getAttribute(attr))}"]`; break; }
+    path.unshift([...anchor.parentElement.children].indexOf(anchor));
+  }
+  if (!sel) return;
+  const { tagName } = el, start = el.selectionStart, end = el.selectionEnd;
   queueMicrotask(() => {
     if (document.activeElement && document.activeElement !== document.body) return;
-    let target = id ? document.getElementById(id) : root;
-    if (!id) for (const i of path) target = target && target.children[i];
-    if (!target || target.tagName !== tagName || !root.contains(target)) return;
+    let target = root.querySelector(sel);
+    for (const i of path) target = target && target.children[i];
+    if (!target || target.tagName !== tagName) return;
     target.focus({ preventScroll: true });
     try { if (start != null) target.setSelectionRange(start, end); } catch {}
   });
@@ -5127,7 +5141,7 @@ function flushDeferredRenders() {
   }
   if (pendingBoardRender && !userBusyIn($("board"))) {
     pendingBoardRender = false;
-    refresh();
+    refresh({ live: true });
   }
   if (pendingPageRender && !userBusyIn($("spPage"))) {
     pendingPageRender = false;
@@ -5138,6 +5152,7 @@ function flushDeferredRenders() {
    answer box to the reply box next to it must not read as "the user stopped typing". */
 document.addEventListener("focusout", () => setTimeout(flushDeferredRenders, 0));
 document.addEventListener("selectionchange", () => {
+  if (focusedField()) return;                // a box being edited flushes on focusout, not mid-edit
   if (pendingBoardRender || pendingPageRender || pendingDetailRender || pendingAttnRender)
     setTimeout(flushDeferredRenders, 0);
 });
@@ -7466,6 +7481,7 @@ function renderAttnRail() {
     }
     const el = document.createElement("div");
     el.className = q ? "attnCard asked" : "attnCard";
+    el.dataset.key = `attn-${card.id}`;
     el.style.setProperty("--sev-h", st.hue);
     el.innerHTML = `
       <div class="row">
