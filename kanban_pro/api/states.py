@@ -100,6 +100,13 @@ def _open_question_to_jan(card: Card) -> str:
     return ""
 
 
+_NEXT_STEP_RANK = {
+    s: i for i, s in enumerate(
+        ("needs_you", "working", "queued", "sent_back", "plumbing", "on_test",
+         "waiting_person", "waiting_card", "stuck", "not_started"))
+}
+
+
 class StateContext:
     """Caches boards and cards across one request, so a board of cards costs one pass."""
 
@@ -201,9 +208,11 @@ class StateContext:
                 continue
             if (n := await self.neighbour(other)) is not None:
                 target.append(n)
+        twins: list[str] = []
         if key := tracker_key(card):
-            for other in await self.ticket_work(key):
-                if other != card.id and not any(n.id == other for n in children):
+            twins = [o for o in await self.ticket_work(key) if o != card.id]
+            for other in twins:
+                if not any(n.id == other for n in children):
                     if (n := await self.neighbour(other)) is not None:
                         children.append(n)
         claim = self._live.get(card.id)
@@ -217,8 +226,28 @@ class StateContext:
             why=read_why(card),
             dispatch_lanes=self._dispatch,
         )
+        if twins and (lead := await self._next_step(twins)) is not None:
+            other, said = lead
+            state = {**said, "sentence": f"On {other.title or other.id}: {said['sentence']}",
+                     "note": state["note"]}
         card.ext[STATE_EXT_KEY] = state
         return dict(state)
+
+    async def _next_step(self, ids: list[str]) -> tuple[Card, dict[str, Any]] | None:
+        """The native card for a tracker ticket that holds its next step — one that needs Jan
+        first, then one working, then queued; a finished card never."""
+        best: tuple[int, Card, dict[str, Any]] | None = None
+        for cid in ids:
+            other = await self.card(cid)
+            if other is None or other.archived:
+                continue
+            said = other.ext.get(STATE_EXT_KEY) if isinstance(other.ext, dict) else None
+            if not isinstance(said, dict):
+                said = await self.stamp(other)
+            rank = _NEXT_STEP_RANK.get(str(said.get("state")), len(_NEXT_STEP_RANK))
+            if said.get("state") != "done" and (best is None or rank < best[0]):
+                best = (rank, other, said)
+        return (best[1], best[2]) if best else None
 
     async def stamp_board(self, board: Board, cards: list[Card]) -> None:
         self.know(cards, board)

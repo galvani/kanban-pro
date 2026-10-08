@@ -1206,7 +1206,8 @@ async def _tracker_cards_tree() -> None:
     col = board.columns[0].id
     assert col == "vlm:ready", "native boards prefix their column ids, as the adapter does"
     ticket = await backend.create_card(Card(
-        title="VLM-7: t", ext={"jira": {"key": "VLM-7"}},
+        title="VLM-7: t", ext={"jira": {"key": "VLM-7"}, "work_report": {"questions": [
+            {"id": "q1", "text": "Close it?", "for_actor": "human:jan", **ASK}]}},
         placements=[Placement(board_id=board.id, column_id=col)]))
     build = await backend.create_card(Card(
         title="[BUILD] VLM-7", placements=[Placement(board_id=board.id, column_id=col)]))
@@ -1233,6 +1234,8 @@ async def _tracker_cards_tree() -> None:
     assert {ticket.id, build.id} <= ids and other.id not in ids
     assert {("VLM-7", ticket.id), (ticket.id, build.id)} <= {
         (e["parent"], e["child"]) for e in tree["edges"]}
+    lead = next(n["card"]["ext"]["_state"] for n in tree["nodes"] if n["card"]["id"] == "VLM-7")
+    assert lead["state"] == "needs_you" and lead["sentence"].startswith("On VLM-7: t: ")
 
 
 def test_prefs_round_trip() -> None:
