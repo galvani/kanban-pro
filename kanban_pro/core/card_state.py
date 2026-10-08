@@ -319,7 +319,53 @@ def _waiting_sentence(on: str, since: tuple[str, int], what: str) -> str:
     return f"{head}{tail}{chase}"
 
 
-def card_state(
+def _awaited(cond: Mapping[str, Any]) -> tuple[str, str]:
+    """(what a wait condition waits for, in words; who it waits on)."""
+    kind = str(cond.get("type") or "")
+    if kind == "ticket_commented":
+        by = str(cond.get("by") or "")
+        return (f"a comment{' by ' + by if by else ''} on {cond.get('ticket')}", by or "nobody")
+    if kind == "ticket_status":
+        return (f"{cond.get('ticket')} to reach {cond.get('category')}", "nobody")
+    if kind == "mr_merged":
+        return (f"MR !{cond.get('iid')} in {cond.get('project')} to merge", "nobody")
+    if kind == "card_in_lane":
+        card = str(cond.get("card") or "nobody")
+        return (f"{card} to reach {cond.get('lane')}", card)
+    if kind == "check_passed":
+        return (f"check {cond.get('key')} on {cond.get('card')}", str(cond.get("card") or "nobody"))
+    if kind == "question_answered":
+        return (f"an answer to {cond.get('question')} on {cond.get('card')}", "nobody")
+    if kind == "commit_landed":
+        return (f"{cond.get('card')}'s commit to land", "nobody")
+    return (kind.replace("_", " ") or "an outside event", "nobody")
+
+
+def card_state(card: Card, board: Board | None, **kw: Any) -> CardState:
+    """The card's one state; see `_card_state`. Stuck yields to an open wait."""
+    got = _card_state(card, board, **kw)
+    return _waiting_instead(card, got) if got["state"] == "stuck" else got
+
+
+def _waiting_instead(card: Card, stuck: CardState) -> CardState:
+    """A card the board would call stuck is waiting while it carries an open wait: the wait
+    is what carries it, and its note (or its conditions, in words) says on what."""
+    waiting = open_waits(card)
+    if not waiting:
+        return stuck
+    first = waiting[0]
+    conds = [c for c in first.get("for") or [] if isinstance(c, Mapping)]
+    pairs = [_awaited(c) for c in conds]
+    said = str(first.get("note") or "").strip() or " and ".join(p[0] for p in pairs) or (
+        "an open wait carries this card")
+    who = next((p[1] for p in pairs if p[1] != "nobody"), "nobody")
+    until = str(first.get("deadline") or "")[:10]
+    sentence = said if said.lower().startswith("waiting") else f"Waiting on {said}"
+    return _out("waiting_person", sentence + (f" (until {until})." if until else "."), who,
+                stuck["note"])
+
+
+def _card_state(
     card: Card,
     board: Board | None,
     *,
@@ -687,16 +733,6 @@ def card_state(
             note,
         )
     if key == "parked":
-        if waiting := open_waits(card):
-            first = waiting[0]
-            said = str(first.get("note") or "").strip() or "an open wait carries this card"
-            until = str(first.get("deadline") or "")[:10]
-            return _out(
-                "waiting_person",
-                f"Waiting: {said}" + (f" (until {until})" if until else ""),
-                "nobody",
-                note,
-            )
         return _out(
             "stuck",
             "Stuck: parked and nothing carries the work. Move it to ready or close it.",

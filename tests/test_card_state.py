@@ -207,7 +207,21 @@ def test_a_parked_card_with_an_open_wait_says_what_it_waits_for() -> None:
             "note": "our fix must reach the customer's main", "for": [], "then": {}}
     got = _state(_card("parked", ext={"kanban_pro.waits": [wait]}))
     assert got["state"] == "waiting_person"
-    assert got["sentence"] == "Waiting: our fix must reach the customer's main (until 2026-11-07)"
+    assert got["sentence"] == "Waiting on our fix must reach the customer's main (until 2026-11-07)."
+
+
+def test_an_approved_estimate_waiting_on_another_persons_comment_is_waiting() -> None:
+    """VLM-128's build card sat in `estimate` with Jan's approval in and a wait on the ticket
+    author's reply; the board called it stuck because Jan's approval was all it looked at."""
+    wait = {"id": "w-1", "state": "open", "deadline": "2026-10-22T10:00:00Z", "then": {},
+            "for": [{"type": "ticket_commented", "ticket": "VLM-128", "by": "Michal Roth"}]}
+    approved = {"key": "estimate-approved", "text": "t", "status": "passed"}
+    card = _card("estimate", ext={"kanban_pro.waits": [wait]}, checks=[approved])
+    plain = _state(_card("estimate", checks=[approved]))
+    got = _state(card)
+    assert plain["state"] == "stuck", "the case this covers is one the board calls stuck"
+    assert (got["state"], got["who"]) == ("waiting_person", "Michal Roth")
+    assert got["sentence"] == "Waiting on a comment by Michal Roth on VLM-128 (until 2026-10-22)."
 
 
 def test_a_parked_card_whose_waits_are_all_resolved_is_still_stuck() -> None:
