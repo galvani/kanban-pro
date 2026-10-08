@@ -228,8 +228,10 @@ class StateContext:
         )
         if twins and (lead := await self._next_step(twins)) is not None:
             other, said = lead
+            # No `action`: the page resolves it against THIS card's questions and drafts, and an
+            # answer given here would land on the wrong card.
             state = {**said, "sentence": f"On {other.title or other.id}: {said['sentence']}",
-                     "note": state["note"]}
+                     "note": state["note"], "action": None}
         card.ext[STATE_EXT_KEY] = state
         return dict(state)
 

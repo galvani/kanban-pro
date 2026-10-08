@@ -1236,6 +1236,7 @@ async def _tracker_cards_tree() -> None:
         (e["parent"], e["child"]) for e in tree["edges"]}
     lead = next(n["card"]["ext"]["_state"] for n in tree["nodes"] if n["card"]["id"] == "VLM-7")
     assert lead["state"] == "needs_you" and lead["sentence"].startswith("On VLM-7: t: ")
+    assert lead["action"] is None, "a button from another card would answer on this one"
 
 
 def test_prefs_round_trip() -> None:
