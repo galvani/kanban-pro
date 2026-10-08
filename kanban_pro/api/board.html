@@ -3995,7 +3995,8 @@ function addGhostLane(col) {
   board.insertBefore(el, after || null);
 }
 
-async function refresh(opts = {}) {
+async function refresh(opts) {
+  const live = !!(opts && opts.live);
   if (!boardId) return;
   if (dragging) { pendingRefresh = true; return; }   // don't reshuffle lanes under an active drag
   const [snap] = await Promise.all([api(`/api/boards/${boardId}`), loadJanMinutes()]);
@@ -4004,7 +4005,7 @@ async function refresh(opts = {}) {
   payGaps = computePayGaps(snap);
   cursor = Math.max(cursor, snap.cursor);
   const root = $("board");
-  if (opts.live && userBusyIn(root)) { pendingBoardRender = true; return; }
+  if (live && userBusyIn(root)) { pendingBoardRender = true; return; }
   keepFocusAcross(root);
   root.innerHTML = "";
   const f = filterState();
