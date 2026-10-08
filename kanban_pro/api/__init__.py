@@ -62,6 +62,7 @@ from kanban_pro.core import attachments as attachments_core
 from kanban_pro.core import projects as projects_core
 from kanban_pro.core import worklog as worklog_core
 from kanban_pro.core import worklog_jira
+from kanban_pro.core.card_state import tracker_key
 from kanban_pro.core.checks import record_check_result
 from kanban_pro.core.recording import ATTENTION_EXT_KEY, ATTENTION_HELD_EXT_KEY
 from kanban_pro.core.spend import BoardSpendRow, CardSpend, board_spend, card_spend_with_progress
@@ -859,6 +860,7 @@ class BoardSnapshot(BaseModel):
     cursor: int  # change-log position AT snapshot time — SSE resumes from here
 
 
+
 def create_app(
     backend: core.CoreBackend | None = None,
     profile: str | None = None,
@@ -1550,6 +1552,18 @@ def create_app(
         edges: set[tuple[str, str]] = set()
         related: list[dict[str, object]] = []
         queue = [card_id]
+        # A tracker card (a Jira issue on a routed board) has no relations of its own: the
+        # work on that ticket lives on native cards that carry its key. They join its tree
+        # as its children, so the page reads their MR and state instead of "no MR yet".
+        try:
+            root = await be.get_card(card_id)
+        except KanbanError:
+            root = None
+        if root is not None and (key := tracker_key(root)):
+            for twin in await states.ticket_work(key):
+                if twin != card_id:
+                    edges.add((card_id, twin))
+                    queue.append(twin)
         while queue and len(nodes) < _TREE_MAX_NODES:
             cid = queue.pop(0)
             if cid in nodes:

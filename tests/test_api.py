@@ -1188,6 +1188,53 @@ async def _card_tree_spans_both_parents_and_lists_related() -> None:
         assert lane["name"] == board.columns[0].name
 
 
+def test_a_tracker_cards_tree_carries_the_native_work_on_its_ticket() -> None:
+    """VLM-126 on the Jira-routed board said "no MR yet" while MR !128 sat green on the build
+    card under verde's own VLM-126 card: nothing joined the two."""
+    asyncio.run(_tracker_cards_tree())
+
+
+async def _tracker_cards_tree() -> None:
+    from kanban_pro.core.card_state import tracker_key
+    from kanban_pro.domain import Relation
+    from kanban_pro.domain import RelationKind as RK
+
+    backend = _stack()
+    board = await backend.create_board(
+        Board(id="vlm", name="VLM", columns=[Column(id="vlm:ready", name="ready")])
+    )
+    col = board.columns[0].id
+    assert col == "vlm:ready", "native boards prefix their column ids, as the adapter does"
+    ticket = await backend.create_card(Card(
+        title="VLM-7: t", ext={"jira": {"key": "VLM-7"}},
+        placements=[Placement(board_id=board.id, column_id=col)]))
+    build = await backend.create_card(Card(
+        title="[BUILD] VLM-7", placements=[Placement(board_id=board.id, column_id=col)]))
+    other = await backend.create_card(Card(
+        title="VLM-8: t", ext={"jira": {"key": "VLM-8"}},
+        placements=[Placement(board_id=board.id, column_id=col)]))
+    await backend.add_relation(Relation(kind=RK.PARENT, from_card=ticket.id, to_card=build.id))
+
+    jira = Card(id="VLM-7", title="t", ext={"jira": {"status_name": "In Progress"}},
+                placements=[Placement(board_id="VLM", column_id="3")])
+    assert tracker_key(jira) == "VLM-7"
+    assert tracker_key(ticket) == "", "a native card is not a tracker card"
+
+    from kanban_pro.api import create_app  # noqa: F401 — the endpoint under test
+    real_get = backend.get_card
+
+    async def get_card(cid: str) -> Card:
+        return jira if cid == "VLM-7" else await real_get(cid)
+
+    backend.get_card = get_card  # type: ignore[method-assign]
+    async with _client(backend) as client:
+        tree = (await client.get("/api/cards/VLM-7/tree")).json()
+    ids = {n["card"]["id"] for n in tree["nodes"]}
+    assert {ticket.id, build.id} <= ids and other.id not in ids
+    assert {("VLM-7", ticket.id), (ticket.id, build.id)} <= {
+        (e["parent"], e["child"]) for e in tree["edges"]}
+
+
 def test_prefs_round_trip() -> None:
     asyncio.run(_prefs_round_trip())
 

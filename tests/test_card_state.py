@@ -207,7 +207,8 @@ def test_a_parked_card_with_an_open_wait_says_what_it_waits_for() -> None:
             "note": "our fix must reach the customer's main", "for": [], "then": {}}
     got = _state(_card("parked", ext={"kanban_pro.waits": [wait]}))
     assert got["state"] == "waiting_person"
-    assert got["sentence"] == "Waiting on our fix must reach the customer's main (until 2026-11-07)."
+    assert got["sentence"] == (
+        "Waiting on our fix must reach the customer's main (until 2026-11-07).")
 
 
 def test_an_approved_estimate_waiting_on_another_persons_comment_is_waiting() -> None:
@@ -222,6 +223,21 @@ def test_an_approved_estimate_waiting_on_another_persons_comment_is_waiting() ->
     assert plain["state"] == "stuck", "the case this covers is one the board calls stuck"
     assert (got["state"], got["who"]) == ("waiting_person", "Michal Roth")
     assert got["sentence"] == "Waiting on a comment by Michal Roth on VLM-128 (until 2026-10-22)."
+
+
+def test_a_tracker_card_with_native_work_under_it_names_that_work() -> None:
+    """VLM-126 on the Jira board said "Nothing runs here" while its build waited on Jan's merge."""
+    board = Board(id="VLM", name="VLM (Jira)", columns=[Column(id="3", name="In Progress",
+                                                               category="started")])
+    jira = Card(id="VLM-126", title="t", placements=[Placement(board_id="VLM", column_id="3")],
+                assignees=["Jan Kozák"], updated_at=NOW - timedelta(hours=1))
+    kid = Neighbour(id="pzne3ccm", title="VLM-126: worker", lane="blocked", lane_key="blocked",
+                    category="started")
+    got = card_state(jira, board, children=[kid], now=NOW)
+    assert (got["state"], got["who"]) == ("waiting_card", "pzne3ccm")
+    assert got["sentence"] == "VLM-126: worker carries this work (in blocked)."
+    alone = card_state(jira, board, now=NOW)
+    assert alone["sentence"].endswith("Nothing runs here.")
 
 
 def test_a_parked_card_whose_waits_are_all_resolved_is_still_stuck() -> None:

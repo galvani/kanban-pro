@@ -319,6 +319,16 @@ def _waiting_sentence(on: str, since: tuple[str, int], what: str) -> str:
     return f"{head}{tail}{chase}"
 
 
+def tracker_key(card: Card) -> str:
+    """The ticket key of a card that mirrors a tracker issue (its column carries no board
+    prefix), else ''. The issue's key is its `ext.jira.key`, or the card id itself."""
+    place = card.placements[0] if card.placements else None
+    if place is None or not place.column_id or place.column_id.startswith(f"{place.board_id}:"):
+        return ""
+    jira = card.ext.get("jira") if isinstance(card.ext, dict) else None
+    return str((jira.get("key") if isinstance(jira, dict) else None) or card.id)
+
+
 def _awaited(cond: Mapping[str, Any]) -> tuple[str, str]:
     """(what a wait condition waits for, in words; who it waits on)."""
     kind = str(cond.get("type") or "")
@@ -556,6 +566,15 @@ def _card_state(
             "waiting_person",
             _waiting_sentence(on, _since(card.updated_at, now), "their approval of the estimate"),
             on,
+            note,
+        )
+    tracked_work = [c for c in children if not c.closed] if tracker else []
+    if tracked_work:
+        first = tracked_work[0]
+        return _out(
+            "waiting_card",
+            f"{first.title or first.id} carries this work (in {first.lane or 'its lane'}).",
+            first.id,
             note,
         )
     if tracker and category == ColumnCategory.STARTED.value:

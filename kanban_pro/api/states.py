@@ -13,7 +13,13 @@ from pathlib import Path
 from typing import Any
 
 from kanban_pro import core
-from kanban_pro.core.card_state import Neighbour, card_state, lane_key, placement_on
+from kanban_pro.core.card_state import (
+    Neighbour,
+    card_state,
+    lane_key,
+    placement_on,
+    tracker_key,
+)
 from kanban_pro.core.work import Claim
 from kanban_pro.domain import Board, Card, Relation, RelationKind
 from kanban_pro.ports import KanbanError, NotFound
@@ -103,6 +109,7 @@ class StateContext:
         self._boards: dict[str, Board | None] = {}
         self._cards: dict[str, Card | None] = {}
         self._dispatch = dispatch_lanes()
+        self._by_ticket: dict[str, list[str]] | None = None
 
     def know(self, cards: list[Card], board: Board | None = None) -> None:
         for c in cards:
@@ -142,6 +149,26 @@ class StateContext:
             asks_jan=_open_question_to_jan(other),
         )
 
+    async def ticket_work(self, key: str) -> list[str]:
+        """Ids of the native cards carrying `ext.jira.key == key`, indexed once per request."""
+        if self._by_ticket is None:
+            self._by_ticket = {}
+            for board in await self._be.list_boards():
+                if not board.columns or any(
+                    not c.id.startswith(f"{board.id}:") for c in board.columns
+                ):
+                    continue
+                try:
+                    cards = await self._be.list_cards(board.id)
+                except KanbanError:
+                    continue
+                for c in cards:
+                    jira = c.ext.get("jira") if isinstance(c.ext, dict) else None
+                    if isinstance(jira, dict) and jira.get("key"):
+                        self._by_ticket.setdefault(str(jira["key"]), []).append(c.id)
+                        self._cards.setdefault(c.id, c)
+        return self._by_ticket.get(key, [])
+
     async def relations(self, card: Card, bulk: list[Relation] | None) -> list[Relation]:
         if bulk is not None:
             return [r for r in bulk if card.id in (r.from_card, r.to_card)]
@@ -174,6 +201,11 @@ class StateContext:
                 continue
             if (n := await self.neighbour(other)) is not None:
                 target.append(n)
+        if key := tracker_key(card):
+            for other in await self.ticket_work(key):
+                if other != card.id and not any(n.id == other for n in children):
+                    if (n := await self.neighbour(other)) is not None:
+                        children.append(n)
         claim = self._live.get(card.id)
         state = card_state(
             card,
