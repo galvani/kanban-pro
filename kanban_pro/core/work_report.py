@@ -529,6 +529,33 @@ def _stamp_intent(item: Mapping[str, object], card: Card, actor: str | None) -> 
     return out
 
 
+def _refuse_overwriting_a_human_answer(
+    report: Mapping[str, object], item: Mapping[str, object], op: str, actor: str
+) -> None:
+    """A person's answer is the only one the wake acts on; an agent re-filing it in its own
+    name turns it into an answer nobody acts on."""
+    if actor.startswith("human:"):
+        return
+    rows = report.get("questions")
+    item_id = _item_id(item)
+    old = (
+        next((r for r in rows or [] if isinstance(r, dict) and r.get("id") == item_id), None)
+        if isinstance(rows, list)
+        else None
+    )
+    if not old or not str(old.get("answered_by") or "").startswith("human:"):
+        return
+    if op == "remove" or any(
+        k in item and str(item.get(k) or "") != str(old.get(k) or "")
+        for k in ("answer", "answered_by", "status")
+    ):
+        raise Conflict(
+            f"question {item_id!r} was answered by {old['answered_by']} "
+            f"({str(old.get('answer') or '').strip()!r}); an agent may not re-answer, re-attribute "
+            "or remove it. Act on that answer, or ask a new question with a new id"
+        )
+
+
 async def record_work_report(
     backend: KanbanBackend,
     card_id: str,
@@ -549,6 +576,8 @@ async def record_work_report(
     report = _migrate_report(_normalise_report(card.ext.get(WORK_REPORT_EXT_KEY)))
     if normalise_section(section) == "intent" and op != "remove":
         item = _stamp_intent(item, card, rec.actor if rec else None)
+    if normalise_section(section) == "questions" and rec:
+        _refuse_overwriting_a_human_answer(report, item, op, rec.actor)
     updated_report, item_id = _merge_section(report, section, op, item)
     # section-at-a-time upsert is the only sanctioned writer of the report (core/protected.py)
     with internal_write():

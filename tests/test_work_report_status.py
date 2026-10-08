@@ -209,3 +209,55 @@ def test_a_real_need_that_starts_with_none_stays_open(text: str) -> None:
         assert _rows(card, "needs")[0].get("status", "open") == "open"
 
     asyncio.run(run())
+
+
+def test_an_agent_may_not_re_answer_a_question_a_person_answered() -> None:
+    async def run() -> None:
+        inner = AugmentingBackend(MemoryBackend())
+        jan = RecordingBackend(inner, ChangeLog(), "human:jan")
+        agent = RecordingBackend(inner, ChangeLog(), "agent:verde")
+        card = await _card(jan)
+        await record_work_report(
+            agent, card.id, "questions", {"id": "q1", "text": "one more?", **ASK}
+        )
+        await record_work_report(
+            jan,
+            card.id,
+            "questions",
+            {"id": "q1", "answer": "one more round", "answered_by": "human:jan"},
+        )
+        for item in (
+            {"id": "q1", "answer": "one more round (option 1)", "answered_by": "agent:verde"},
+            {"id": "q1", "answered_by": "agent:verde"},
+            {"id": "q1", "status": "canceled"},
+        ):
+            with pytest.raises(Conflict, match="answered by human:jan"):
+                await record_work_report(agent, card.id, "questions", item)
+        with pytest.raises(Conflict, match="answered by human:jan"):
+            await record_work_report(agent, card.id, "questions", {"id": "q1"}, op="remove")
+
+        card = await record_work_report(agent, card.id, "questions", {"id": "q1", "context": "c"})
+        (q,) = _rows(card, "questions")
+        assert (q["answer"], q["answered_by"], q["context"]) == ("one more round", "human:jan", "c")
+
+    asyncio.run(run())
+
+
+def test_an_agent_still_relays_a_persons_answer_to_an_open_question() -> None:
+    async def run() -> None:
+        agent = _stack_as("agent:verde")
+        card = await _card(agent)
+        await record_work_report(agent, card.id, "questions", {"id": "q1", "text": "go?", **ASK})
+        card = await record_work_report(
+            agent,
+            card.id,
+            "questions",
+            {"id": "q1", "answer": "ano", "answered_by": "human:jan", "relayed_by": "agent:verde"},
+        )
+        assert _rows(card, "questions")[0]["answered_by"] == "human:jan"
+
+    asyncio.run(run())
+
+
+def _stack_as(actor: str) -> RecordingBackend:
+    return RecordingBackend(AugmentingBackend(MemoryBackend()), ChangeLog(), actor)
