@@ -4250,16 +4250,20 @@ function taskFamily(p, kids, folded, f, revealId) {
 /* What the outside world sent about THIS board and nobody has decided on yet — a Jira
    assignment, a Slack line, a mail — one row each, at the top, so it is not missed. The board
    nobody names shows the signals no board claims. Rows come from /api/boards/{id}/signals;
-   the section is drawn empty first and filled when they arrive, so the list never waits. */
+   the last rows a board returned are drawn at once and replaced only when a fetch differs, so
+   a page rebuilt on every board event never drops the strip and shifts everything below it. */
 const SIGNAL_GLYPH = { slack: "#", email: "✉", jira: "⧉" };
+const sigRowsSeen = new Map();
 function signalsSection() {
   const wrap = document.createElement("div");
   wrap.className = "sigWrap";
   wrap.id = "sigWrap";
   wrap.hidden = true;
   const forBoard = boardId;
-  api(`/api/boards/${encodeURIComponent(forBoard)}/signals`).then(rows => {
-    if (forBoard !== boardId || !rows || !rows.length) return;
+  const fill = rows => {
+    wrap.replaceChildren();
+    wrap.hidden = !rows || !rows.length;
+    if (wrap.hidden) return;
     const folds = sectionFolds();
     const isFolded = folds.has("signals");
     const head = document.createElement("div");
@@ -4275,7 +4279,14 @@ function signalsSection() {
     });
     wrap.appendChild(head);
     if (!isFolded) for (const r of rows) wrap.appendChild(signalRow(r));
-    wrap.hidden = false;
+  };
+  const seen = sigRowsSeen.get(forBoard);
+  if (seen) fill(JSON.parse(seen));
+  api(`/api/boards/${encodeURIComponent(forBoard)}/signals`).then(rows => {
+    const json = JSON.stringify(rows || []);
+    if (forBoard !== boardId || json === seen) return;
+    sigRowsSeen.set(forBoard, json);
+    fill(rows);
   }).catch(() => {});
   return wrap;
 }
