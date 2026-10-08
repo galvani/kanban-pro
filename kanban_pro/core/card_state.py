@@ -15,6 +15,7 @@ from typing import Any, TypedDict
 
 from kanban_pro.core.human_gates import gates_of
 from kanban_pro.core.verification import WAITING_STAMP_KEY, waiting_columns
+from kanban_pro.core.waits import open_waits
 from kanban_pro.core.work_report import _NOTHING_NEEDED
 from kanban_pro.domain import Board, Card, CheckStatus, Column, ColumnCategory
 
@@ -686,6 +687,16 @@ def card_state(
             note,
         )
     if key == "parked":
+        if waiting := open_waits(card):
+            first = waiting[0]
+            said = str(first.get("note") or "").strip() or "an open wait carries this card"
+            until = str(first.get("deadline") or "")[:10]
+            return _out(
+                "waiting_person",
+                f"Waiting: {said}" + (f" (until {until})" if until else ""),
+                "nobody",
+                note,
+            )
         return _out(
             "stuck",
             "Stuck: parked and nothing carries the work. Move it to ready or close it.",

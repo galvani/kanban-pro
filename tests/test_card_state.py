@@ -202,6 +202,20 @@ def test_waiting_card_parked_on_a_child() -> None:
     assert (got["state"], got["sentence"]) == ("waiting_card", "Parked: k1 carries this work.")
 
 
+def test_a_parked_card_with_an_open_wait_says_what_it_waits_for() -> None:
+    wait = {"id": "w-1", "state": "open", "deadline": "2026-11-07T08:00:00Z",
+            "note": "our fix must reach the customer's main", "for": [], "then": {}}
+    got = _state(_card("parked", ext={"kanban_pro.waits": [wait]}))
+    assert got["state"] == "waiting_person"
+    assert got["sentence"] == "Waiting: our fix must reach the customer's main (until 2026-11-07)"
+
+
+def test_a_parked_card_whose_waits_are_all_resolved_is_still_stuck() -> None:
+    wait = {"id": "w-1", "state": "met", "note": "done", "for": [], "then": {}}
+    got = _state(_card("parked", ext={"kanban_pro.waits": [wait]}))
+    assert got["state"] == "stuck"
+
+
 def test_a_child_awaiting_merge_still_carries_the_work() -> None:
     kid = Neighbour(id="k1", lane="awaiting merge", lane_key="waiting-for-mr", category="started")
     got = _state(_card("parked"), children=[kid])
