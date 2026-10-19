@@ -860,7 +860,6 @@ class BoardSnapshot(BaseModel):
     cursor: int  # change-log position AT snapshot time — SSE resumes from here
 
 
-
 def create_app(
     backend: core.CoreBackend | None = None,
     profile: str | None = None,
@@ -1891,20 +1890,21 @@ def create_app(
         ]
         return "\n\n".join(t for t in texts if t).strip()
 
-    async def _chat_session(key: str, create: bool) -> tuple[str | None, Card | None, bool]:
-        """Resolve (session_id, card, freshly_minted) for `key` — a card id, or a view thread."""
-        card: Card | None = None
-        sid: str | None = None
+    async def _chat_pointer(key: str) -> tuple[str | None, Card | None]:
+        """The session id recorded for `key` — a card id or a view thread — unverified upstream."""
         view_file = view_chat_files.get(key)
         if view_file is not None:
             try:
-                sid = json.loads(view_file.read_text()).get("session")
+                return json.loads(view_file.read_text()).get("session"), None
             except Exception:
-                sid = None
-        else:
-            be = await _backend()
-            card = await be.get_card(key)
-            sid = (card.ext.get("verde.chat") or {}).get("session")
+                return None, None
+        card = await (await _backend()).get_card(key)
+        return (card.ext.get("verde.chat") or {}).get("session"), card
+
+    async def _chat_session(key: str, create: bool) -> tuple[str | None, Card | None, bool]:
+        """Resolve (session_id, card, freshly_minted) for `key` — a card id, or a view thread."""
+        view_file = view_chat_files.get(key)
+        sid, card = await _chat_pointer(key)
         if sid:
             try:
                 await _verde(f"/session/{sid}", timeout=8)
@@ -1937,7 +1937,8 @@ def create_app(
     # delivery that failed, handed over on the next history read and then forgotten.
     chat_turns: dict[str, dict[str, Any]] = {}
 
-    async def _deliver(sid: str, text: str) -> None:
+    async def _deliver(sid: str, text: str, turn: dict[str, Any]) -> None:
+        # an aborted or cleared turn is no longer chat_turns[sid]; its late failure is not news
         try:
             await _verde(
                 f"/session/{sid}/message",
@@ -1945,9 +1946,11 @@ def create_app(
                 timeout=1800,
             )
         except OSError as e:
-            chat_turns[sid] = {"error": f"verde/opencode: {e}"}
+            if chat_turns.get(sid) is turn:
+                chat_turns[sid] = {"error": f"verde/opencode: {e}"}
             return
-        chat_turns.pop(sid, None)
+        if chat_turns.get(sid) is turn:
+            chat_turns.pop(sid)
 
     @app.get("/api/verde/chat/{key}")
     async def verde_chat_history(key: str) -> dict[str, Any]:
@@ -2084,9 +2087,42 @@ def create_app(
             return JSONResponse(
                 {"message": "verde is still answering the last message"}, status_code=409
             )
-        chat_turns[sid] = {"started": datetime.now(UTC).isoformat()}
-        asyncio.get_running_loop().create_task(_deliver(sid, text))
+        turn = {"started": datetime.now(UTC).isoformat()}
+        chat_turns[sid] = turn
+        asyncio.get_running_loop().create_task(_deliver(sid, text, turn))
         return {"session": sid, "pending": True}
+
+    @app.post("/api/verde/chat/{key}/abort")
+    async def verde_chat_abort(key: str) -> Any:
+        try:
+            sid, _ = await _chat_pointer(key)
+            if sid:
+                await _verde(f"/session/{sid}/abort", {}, timeout=15)
+        except OSError as e:
+            return JSONResponse(
+                {"message": f"verde's opencode is not reachable at {verde_url} — {e}"},
+                status_code=502,
+            )
+        if sid:
+            chat_turns.pop(sid, None)
+        return {"session": sid, "aborted": bool(sid)}
+
+    @app.post("/api/verde/chat/{key}/clear")
+    async def verde_chat_clear(key: str) -> Any:
+        """Forget the pointer; the old opencode session is left in verde's store untouched."""
+        sid, _ = await _chat_pointer(key)
+        if sid:
+            chat_turns.pop(sid, None)
+            try:
+                await _verde(f"/session/{sid}/abort", {}, timeout=8)
+            except OSError:
+                pass
+        view_file = view_chat_files.get(key)
+        if view_file is not None:
+            view_file.unlink(missing_ok=True)
+        elif sid:
+            await (await _backend()).update_card(key, CardPatch(ext={"verde.chat": None}))
+        return {"session": None, "cleared": bool(sid)}
 
     @app.post("/api/cards/{card_id}/work-report/needs/{need_id}/resolve")
     async def resolve_need(card_id: str, need_id: str, body: ResolveNeedRequest) -> Card:

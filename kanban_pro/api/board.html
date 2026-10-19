@@ -459,6 +459,12 @@
            color: oklch(0.78 0.01 260); }
   .cdBtn:hover { border-color: var(--accent); }
   #chatHide { margin-left: auto; }
+  .chatCtl { flex: none; display: flex; justify-content: flex-end; gap: 6px; padding: 0 2px 6px; }
+  .chatCtl .cdBtn[hidden] { display: none; }
+  .chatCtl .cdBtn:disabled { opacity: .4; cursor: default; border-color: oklch(0.36 0.01 260); }
+  .chatCtl .cdBtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .chatCtl .ctlStop { color: oklch(0.8 0.12 25); }
+  .chatCtl .ctlSure { color: oklch(0.82 0.12 70); border-color: oklch(0.55 0.1 70); }
   #chatHost { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 6px; }
   #chatHost deep-chat { flex: 1; min-height: 0; }
   .cdMentions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 12px 6px; }
@@ -4706,7 +4712,7 @@ const CHAT_DOCK_KEY = "kanban-pro-chat-dock";
 let chatTarget = { key: "board", label: "board" };
 let chatOpen = false;
 
-function chatElement(key, recover) {
+function chatElement(key, recover, onBusy) {
   const dc = document.createElement("deep-chat");
   dc.connect = { handler: async (body, signals) => {
     const text = (((body || {}).messages || [])[0] || {}).text || "";
@@ -4723,6 +4729,7 @@ function chatElement(key, recover) {
           worklog_days: key === "worklog" ? worklogWindow : undefined }),
       });
       if (key !== "worklog") setChatMentions([]);
+      onBusy(true);
       const deadline = Date.now() + 30 * 60 * 1000;
       let h;
       for (;;) {
@@ -4742,7 +4749,7 @@ function chatElement(key, recover) {
     } catch (e) {
       signals.onResponse({ error: (e.message || "chat failed") + " — recovering the thread in 10s…" });
       if (recover) setTimeout(recover, 10000);
-    }
+    } finally { onBusy(false); }
   } };
   // show OUR error text, not deep-chat's generic "Error, please try again."
   dc.errorMessages = { displayServiceErrorMessages: true };
@@ -4801,6 +4808,55 @@ function chatWithStamps(msgs) {
   return out;
 }
 
+/* Stop / Retry / Clear for one thread, mounted above the conversation by mountChat so the
+   dock, the card dialog and the worklog all get the same strip. Clear asks inline: the first
+   click arms it, a second within 4s does it. */
+function chatControls(key, remount) {
+  const url = `/api/verde/chat/${encodeURIComponent(key)}`;
+  const el = document.createElement("div");
+  el.className = "chatCtl";
+  const mk = (label, title, cls) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "cdBtn " + (cls || ""); b.textContent = label; b.title = title;
+    return b;
+  };
+  const stop = mk("stop", "stop verde's current answer", "ctlStop");
+  const retry = mk("retry", "send your last message again");
+  const clear = mk("clear", "start a fresh conversation (the old one stays in verde's store)");
+  stop.hidden = true;
+  el.append(stop, retry, clear);
+  let busy = false, armTimer = null;
+  const disarm = () => { clearTimeout(armTimer); clear.textContent = "clear"; clear.classList.remove("ctlSure"); };
+  const setBusy = b => { busy = b; stop.hidden = !b; retry.disabled = b; };
+  stop.onclick = async () => {
+    stop.disabled = true;
+    try { await api(`${url}/abort`, { method: "POST" }); remount(); }
+    catch (e) { toast(e.message || "could not stop the answer"); }
+    stop.disabled = false;
+  };
+  retry.onclick = async () => {
+    if (busy) return;
+    try {
+      const h = await api(url);
+      const last = [...(h.messages || [])].reverse().find(m => m.role === "user");
+      if (!last) { toast("nothing to retry yet"); return; }
+      const dc = el.parentElement && el.parentElement.querySelector("deep-chat");
+      if (dc && dc.submitUserMessage) dc.submitUserMessage({ text: last.text });
+    } catch (e) { toast(e.message || "could not read the thread"); }
+  };
+  clear.onclick = async () => {
+    if (!clear.classList.contains("ctlSure")) {
+      clear.textContent = "clear? yes"; clear.classList.add("ctlSure");
+      armTimer = setTimeout(disarm, 4000);
+      return;
+    }
+    disarm();
+    try { await api(`${url}/clear`, { method: "POST" }); remount(); }
+    catch (e) { toast(e.message || "could not clear the chat"); }
+  };
+  return { el, setBusy };
+}
+
 let chatMountSeq = 0;
 async function mountChat(host, key) {
   // Two overlapping mounts on one host each cleared it and then each appended: two threads.
@@ -4824,7 +4880,9 @@ async function mountChat(host, key) {
   }
   host.dataset.chatKey = key;
   // recover only if this host still shows this thread — the user may have switched targets
-  const dc = chatElement(key, () => { if (host.dataset.chatKey === key) mountChat(host, key); });
+  const remount = () => { if (host.dataset.chatKey === key) mountChat(host, key); };
+  const ctl = chatControls(key, remount);
+  const dc = chatElement(key, remount, ctl.setBusy);
   let busy = false, hist = null;
   try {
     const h = await api(`/api/verde/chat/${encodeURIComponent(key)}`);
@@ -4835,7 +4893,8 @@ async function mountChat(host, key) {
   } catch {}   // no history is a fine way to start a conversation
   if (superseded()) return;
   host.innerHTML = "";
-  host.appendChild(dc);
+  host.append(ctl.el, dc);
+  ctl.setBusy(busy);
   if (host.id === "chatHost") chatTrayFromMessages(key, (hist && hist.messages) || []);
   // a turn started elsewhere (another tab, a reload mid-answer) ends without this page ever
   // being told — so while the thread is busy, keep asking, and remount once it is quiet
