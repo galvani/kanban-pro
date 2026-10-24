@@ -231,8 +231,8 @@ a worker key that dials `/mcp` sees every tool and is refused the ones outside i
 there too. Pick the path for the context budget; write the grant for the permission.
 
 Over stdio one process serves one surface: `--surface worker|planner|full`, or the
-`kanban-pro-mcp-lite` entrypoint for `worker`. `--http` refuses `--surface`, because it
-serves all three.
+`kanban-pro-mcp-lite` entrypoint for `worker`. `--http` refuses `--surface worker|planner`,
+because it serves all three.
 
 ### Board scope — confining a connection to its own boards
 

@@ -287,9 +287,10 @@ Loop:
 
 _SCOPE_AND_FEED = """\
 Your identity, the boards you may reach and the operations you may perform there are bound
-by your API key, host-side. A call refused for scope is the board working: report it, name
-the board you needed, and do not look for a way around it. `list_changes` / `wait_changes`
-are the event feed — `since=-1` probes the current cursor without replaying history.
+host-side — by your API key, or by the server's flags. A call refused for scope is the board
+working: report it, name the board you needed, and do not look for a way around it.
+`list_changes` / `wait_changes` are the event feed — `since=-1` probes the current cursor
+without replaying history.
 """
 
 #: The worker-facing instructions: the full rules a card worker can break, minus what it

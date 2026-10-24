@@ -724,6 +724,8 @@ def test_several_bind_addresses_become_several_sockets(monkeypatch: pytest.Monke
     assert "127.0.0.1:8775" in allowed
     assert "172.28.12.1:8775" in allowed
     assert "host.docker.internal:8775" in allowed
+    for name in ("worker", "planner"):
+        assert kmcp.surface_server(name).settings.transport_security.allowed_hosts == allowed
 
 
 def test_a_bind_address_that_is_taken_says_so_and_stops() -> None:
