@@ -71,69 +71,6 @@ def test_tools_registered_match_methods_doc() -> None:
     assert tools == expected
 
 
-def test_surfaces_trim_and_restore() -> None:
-    """`--surface worker` trims the live instance to the worker tool set + worker instructions;
-    `full` restores the exact original Tool objects (identity preserved at the manager level, so
-    a re-listed tool keeps its imported schema — nothing re-derived). Self-restoring."""
-    original = dict(kmcp.mcp._tool_manager._tools)  # name -> underlying Tool, import-time
-    try:
-        kmcp._apply_surface("worker")
-        assert set(kmcp.mcp._tool_manager._tools) == kmcp.WORKER_TOOLS
-        assert kmcp.WORKER_TOOLS < set(original)  # a real trim, not a re-label
-        assert {t.name for t in asyncio.run(kmcp.mcp.list_tools())} == kmcp.WORKER_TOOLS
-        assert kmcp.mcp.instructions == kmcp.WORKER_INSTRUCTIONS
-
-        kmcp._apply_surface("full")
-        restored = dict(kmcp.mcp._tool_manager._tools)
-        assert set(restored) == set(original)
-        assert all(restored[n] is original[n] for n in original)  # same objects, not re-derived
-        assert {t.name for t in asyncio.run(kmcp.mcp.list_tools())} == set(original)
-        assert kmcp.mcp.instructions == kmcp.INSTRUCTIONS
-    finally:
-        kmcp._apply_surface("full")
-
-
-def test_planner_surface_is_worker_plus_minting() -> None:
-    """`--surface planner` is the worker loop plus exactly what a spec-writer needs to mint a
-    child card and write its verification contract — nothing that edits boards, columns or
-    flows, and no check RESULTS beyond what a worker already records."""
-    original = dict(kmcp.mcp._tool_manager._tools)
-    assert kmcp.PLANNER_TOOLS == kmcp.WORKER_TOOLS | {
-        "create_card",
-        "declare_checks",
-        "add_relation",
-    }
-    assert kmcp.PLANNER_TOOLS < set(original)
-    assert not kmcp.PLANNER_TOOLS & {
-        "create_board", "update_board", "delete_board", "create_column", "update_column",
-        "delete_column", "set_flow", "set_transitions", "set_route", "clear_flow",
-        "init_board", "set_check_gate", "delete_card", "retract_check",
-    }  # fmt: skip
-    try:
-        kmcp._apply_surface("planner")
-        assert set(kmcp.mcp._tool_manager._tools) == kmcp.PLANNER_TOOLS
-        assert {t.name for t in asyncio.run(kmcp.mcp.list_tools())} == kmcp.PLANNER_TOOLS
-        assert kmcp.mcp.instructions == kmcp.PLANNER_INSTRUCTIONS
-        assert "declare_checks" in kmcp.PLANNER_INSTRUCTIONS
-    finally:
-        kmcp._apply_surface("full")
-
-
-def test_surface_switching_is_idempotent_across_all_three() -> None:
-    """full -> planner -> worker -> full ends with the exact import-time objects: each surface is
-    rebuilt from the snapshot, never from the previous surface, so order cannot leak tools."""
-    original = dict(kmcp.mcp._tool_manager._tools)
-    try:
-        for name in ("planner", "worker", "planner", "full"):
-            kmcp._apply_surface(name)
-            expected = kmcp.SURFACES[name].tools or set(original)
-            assert set(kmcp.mcp._tool_manager._tools) == set(expected)
-            assert kmcp.mcp.instructions == kmcp.SURFACES[name].instructions
-        assert all(kmcp.mcp._tool_manager._tools[n] is original[n] for n in original)
-    finally:
-        kmcp._apply_surface("full")
-
-
 def test_print_config_carries_the_planner_surface(capsys: pytest.CaptureFixture[str]) -> None:
     """A planner has no console-script alias, so the printed spawn command must say
     `--surface planner` itself — otherwise the registration silently starts a full server."""
@@ -646,11 +583,12 @@ def test_http_accepts_the_actor_from_the_environment(monkeypatch: pytest.MonkeyP
     monkeypatch.setenv("KANBAN_PRO_ACTOR", "agent:verde")
     monkeypatch.setattr("sys.argv", ["kanban-pro-mcp", "--http", "--port", "0"])
     # Stop before actually binding: we are testing the guard, not uvicorn.
-    ran: dict[str, str] = {}
-    monkeypatch.setattr(kmcp.mcp, "run", lambda transport="stdio": ran.update(t=transport))
+    served: list[object] = []
+    monkeypatch.setattr(kmcp, "_listen", lambda host, port: None)
+    monkeypatch.setattr("uvicorn.Server.run", lambda self, sockets=None: served.append(sockets))
 
     kmcp.main()
-    assert ran == {"t": "streamable-http"}
+    assert served == [[None]]
 
 
 async def _add_comment_accepts_flat_fields_and_the_wrapped_form() -> None:
@@ -721,7 +659,8 @@ def test_board_ro_alone_is_read_only_not_unconfined(monkeypatch: pytest.MonkeyPa
         "configure",
         lambda *a, **k: seen.update(write=a[3], read=a[4], allow=k.get("allow")),
     )
-    monkeypatch.setattr(kmcp.mcp, "run", lambda transport="stdio": None)
+    monkeypatch.setattr(kmcp, "_listen", lambda host, port: None)
+    monkeypatch.setattr("uvicorn.Server.run", lambda self, sockets=None: None)
     monkeypatch.setattr(
         "sys.argv",
         [

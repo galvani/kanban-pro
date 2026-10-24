@@ -25,7 +25,8 @@ kanban_pro/
   adapters/   # one module per backend, each implements the port
   core/       # the one service: augmenting dispatch (adapter + overlay), dedupe,
               # change-log, the state machine, work reports
-  mcp/        # MCP server (PRIMARY interface) — 56 tools + 9 resources
+  mcp/        # MCP server (PRIMARY interface) — 61 tools + 9 resources; full/worker/planner
+              # surfaces, served at /mcp, /mcp-lite, /mcp-planner by one HTTP process
   api/        # FastAPI: serves the web UI (snapshot + SSE + card detail). Secondary.
   migrate.py  # kanban-pro-migrate — copy any profile into any other
   config.py   # profile selection + per-profile settings

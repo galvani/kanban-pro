@@ -1,5 +1,32 @@
 # kanban-pro — Journal
 
+## 2026-10-24 — the worker surface comes back, as a path on the one keyed server
+
+Jan asked for the lite surface back for verde's workers. The keyed server had dropped it:
+`--surface` trimmed the module's one `FastMCP` instance per process, and with one process for
+every agent there was only one surface to pick, so workers got all 61 tools and the full
+instructions. A second keyed process on `--surface worker` was ruled out: per-principal backends
+share one `BackendStack` per process, and a second process is a second SQLite writer on the same
+store. A per-key `surface` field in the ring was the other option. It would need the principal
+ContextVar to reach the `initialize` result and `tools/list`, which run in the session's own
+task. That works only because a session task copies the context of the request that opened it,
+and it ties the ring to presentation. So the surfaces became paths: `http_app()` builds one Starlette app with `/mcp`,
+`/mcp-lite` and `/mcp-planner`, each its own session manager over a `FastMCP` that holds the
+same import-time `Tool` objects (filtered) and the same resource manager, behind the one
+`PrincipalMiddleware`. `surface_server()` replaces `_apply_surface`, so the module `mcp` is never
+trimmed, even over stdio. The grant stays the wall. A worker key on `/mcp-planner` sees
+`create_card` and is refused it. The test proves that, and proves that a lite request with no
+key gets a 401 and one with a worker key is stamped with that key's actor.
+
+The worker text had drifted from the full one: questions went "in a comment", the `$ `
+evidence rule, severity and the auto-clear refusal were missing, the report sections were
+three of five, and it claimed no card updates while listing `update_card`. Both texts are now
+built from fragments, and the checks and asking rules are shared verbatim (`_CHECKS`,
+`_ASKING`). The full text is byte-identical to before. Worker is 5.0k characters against 8.6k
+(it was 2.0k). The checks and asking rules are what that buys back. `WORKER_TOOLS` gained
+`get_board`, `list_boards` and `list_flows`. verde's shared board rules and board-trace call
+`get_board`, and every worker role's opencode allowlist names the three.
+
 ## 2026-10-05 — suspended projects leave the dashboard and the board lists; `/` types in the chat
 
 Jan suspended airstop and letuska-crew on the Projects page and still saw them on the dashboard

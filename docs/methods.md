@@ -4,7 +4,7 @@ Every operation exists once in `core/` over the `KanbanBackend` port and is proj
 three surfaces (SPEC decision 5 + "Consuming kanban-pro"):
 
 - **MCP tools** (primary) — one tool per operation, schema generated from the domain
-  models. **55 tools + 9 resources today.**
+  models. **61 tools + 9 resources today.**
 - **CLI** (primary) — `kanban-pro <resource> <verb> [flags]`. _(planned — no `cli/` yet)_
 - **HTTP** (secondary) — `kanban_pro/api/` exists but serves the **web UI** (board
   snapshot, SSE, card detail, move/comment/answer/retry), not the full canonical
@@ -442,7 +442,8 @@ everything at connect time — no per-backend code.
 
 ### Tools (one per operation)
 
-Snake-case names matching the operations above — **55 tools**, the live surface:
+Snake-case names matching the operations above — **61 tools**, the full surface (the
+`worker` and `planner` surfaces are subsets; see [configuration.md](configuration.md)):
 
 ```
 list_boards, get_board, create_board, update_board, delete_board,
@@ -451,13 +452,15 @@ list_cards, get_card, create_card, update_card, card_outline, card_part,
 declare_checks, record_check_result, retract_check,
 record_work_report, answer_work_report_question, finish_card,
 move_card, list_transitions, list_flows,
-set_flow, set_transitions, clear_flow, init_board, set_check_gate,
+set_flow, set_transitions, set_route, clear_flow, init_board, set_check_gate,
+set_board_instructions,
 add_placement, copy_card, remove_placement, archive_card, archive_stale, unarchive_card, delete_card,
 add_attachment, remove_attachment, read_attachment,
 list_comments, add_comment, delete_comment,
 list_relations, add_relation, delete_relation,
 list_work, claim_card, heartbeat_claim, release_claim,
 raise_attention, clear_attention,
+add_wait, cancel_wait, mark_wait_met, resolve_wait, list_open_waits,
 list_changes, wait_changes, capabilities
 ```
 

@@ -12,15 +12,16 @@ event notifications (decision 9) land at v1/v2.
 Runs on stdio: `kanban-pro-mcp [--profile NAME]` or `python -m kanban_pro.mcp`.
 Logs go to stderr (stdout is the JSON-RPC channel — never print to it).
 
-Two tool surfaces exist. The default (`kanban-pro-mcp`) exposes the full 51-tool set. The
-worker surface (`kanban-pro-mcp-lite`, or `kanban-pro-mcp --surface worker`) trims it to the
-read/comment/move + claim/check/report/finish loop a card worker needs — no board/column/flow
-management, no card create/delete — and ships a matching short instructions block, so the
-on-connect context is a sixth of the full one. A third, `--surface planner`, is the worker set
-plus the three tools a spec-writer needs to mint a child card and write its verification
-contract (`create_card`, `declare_checks`, `add_relation`). The trimming happens in `main()` at
-startup; the import-time instance (what the UI, tool-ref generator and tool-count test read) always
-stays the full surface, so a lite server never drifts the generated docs or the suite.
+Three tool surfaces exist (`SURFACES`). `full` is every tool. `worker` trims it to the
+read/comment/move + claim/check/report/finish loop a card worker needs and ships a shorter
+instructions block; `planner` is the worker set plus what a spec-writer needs to mint a child
+card and write its verification contract (`create_card`, `declare_checks`, `add_relation`).
+Over HTTP one process serves all three, each at its own path (`/mcp`, `/mcp-lite`,
+`/mcp-planner`), behind the same key guard and on the same backend stack. Over stdio one
+process serves one (`--surface`, or the `kanban-pro-mcp-lite` entrypoint for `worker`).
+A surface decides what a client is SHOWN; what a key may DO is its grant, enforced by the
+board-scope guard on every call whichever path it arrived on. The module `mcp` instance (what
+the UI, `/rpc`, the tool-ref generator and the tool-count test read) is always the full surface.
 """
 
 from __future__ import annotations
@@ -43,7 +44,6 @@ from typing import Any
 import pydantic_core
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
-from mcp.server.fastmcp.tools.base import Tool
 from mcp.server.fastmcp.utilities import func_metadata
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import TextContent, ToolAnnotations
@@ -125,11 +125,16 @@ logger = logging.getLogger("kanban_pro.mcp")
 # first call rather than after its first rejected one. Keep it short and behavioural:
 # only the rules whose violation the server actually punishes (a conflict, a lost lease,
 # an unanswerable question), not a feature tour. Tool docstrings carry the per-op detail.
-INSTRUCTIONS = """\
+# Each surface's text is assembled from these fragments; `_CHECKS` and `_ASKING` are shared
+# verbatim by every surface, so a rule changed for one is changed for all.
+_INTRO = """\
 kanban-pro: a shared kanban board for agents and humans. Cards are the unit of work;
 every write you make is stamped with this connection's actor and is permanently visible
 in an append-only change-log.
 
+"""
+
+_WORKING = """\
 Working a card:
 1. `list_work` answers "what should I work on?" — your cards, each carrying its legal
    moves inline. Prefer it over `list_cards`.
@@ -140,6 +145,9 @@ Working a card:
    is refused. `force=true` overrides but stamps `forced: true` on the event forever —
    it is allowed, it is never silent, and a human will see it.
 
+"""
+
+_CHECKS = """\
 Verification — CHECKS gate the card; nothing else does:
 - A card's `checks` are its verification contract: what must be proven before it may advance.
   Whoever specifies the work DECLARES them (`declare_checks`); whoever does the work RECORDS
@@ -159,6 +167,9 @@ Verification — CHECKS gate the card; nothing else does:
   NOTHING, however many boxes are ticked; `done` on a checklist item is a note about yourself,
   not evidence. Only `checks` block the flow.
 
+"""
+
+_ASKING = """\
 Reporting, and asking:
 - Put your current state in the card's work report via `record_work_report`: `plan`,
   `findings`, `checks`, `verdict`, `handoff`. It is CURRENT TRUTH, not a log — sections
@@ -185,6 +196,9 @@ Reporting, and asking:
 - `list_work` does NOT surface attention raised for you. Watch `wait_changes` for
   `attention.raised` events targeting your actor.
 
+"""
+
+_ACROSS_BOARDS = """\
 Working across boards — SHARE the card to work it, copy it only to keep it apart:
 - To take on a card that lives on another board, `add_placement` it onto yours. You now
   have ONE card with TWO lanes: it can sit in `in-progress` on the origin board and
@@ -208,6 +222,9 @@ Working across boards — SHARE the card to work it, copy it only to keep it apa
   legal moves depend on which board you are moving it on. `remove_placement` takes it off
   your board and leaves theirs intact; the last placement can't be removed (archive instead).
 
+"""
+
+_GUARDED = """\
 Destructive things are guarded, deliberately:
 - Deletes are archive-first. `delete_card` on a live card is refused; `archive_card`
   first. Board/column deletes refuse while cards remain.
@@ -221,6 +238,9 @@ Destructive things are guarded, deliberately:
   board and nothing else. If you are refused, do not work around it — say which flag is
   missing.
 
+"""
+
+_CONFINED = """\
 You may be confined to certain boards, and you cannot widen it:
 - Your identity and the boards you may reach are bound HOST-SIDE — by your connection's API
   key, or by the server's `--board` / `--board-ro`. Neither is anything you declare, so
@@ -237,6 +257,9 @@ You may be confined to certain boards, and you cannot widen it:
 - If a call is refused for scope, that is the board working. Report it, name the board you
   needed, and let the operator fix the grant.
 
+"""
+
+_READING = """\
 Reading the world: `kanban://capabilities` says what this backend can actually do
 (native / polyfilled / unavailable), and reports the server's `version`; the `capabilities`
 tool answers the same question mid-task, and for one board when passed `board_id`.
@@ -244,15 +267,11 @@ tool answers the same question mid-task, and for one board when passed `board_id
 current cursor without replaying history.
 """
 
-#: The worker-facing instructions. Same rules as INSTRUCTIONS, minus everything a card worker
-#: cannot do here (board/column/flow management, card create/delete) and re-cast as "you work
-#: cards". Sent in the initialize result when the surface is trimmed to the worker set, so the
-#: on-connect context is a sixth of the full one.
-WORKER_INSTRUCTIONS = """\
-kanban-pro (worker): a shared kanban board. You work CARDS — read them, comment, move them
-along their legal lanes, and report the outcome. Every write is stamped with this connection's
-actor and is permanently visible in the append-only change-log.
+INSTRUCTIONS = (
+    _INTRO + _WORKING + _CHECKS + _ASKING + _ACROSS_BOARDS + _GUARDED + _CONFINED + _READING
+)
 
+_WORKER_LOOP = """\
 Loop:
 1. `list_work` — your queue, each card carrying its legal moves. Take the top item.
 2. `claim_card` BEFORE touching it; if it fails, another agent owns it — pick another.
@@ -262,41 +281,82 @@ Loop:
    never routine. NEVER type a lane id: `list_columns` gives the board's lanes, and you match
    on `name` or `category` to find the one you mean. Ids differ per board and are not
    guessable — a hardcoded one is right on the board it was written for and wrong on the next.
-4. End your turn with `finish_card` (report + check results + next lane) in one call. Need a
-   decision mid-flight? Put the question in a comment and `raise_attention` it to the actor
-   who can answer.
+4. End your turn with `finish_card` (report + check results + next lane) in one call.
 
-Verification — CHECKS gate the card, nothing else does:
-- A card's `checks` are its verification contract. You may only `record_check_result` against a
-  key someone DECLARED; you cannot add, rename or drop one. `passed` is the only status that lets
-  it advance; `failed`/`skipped`/`blocked` leave it gated, and `evidence` is always mandatory.
-- Keep the card's current state in its work report via `record_work_report` (plan / findings /
-  verdict) — current truth, not a log. The next agent reads that, not your transcript.
+"""
 
-You have no board-management tools here: no create/update/delete of boards, columns, cards,
-flows or relations. That is the orchestrator's job, not yours. `list_changes` / `wait_changes`
+_SCOPE_AND_FEED = """\
+Your identity, the boards you may reach and the operations you may perform there are bound
+by your API key, host-side. A call refused for scope is the board working: report it, name
+the board you needed, and do not look for a way around it. `list_changes` / `wait_changes`
 are the event feed — `since=-1` probes the current cursor without replaying history.
 """
+
+#: The worker-facing instructions: the full rules a card worker can break, minus what it
+#: cannot do here, so the on-connect context is a fraction of the full one.
+WORKER_INSTRUCTIONS = (
+    """\
+kanban-pro (worker): a shared kanban board. You work CARDS — read them, comment, move them
+along their legal lanes, and report the outcome. Every write is stamped with this connection's
+actor and is permanently visible in the append-only change-log.
+
+"""
+    + _WORKER_LOOP
+    + _CHECKS
+    + _ASKING
+    + """\
+You do not create, delete or archive cards, and you do not manage boards, columns, flows or
+relations — that is the orchestrator's job. `update_card` edits a card's own fields.
+
+"""
+    + _SCOPE_AND_FEED
+)
+
+#: The planner-facing instructions: the worker rules plus the one thing a spec-writer may do
+#: that a worker may not — mint the card it specifies and declare what proving it means.
+PLANNER_INSTRUCTIONS = (
+    """\
+kanban-pro (planner): a shared kanban board. You work CARDS — read them, comment, move them
+along their legal lanes, and report the outcome. Every write is stamped with this connection's
+actor and is permanently visible in the append-only change-log.
+
+"""
+    + _WORKER_LOOP
+    + _CHECKS
+    + _ASKING
+    + """\
+You specify work, so you may also MINT it: `create_card` a child card for the work you
+describe, `add_relation` (kind `child` from the parent) to attach it, and `declare_checks` on it
+to say what proving it means — including any human gate such as an estimate approval. Declare
+the checks FIRST, assign the card LAST: a card that appears before its contract does can be picked
+up unproven. You still record no check results on the card you minted; whoever does the work
+records them. You delete and archive no cards, and board, column and flow management stays the
+orchestrator's job, not yours.
+
+"""
+    + _SCOPE_AND_FEED
+)
 
 
 @dataclass(frozen=True)
 class _Surface:
-    """One MCP tool surface: which tools it exposes and the instructions it ships.
-
-    `tools=None` means the full surface (everything registered at import). Applied in `main()`
-    at startup, so the import-time instance — what the UI, the tool-ref generator and the
-    tool-count test read — always stays the full tool set regardless of this."""
+    """One MCP tool surface: which tools it exposes, the instructions it ships, and the HTTP
+    path a keyed server serves it at. `tools=None` means every registered tool."""
 
     tools: frozenset[str] | None
     instructions: str
+    path: str
 
 
-#: The read/comment/move + claim/check/report/finish loop a card worker actually needs. The
-#: complement (board/column/flow management, card create/delete, relations, check declaration)
-#: is the orchestrator's surface, deliberately excluded here.
+#: The read/comment/move + claim/check/report/finish loop a card worker needs, plus the board
+#: reads its prompts name. Excluded: board/column/flow management, card create/delete/archive,
+#: relations, placements and check declaration — the orchestrator's surface.
 WORKER_TOOLS: frozenset[str] = frozenset(
     {
         "list_work",
+        "list_boards",
+        "get_board",
+        "list_flows",
         "get_card",
         "read_attachment",
         "add_attachment",
@@ -330,32 +390,17 @@ WORKER_TOOLS: frozenset[str] = frozenset(
     }
 )
 
-#: The planner-facing instructions: the worker rules plus the one thing a spec-writer may do
-#: that a worker may not — mint the card it specifies and declare what proving it means.
-PLANNER_INSTRUCTIONS = WORKER_INSTRUCTIONS.replace(
-    "kanban-pro (worker)", "kanban-pro (planner)", 1
-).replace(
-    """You have no board-management tools here: no create/update/delete of boards, columns, cards,
-flows or relations. That is the orchestrator's job, not yours.""",
-    """You specify work, so you may also MINT it: `create_card` a child card for the work you
-describe, `add_relation` (kind `child` from the parent) to attach it, and `declare_checks` on it
-to say what proving it means — including any human gate such as an estimate approval. Declare
-the checks FIRST, assign the card LAST: a card that appears before its contract does can be picked
-up unproven. You still record no check results on the card you minted; whoever does the work
-records them. Board, column and flow management stays the orchestrator's job, not yours.""",
-    1,
-)
-assert PLANNER_INSTRUCTIONS != WORKER_INSTRUCTIONS  # both replacements must have matched
-
 #: The worker set plus what a spec-writer needs to CREATE and CONTRACT a child card. Excluded
 #: on purpose: `set_check_gate` (a board setting), `retract_check` (dropping a gate is an
 #: escalation, not a planning step) and everything the worker set already leaves out.
 PLANNER_TOOLS: frozenset[str] = WORKER_TOOLS | {"create_card", "declare_checks", "add_relation"}
 
 SURFACES: dict[str, _Surface] = {
-    "full": _Surface(tools=None, instructions=INSTRUCTIONS),
-    "worker": _Surface(tools=WORKER_TOOLS, instructions=WORKER_INSTRUCTIONS),
-    "planner": _Surface(tools=PLANNER_TOOLS, instructions=PLANNER_INSTRUCTIONS),
+    "full": _Surface(tools=None, instructions=INSTRUCTIONS, path="/mcp"),
+    "worker": _Surface(tools=WORKER_TOOLS, instructions=WORKER_INSTRUCTIONS, path="/mcp-lite"),
+    "planner": _Surface(
+        tools=PLANNER_TOOLS, instructions=PLANNER_INSTRUCTIONS, path="/mcp-planner"
+    ),
 }
 
 mcp = FastMCP("kanban_pro", instructions=INSTRUCTIONS)
@@ -420,40 +465,67 @@ def configure(
     _principals = PrincipalBackends(profile) if keyed else None
 
 
-#: The import-time tools, captured once on the first `_apply_surface` call (when the instance is
-#: still at the full surface). Rebuilding a surface from these ORIGINAL `Tool` objects — rather
-#: than re-registering the functions — preserves each object and its schema, so `full` restores
-#: the exact tools that were imported and nothing downstream (RPC dispatch, the tool-ref block)
-#: ever sees a re-derived schema.
-_ALL_TOOLS: dict[str, Tool] | None = None
+_SERVERS: dict[str, FastMCP] = {}
 
 
-def _apply_surface(name: str) -> None:
-    """Select which tools (and which instructions) this process's MCP instance exposes.
+def surface_server(name: str) -> FastMCP:
+    """The MCP server instance for one surface, built once per process.
 
-    Called from `main()` at startup, before the server runs. It mutates the module-level
-    `mcp` instance only for THIS process, so a server launched with `--surface worker` exposes
-    the worker tool set and a short worker instructions, while the import-time instance that the
-    UI, the tool-ref generator and the tool-count test read stays the full tool set. That is
-    what keeps a lite server from drifting the generated docs or the suite.
-
-    It rebuilds the live tool map from the import-time snapshot (original objects, original
-    order), so switching surfaces is idempotent and fully reversible: `full` after `worker`
-    restores every tool exactly as imported.
+    `full` is the module's own `mcp`. Every other surface is a separate `FastMCP` holding the
+    SAME import-time `Tool` objects, filtered, and the same resources: a call dispatches to the
+    same function and the same backend resolution, and only the tool list and the instructions
+    differ. The module `mcp` — what the UI, `/rpc`, the tool-ref generator and the tool-count
+    test read — is never trimmed.
     """
-    global _ALL_TOOLS
-    if _ALL_TOOLS is None:
-        _ALL_TOOLS = {t.name: t for t in mcp._tool_manager.list_tools()}
-    spec = SURFACES[name]
-    if spec.tools is None:
-        tools = dict(_ALL_TOOLS)
-    else:
-        tools = {n: t for n, t in _ALL_TOOLS.items() if n in spec.tools}
-    mcp._tool_manager._tools = tools
-    # `instructions` is a plain attribute on the lowlevel server, read when the initialize
-    # result is built; setting it here is the only per-surface difference from the full one.
-    mcp._mcp_server.instructions = spec.instructions
-    logger.info("surface %s: %d tools", name, len(tools))
+    if name == "full":
+        return mcp
+    if name not in _SERVERS:
+        spec = SURFACES[name]
+        assert spec.tools is not None
+        server = FastMCP("kanban_pro", instructions=spec.instructions)
+        server._tool_manager._tools = {
+            n: t for n, t in mcp._tool_manager._tools.items() if n in spec.tools
+        }
+        server._resource_manager = mcp._resource_manager
+        server._prompt_manager = mcp._prompt_manager
+        _SERVERS[name] = server
+    return _SERVERS[name]
+
+
+def http_app(transport_security: TransportSecuritySettings | None = None) -> Any:
+    """One ASGI app serving every surface at its own path (`SURFACES[*].path`).
+
+    One process, one backend stack, one change-log writer: the surfaces differ only in what
+    they list and what they say on connect, never in what a key may do. Each call builds
+    fresh session managers, because a session manager runs once.
+    """
+    from contextlib import AsyncExitStack, asynccontextmanager
+
+    from mcp.server.fastmcp.server import StreamableHTTPASGIApp
+    from starlette.applications import Starlette
+    from starlette.routing import Route
+
+    served = [(spec.path, surface_server(name)) for name, spec in SURFACES.items()]
+    for _, server in served:
+        if transport_security is not None:
+            server.settings.transport_security = transport_security
+        server._session_manager = None
+        server.streamable_http_app()
+
+    @asynccontextmanager
+    async def lifespan(_app: Any) -> Any:
+        async with AsyncExitStack() as stack:
+            for _, server in served:
+                await stack.enter_async_context(server.session_manager.run())
+            yield
+
+    return Starlette(
+        routes=[
+            Route(path, endpoint=StreamableHTTPASGIApp(server.session_manager))
+            for path, server in served
+        ],
+        lifespan=lifespan,
+    )
 
 
 async def _get_backend() -> core.CoreBackend:
@@ -2390,16 +2462,16 @@ def main(default_surface: str = "full") -> None:
     )
     parser.add_argument(
         "--surface",
-        default=default_surface,
+        default=None,
         choices=sorted(SURFACES),
         help=(
-            "which tools this connection exposes. 'full' (default) is the whole 51-tool "
-            "surface. 'worker' trims it to the read/comment/move + claim/check/report/finish "
-            "loop a card worker needs — no board/column/flow management, no card create/delete "
-            "— cutting the on-connect context roughly in half. 'planner' is the worker set plus "
-            "create_card/declare_checks/add_relation, for a role that specifies work and must "
-            "mint the card and its verification contract. The UI and the generated tool-ref "
-            "always use the full surface; only this MCP process is trimmed."
+            "stdio only: which tools this connection exposes. 'full' (default) is every tool. "
+            "'worker' trims it to the read/comment/move + claim/check/report/finish loop a "
+            "card worker needs, with a shorter instructions block. 'planner' is the worker set "
+            "plus create_card/declare_checks/add_relation, for a role that mints the card it "
+            "specifies. --http serves all three at once, each at its own path ("
+            + ", ".join(f"{spec.path} = {name}" for name, spec in SURFACES.items())
+            + "). A surface narrows what a client is SHOWN; what a key may DO is its grant."
         ),
     )
     parser.add_argument(
@@ -2553,18 +2625,25 @@ def main(default_surface: str = "full") -> None:
         help="port for --http (default 8776)",
     )
     args = parser.parse_args()
+    if args.http and args.surface not in (None, "full"):
+        parser.error(
+            "--http serves every surface at its own path ("
+            + ", ".join(f"{spec.path} = {name}" for name, spec in SURFACES.items())
+            + "); --surface applies to stdio"
+        )
+    surface = args.surface or default_surface
 
     if args.print_config:
-        lite = args.surface == "worker"
+        lite = surface == "worker"
         _print_config(
             args.print_config,
             script="kanban-pro-mcp-lite" if lite else "kanban-pro-mcp",
             label="kanban-pro-lite"
             if lite
             else "kanban-pro-planner"
-            if args.surface == "planner"
+            if surface == "planner"
             else "kanban-pro",
-            surface=None if lite or args.surface == "full" else args.surface,
+            surface=None if lite or surface == "full" else surface,
             url=args.url,
             key_env=args.key_env,
         )
@@ -2616,7 +2695,6 @@ def main(default_surface: str = "full") -> None:
         except KeyRingError as exc:
             parser.error(str(exc))
 
-    _apply_surface(args.surface)
     configure(
         None,
         args.profile,
@@ -2637,8 +2715,6 @@ def main(default_surface: str = "full") -> None:
                 f"--http requires --actor (or ${ACTOR_ENV}) — one server per actor — or --keys"
             )
         hosts = list(args.host or ["127.0.0.1"])
-        mcp.settings.host = hosts[0]
-        mcp.settings.port = args.port
         # DNS-rebinding protection is ON by default in the MCP SDK and ships with an
         # EMPTY allowlist, which in practice means only `localhost:<port>` is accepted:
         # every other Host header is refused with 421 Misdirected Request. A caged
@@ -2656,10 +2732,7 @@ def main(default_surface: str = "full") -> None:
             f"localhost:{args.port}",
             f"host.docker.internal:{args.port}",
         ]
-        mcp.settings.transport_security = TransportSecuritySettings(
-            allowed_hosts=allowed,
-            allowed_origins=allowed,
-        )
+        security = TransportSecuritySettings(allowed_hosts=allowed, allowed_origins=allowed)
         logger.info(
             "kanban-pro MCP server starting on %s:%d (profile=%s, identity=%s)",
             ",".join(hosts),
@@ -2667,15 +2740,11 @@ def main(default_surface: str = "full") -> None:
             args.profile or "default",
             f"{len(keyring)} key(s): {', '.join(keyring.labels)}" if keyring else args.actor,
         )
-        if keyring is None and len(hosts) == 1:
-            mcp.run(transport="streamable-http")
-            return
-        # Serve the SDK's own ASGI app rather than mcp.run(), which builds and serves it in
-        # one step: there is nothing to wrap with the key guard, and nothing to hand a second
-        # listening socket to.
+        # Not mcp.run(): that serves one surface on one socket, with nothing to wrap in the
+        # key guard.
         import uvicorn
 
-        app: Any = mcp.streamable_http_app()
+        app: Any = http_app(security)
         if keyring is not None:
             app = PrincipalMiddleware(app, keyring)
             assert _principals is not None
@@ -2688,17 +2757,24 @@ def main(default_surface: str = "full") -> None:
         args.profile or "default",
         args.actor or "unknown",
     )
-    mcp.run()
+    surface_server(surface).run()
 
 
 def main_lite() -> None:
-    """The `kanban-pro-mcp-lite` entrypoint: the worker surface by default.
+    """The `kanban-pro-mcp-lite` entrypoint: the worker surface by default over stdio.
 
-    Same server, trimmed to the read/comment/move + claim/check/report/finish loop — the
-    lightweight surface for an agent that works cards and should not be managing the board.
-    `--surface full` still overrides it back to the whole tool set.
+    `--surface full` overrides it back to the whole tool set. With `--http` it serves every
+    surface like `kanban-pro-mcp --http` does; workers dial `/mcp-lite`.
     """
     main("worker")
 
 
-__all__ = ["configure", "current_backend", "main", "main_lite", "mcp"]
+__all__ = [
+    "configure",
+    "current_backend",
+    "http_app",
+    "main",
+    "main_lite",
+    "mcp",
+    "surface_server",
+]

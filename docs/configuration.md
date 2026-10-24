@@ -213,6 +213,27 @@ nowhere in effect).
 > none of its business, and an open write port on a host where anything can dial localhost.
 > Real isolation needs a uid per agent or `SO_PEERCRED` on a unix socket.
 
+### Tool surfaces — what a client is shown
+
+One keyed HTTP server serves three surfaces, each at its own path, from the same process and
+the same store:
+
+| path | surface | tools | instructions |
+|---|---|---|---|
+| `/mcp` | `full` | every tool | the full rules |
+| `/mcp-lite` | `worker` | the card loop: read, comment, move, claim, check, report, finish, attention, waits, the feed, board reads | the rules a card worker can break, a fraction of the full text |
+| `/mcp-planner` | `planner` | the worker set plus `create_card`, `declare_checks`, `add_relation` | the worker text plus how to mint and contract a child card |
+
+A surface narrows what a client is **shown** — fewer tool schemas and a shorter
+`initialize` text on every request — and nothing else. What a key may **do** is its grant:
+a worker key that dials `/mcp` sees every tool and is refused the ones outside its `read` /
+`allow`, and a key that dials `/mcp-planner` without a `create_card` grant is refused it
+there too. Pick the path for the context budget; write the grant for the permission.
+
+Over stdio one process serves one surface: `--surface worker|planner|full`, or the
+`kanban-pro-mcp-lite` entrypoint for `worker`. `--http` refuses `--surface`, because it
+serves all three.
+
 ### Board scope — confining a connection to its own boards
 
 Independently of keys, a server can be confined host-side:
@@ -676,6 +697,9 @@ uv run kanban-pro-mcp --print-config claude --url http://127.0.0.1:8775/mcp --ke
 # claude mcp add --transport http -s user kanban-pro http://127.0.0.1:8775/mcp \
 #   --header 'Authorization: Bearer ${CLAUDE_KANBAN_TOKEN}'
 ```
+
+A card worker registers `/mcp-lite` (a spec-writer `/mcp-planner`) instead; see
+§ "Tool surfaces".
 
 The harness expands the variable from its own environment at connect time; launch it with
 the token present (`keys-pro run --as claude -- claude`). A missing variable is a named

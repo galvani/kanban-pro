@@ -16,6 +16,17 @@ you need stability.
 ## [Unreleased]
 
 ### Added
+- **One keyed HTTP server serves every tool surface, each at its own path.** `/mcp` is the
+  full surface, `/mcp-lite` the worker surface (31 tools), `/mcp-planner` the planner surface
+  (worker + `create_card`, `declare_checks`, `add_relation`) — one process, one backend stack,
+  the same key guard in front of all three. A surface narrows what a client is shown; the
+  key's grant stays what it may do. `--http` now refuses `--surface`, which applies to stdio.
+- **The worker and planner instructions carry the full rules a worker can break.** The checks
+  rules (a `blocked` result needs the attempted `$ ` command, never record a cheaper check)
+  and the asking rules (questions go in the work report's `questions[]`, `severity`
+  block/warn/info, `block` refused in an auto-clear lane, `list_work` does not surface
+  attention) are shared verbatim with the full text. The worker surface gained `get_board`,
+  `list_boards` and `list_flows`.
 - **Attachments: links and files in one list.** `add_attachment(card_id, url=… | file_path=…, title?)`,
   `remove_attachment(card_id, attachment_id)` and `read_attachment(card_id, attachment_id, max_chars?)`
   over MCP; `POST /api/cards/{id}/attachments` (link), `POST …/attachments/upload` (multipart file),
