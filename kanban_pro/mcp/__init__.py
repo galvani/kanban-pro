@@ -1257,15 +1257,22 @@ async def list_transitions(card_id: str, board_id: str | None = None) -> core.Tr
 
 
 @mcp.tool(annotations=_RO, structured_output=False)
-async def list_flows() -> dict[str, object]:
+async def list_flows(board_id: str | None = None) -> dict[str, object]:
     """Every board's workflow — the allowed column->column moves (by column id) that
     `set_flow`/`set_transitions` administer — and its NAMED ROUTES (`set_route`): alternative
     workflows over the same columns, one of which a card follows instead of the board flow
     when its ext carries `kanban_pro.route = <name>`. A board with no flow is free-roam. The
     reserved per-card escape `ext['kanban_pro.scheme'] = 'free-roam'` frees one card;
-    an inline per-card flow lives in `ext['kanban_pro.flow']`."""
+    an inline per-card flow lives in `ext['kanban_pro.flow']`.
+
+    `board_id` narrows the answer to ONE board (same shape, one entry under `boards`; an
+    unknown id is refused). Name it whenever you drive a single board: the unfiltered answer
+    carries every board's whole transition map and grows with the store."""
     backend = await _get_backend()
-    boards = await _call(backend.list_boards())
+    if board_id is None:
+        boards = await _call(backend.list_boards())
+    else:
+        boards = [await _call(backend.get_board(board_id))]
 
     def one(b: Board) -> dict[str, object] | None:
         flow = b.flow.transitions if b.flow and b.flow.transitions else None
@@ -2157,7 +2164,7 @@ async def workflow_resource() -> str:
                 "returns": "Card — with updated placement",
             },
             "flow_admin": {
-                "discovery": "list_flows() — every board's flow (transitions by column id)",
+                "discovery": "list_flows(board_id?) — every board's flow, or one board's",
                 "set_flow": "set_flow(board_id, transitions) — replace a board's whole flow",
                 "set_transitions": "set_transitions(board_id, from_column_id, to_column_ids)"
                 " — set one lane's out-edges",

@@ -138,7 +138,7 @@ table. Nothing below has changed name.
 | Operation | Signature | Notes |
 |---|---|---|
 | legal moves | `list_transitions(card_id, board_id?)` | the card's legal target columns *right now* + the resolved machine and where it came from (inline `ext["kanban_pro.flow"]` → `board.flow` by column id → backend workflow → free) |
-| list every board's map | `list_flows()` | each board's transitions — `{boards: {board_id: {transitions}\|null}, free_roam_scheme, scheme_ext_key, presets}`; a board with none is free-roam |
+| list every board's map | `list_flows(board_id?)` | each board's transitions — `{boards: {board_id: {transitions}\|null}, free_roam_scheme, scheme_ext_key, presets}`; a board with none is free-roam. `board_id` narrows `boards` to that one board (unknown id refused); the unfiltered answer grows with the store |
 | replace a board's map | `set_flow(board_id, transitions)` | replace the board's whole transition map (`{from_col_id: [to_col_id, …]}`); every referenced column id must exist on the board — a dangling ref is refused. `{}` clears it |
 | set one state's edges | `set_transitions(board_id, from_column_id, to_column_ids)` | set just one state's out-edges, leaving the rest; `[]` clears that state |
 | clear a board's map | `clear_flow(board_id)` | drop the transitions → free-roam board |

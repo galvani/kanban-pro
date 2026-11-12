@@ -16,6 +16,9 @@ you need stability.
 ## [Unreleased]
 
 ### Added
+- **`list_flows` takes an optional `board_id`.** One board's transition map and routes, in the
+  same shape as the full answer (one entry under `boards`); an unknown id is refused. Without
+  it the answer still carries every board and grows with the store.
 - **One keyed HTTP server serves every tool surface, each at its own path.** `/mcp` is the
   full surface, `/mcp-lite` the worker surface (31 tools), `/mcp-planner` the planner surface
   (worker + `create_card`, `declare_checks`, `add_relation`) — one process, one backend stack,

@@ -788,3 +788,34 @@ async def _list_changes_card_filter() -> None:
 
 def test_list_changes_card_filter() -> None:
     asyncio.run(_list_changes_card_filter())
+
+
+async def _list_flows_board_filter() -> None:
+    flowed = await kmcp.create_board(
+        Board(name="Flowed", columns=[Column(name="todo"), Column(name="done")])
+    )
+    free = await kmcp.create_board(Board(name="Free", columns=[Column(name="todo")]))
+    todo, done = flowed.columns[0].id, flowed.columns[1].id
+    await kmcp.set_flow(flowed.id, {todo: [done]})
+
+    everything = await kmcp.list_flows()
+    assert {flowed.id, free.id} <= set(everything["boards"])
+
+    one = await kmcp.list_flows(board_id=flowed.id)
+    assert one["boards"] == {flowed.id: {"transitions": {todo: [done]}, "routes": {}}}
+    assert {k: v for k, v in one.items() if k != "boards"} == {
+        k: v for k, v in everything.items() if k != "boards"
+    }
+    assert (await kmcp.list_flows(board_id=free.id))["boards"] == {free.id: None}
+    with pytest.raises(ToolError, match=r"^not_found: "):
+        await kmcp.list_flows(board_id="no-such-board")
+
+
+def test_list_flows_board_filter() -> None:
+    asyncio.run(_list_flows_board_filter())
+
+
+def test_list_flows_board_id_is_optional_in_the_schema() -> None:
+    tool = next(t for t in asyncio.run(kmcp.mcp.list_tools()) if t.name == "list_flows")
+    assert "board_id" in tool.inputSchema["properties"]
+    assert "board_id" not in tool.inputSchema.get("required", [])

@@ -75,7 +75,7 @@ implemented, and no alias layer is planned (see below).
 | `set_flow(board_id, transitions)` | `replace_transitions` | replace the WHOLE map |
 | `set_transitions(board_id, from_column_id, to_column_ids)` | unchanged | ONE lane's out-edges |
 | `clear_flow(board_id)` | `clear_transitions` | drop the map |
-| `list_flows()` | `list_board_transitions` | every board's map |
+| `list_flows(board_id?)` | `list_board_transitions` | every board's map, or one board's |
 | `list_transitions(card_id)` | unchanged | per-card RUNTIME query |
 | `board.flow` | `board.transitions` | the model field |
 | `BoardFlow` | `BoardTransitions` | the class |

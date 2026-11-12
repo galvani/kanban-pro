@@ -1,5 +1,25 @@
 # kanban-pro — Journal
 
+## 2026-11-12 — `list_flows` can name one board; the unfiltered tools that remain
+
+A verde chat session working out how the free-roam `estes` board behaves called `list_flows`
+and got every board's whole transition map and routes, because the tool took no argument. It
+now takes an optional `board_id` and returns the same shape with one entry under `boards`; an
+unknown id is refused (`not_found`). `get_board` answers the same question for a free-roam
+board (`flow: null`), but a session that has just been told "the flow" reaches for the tool
+named for it.
+
+The unfiltered tools that remain, measured on the live store: `list_work` with no `board_id`
+returned 140 items and 648 KB (about 4.6 KB an item: the whole card plus its transitions, no
+`fields` projection), `list_boards` 92 KB for 14 boards, `list_flows` unfiltered fit in one reply (not measured exactly).
+`list_cards` already projects, and its docstring records the 1 MiB event wall; `list_work` is
+the one nearest it. Not changed here: a projection for `list_work` and a slim `list_boards`
+are their own changes.
+
+The generated tool reference in `examples/skills/*/SKILL.md` carries each tool's signature,
+so a signature change fails `tests/test_toolref.py` until `python -m tests.toolref --write` is
+run.
+
 ## 2026-10-24 — the worker surface comes back, as a path on the one keyed server
 
 Jan asked for the lite surface back for verde's workers. The keyed server had dropped it:

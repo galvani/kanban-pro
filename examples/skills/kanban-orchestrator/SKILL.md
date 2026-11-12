@@ -170,7 +170,7 @@ You administer it — workers only follow it.
 - `list_changes(since?, limit?, card_id?)` — Change feed: every recorded write after cursor `since` (audit trail + sync).
 - `list_columns(board_id)` — List a board's columns (name, order, semantic category, wip_limit).
 - `list_comments(card_id, limit?)` — List a card's comments, oldest first.
-- `list_flows()` — Every board's workflow — the allowed column->column moves (by column id) that
+- `list_flows(board_id?)` — Every board's workflow — the allowed column->column moves (by column id) that
 - `list_open_waits(board_id?)` — Every OPEN wait as `[{card_id, board_id, wait}]`, on one board or (no `board_id`) on all
 - `list_relations(card_id)` — List a card's typed relations (blocks, parent/child, duplicates, ...).
 - `list_transitions(card_id, board_id?)` — What moves are legal for this card right now, and under which resolved flow.
