@@ -141,7 +141,7 @@ You administer it — workers only follow it.
 - `add_attachment(card_id, url?, file_path?, title?)` — Attach a link (`url`) or a file (`file_path`) to a card — exactly one of the two.
 - `add_comment(card_id?, body?, author?, comment?, idempotency_key?)` — Add a comment to a card: pass `card_id` and `body`. `author` (a User id) defaults
 - `add_placement(card_id, placement)` — Put a card on an additional board (one placement per board; errors if already on it).
-- `add_relation(relation, idempotency_key?)` — Link two cards with a typed relation. Subtask = kind 'child' from parent card.
+- `add_relation(relation, idempotency_key?)` — Link two cards. Subtask = kind 'parent', from_card = PARENT, to_card = CHILD (never 'child').
 - `add_wait(card_id, wait, idempotency_key?)` — Make a card wait: "when ALL these conditions hold, do this one action; if not by the
 - `answer_work_report_question(card_id, question_id, answer, hold_roles?)` — Answer a work_report question; return the updated `questions` section.
 - `archive_card(card_id)` — Archive a card (soft, recoverable — the default way to remove one).

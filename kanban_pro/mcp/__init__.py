@@ -1762,7 +1762,8 @@ async def list_relations(card_id: str) -> list[Relation]:
 
 @mcp.tool(annotations=_WRITE, structured_output=False)
 async def add_relation(relation: Relation, idempotency_key: str | None = None) -> Relation:
-    """Link two cards with a typed relation. Subtask = kind 'child' from parent card.
+    """Link two cards. Subtask = kind 'parent', from_card = PARENT, to_card = CHILD (never 'child').
+    Kind 'child' from A to B reads 'A is the child of B'.
     idempotency_key (reused on retry) prevents duplicate relations."""
     backend = await _get_backend()
     if idempotency_key and core.unwrap(backend, core.RecordingBackend):
