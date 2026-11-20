@@ -6778,6 +6778,24 @@ function writeRoute() {
   else history.replaceState(null, "", next);
 }
 
+/* Switch the view to `id` without writing the route: the caller is applying one. */
+async function enterBoard(id) {
+  boardId = id;
+  $("boardSel").value = id;
+  renderBoardPicker();
+  await refresh();
+}
+
+/* A link naming a card and no board (`#card=<id>`, what a card-maker outside this UI writes)
+   must open the card where it lives. Left on the first board, every move the dialog offers is
+   asked of a board the card has no placement on and is refused. Null keeps the current board:
+   the card is already on it, has no placement, or could not be read. */
+async function boardOfCard(cardId) {
+  const got = await api(`/api/cards/${encodeURIComponent(cardId)}`).catch(() => null);
+  const on = ((got && got.card && got.card.placements) || []).map(p => p.board_id);
+  return on.length && !on.includes(boardId) ? on[0] : null;
+}
+
 async function applyRoute() {
   const p = new URLSearchParams(location.hash.slice(1));
   const card = p.get("card");
@@ -6785,12 +6803,8 @@ async function applyRoute() {
   const board = p.get("board");
   routing = true;
   try {
-    if (board && board !== boardId) {
-      boardId = board;
-      $("boardSel").value = board;
-      renderBoardPicker();
-      await refresh();
-    }
+    const target = board || (card ? await boardOfCard(card) : null);
+    if (target && target !== boardId) await enterBoard(target);
     if (p.get("view") === "dash" && !card) { renderDash(); if (!$("dashDlg").open) $("dashDlg").showModal(); }
     if (p.get("view") === "worklog" && !card && !$("worklogDlg").open) { $("worklogDlg").showModal(); loadWorklog(); syncWorklogChat(true); }
     if (p.get("view") === "projects" && !card && !$("projectsDlg").open) { $("projectsDlg").showModal(); loadProjects(); }
@@ -9537,12 +9551,7 @@ function renderSearch(d) {
 async function openResult(r) {
   closeSearch();
   $("q").blur();
-  if (r.board_id && r.board_id !== boardId) {
-    boardId = r.board_id;
-    $("boardSel").value = boardId;
-    renderBoardPicker();
-    await refresh();
-  }
+  if (r.board_id && r.board_id !== boardId) await enterBoard(r.board_id);
   await openSituationPage(r.id);
 }
 
