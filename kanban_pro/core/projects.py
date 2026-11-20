@@ -1,6 +1,7 @@
-"""The projects page: one row per entry in the projects registry (`~/.agents/data/projects.json`).
+"""The projects registry (`~/.agents/data/projects.json`): the projects page, one row per
+entry, and which boards agents may work, by the state of the project that names each board.
 
-Pure: the API hands in the registry rows, the boards with their cards, and codehost-pro's
+Pure: callers hand in the registry rows, the boards with their cards, and codehost-pro's
 subscription rows; nothing here reads a file or a network.
 """
 
@@ -32,6 +33,15 @@ def paused_boards(registry: Iterable[Mapping[str, Any]]) -> set[str]:
         for k in ("name", "jira_key")
         if r.get(k)
     }
+
+
+def board_state(registry: Iterable[Mapping[str, Any]], board_id: str) -> str:
+    """`active` while any active project names this board by its name or Jira key; otherwise
+    the state of a project that names it, or `unregistered` when none does."""
+    states = [state_of(r) for r in registry if board_id in (r.get("name"), r.get("jira_key"))]
+    if "active" in states:
+        return "active"
+    return states[0] if states else "unregistered"
 
 
 def _card_counts(board: Board, cards: Iterable[Card]) -> dict[str, Any]:

@@ -12,6 +12,7 @@ env-held secrets arrive with the first remote adapter (SPEC decision 3).
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import tomllib
 from collections.abc import Awaitable, Callable
@@ -58,11 +59,28 @@ ROUTES_ENV = "KANBAN_PRO_ROUTES"
 #: with this tuple in the message, rather than failing later on a typo'd string nobody
 #: connected to "route never fired."
 _ROUTE_ADAPTERS = ("jira",)
+#: The projects registry. A board is open to agents only while a project naming it is active.
+REGISTRY_ENV = "KANBAN_PROJECTS_REGISTRY"
 
 
 def _data_dir() -> Path:
     data_home = Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local" / "share")))
     return data_home / "kanban-pro"
+
+
+def registry_path() -> Path:
+    return Path(os.environ.get(REGISTRY_ENV) or Path.home() / ".agents" / "data" / "projects.json")
+
+
+def registry_rows() -> list[dict[str, Any]]:
+    """The registry's project rows; an unreadable registry has none, so every board closes
+    to agents rather than opening."""
+    try:
+        raw = json.loads(registry_path().read_text())
+    except (OSError, ValueError):
+        return []
+    rows = raw.get("projects", []) if isinstance(raw, dict) else []
+    return [r for r in rows if isinstance(r, dict)]
 
 
 def default_db_path() -> Path:
@@ -333,8 +351,9 @@ class BackendStack:
         — recording = every write stamped into the per-profile change-log with the actor
         (decisions 9 & 10); actor-policy = an unidentified connection may read but not write
         (decision 10); operation-policy = a board's own denylist, which no key or flag can
-        widen past; board-scope = confinement to the boards this caller may reach, narrowed
-        per-operation by `allow`.
+        widen past, and the projects registry, which closes a board to agents unless an
+        active project names it; board-scope = confinement to the boards this caller may
+        reach, narrowed per-operation by `allow`.
         """
         # The change feed is per-PROFILE, so it spans every board in the store. A scoped
         # connection reading it raw would see the other boards' history — and `list_changes`
@@ -360,7 +379,7 @@ class BackendStack:
         # Inside the scope layer on purpose: a board the caller cannot even see is refused
         # for being out of scope, not for being denied — never a pass-through, an unconfined
         # key is bound here too. See the module docstring in core/operation_policy.py.
-        policed = OperationPolicyBackend(identified)
+        policed = OperationPolicyBackend(identified, registry_rows)
         # Directly under the scope layer: a card is stamped with its board-UI link after the
         # last layer that could have refused it. Unset `KANBAN_PRO_UI_URL` = pass-through.
         linked = CardLinks(policed, ui_base())

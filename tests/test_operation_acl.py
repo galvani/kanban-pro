@@ -75,7 +75,8 @@ def _stack(
     policed = OperationPolicyBackend(
         ActorPolicyBackend(
             RecordingBackend(AugmentingBackend(store), ChangeLog(), "agent:jay"), "agent:jay"
-        )
+        ),
+        lambda: [{"name": "signals"}, {"name": "other"}],
     )
     return BoardScopeBackend(policed, write, read, allow, label)
 
@@ -292,7 +293,7 @@ def test_grantable_operations_are_exactly_the_names_the_guard_can_intercept() ->
         dedupe=DedupeStore(None),
     )
     stack = BoardScopeBackend(
-        OperationPolicyBackend(ActorPolicyBackend(recording, "agent:x")),
+        OperationPolicyBackend(ActorPolicyBackend(recording, "agent:x"), lambda: [{"name": "b"}]),
         frozenset({"b"}),
     )
     for op in GRANTABLE_OPERATIONS:

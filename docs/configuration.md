@@ -167,6 +167,14 @@ names, and that board refuses them from every caller — an unconfined key inclu
 property of the board, not of any key, so it lives beside the board's other settings
 (`update_board`), not in the keyfile.
 
+**The projects registry closes a board to agents.** A board is open to a non-human actor only
+while an active project in the registry (`$KANBAN_PROJECTS_REGISTRY`, default
+`~/.agents/data/projects.json`) names it by its `name` or `jira_key`. A suspended, retired or
+unregistered board refuses every agent write and drops out of the agent's `list_work`; a
+`human:*` actor may still write there. The registry is read on every call, so
+`verde project suspend <name>` takes effect without a restart, and an unreadable registry
+closes every board rather than opening them.
+
 Generate a key rather than inventing one — the stanza is printed, never written, because
 the file is yours and holds other secrets:
 

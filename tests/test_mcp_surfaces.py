@@ -167,7 +167,10 @@ class _Session:
 
 
 @pytest.fixture
-def keyed() -> Any:
+def keyed(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    registry = tmp_path / "projects.json"
+    registry.write_text(json.dumps({"projects": [{"name": "b1"}]}))
+    monkeypatch.setenv("KANBAN_PROJECTS_REGISTRY", str(registry))
     ring, admin, worker = _ring()
     kmcp.configure(None, "memory", keyed=True)
     security = TransportSecuritySettings(allowed_hosts=["testserver"], allowed_origins=[])

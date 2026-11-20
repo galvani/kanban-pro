@@ -57,7 +57,7 @@ from kanban_pro.auth import (
     current_principal,
     default_keys_path,
 )
-from kanban_pro.config import ACTOR_ENV, PROFILE_ENV, build_backend, prefs_path
+from kanban_pro.config import ACTOR_ENV, PROFILE_ENV, build_backend, prefs_path, registry_rows
 from kanban_pro.core import attachments as attachments_core
 from kanban_pro.core import projects as projects_core
 from kanban_pro.core import worklog as worklog_core
@@ -170,19 +170,7 @@ _SIGNAL_OPEN_LANES = ("new", "decide")
 #: How the page reaches verde's `project suspend|unsuspend`; argv, split on whitespace.
 _VERDE_CMD_ENV = "KANBAN_VERDE_CMD"
 _VERDE_CMD_DEFAULT = f"{Path.home() / 'verde' / '.venv' / 'bin' / 'python'} -m verde.cli"
-_REGISTRY_ENV = "KANBAN_PROJECTS_REGISTRY"
-_REGISTRY_DEFAULT = Path.home() / ".agents" / "data" / "projects.json"
 SIGNAL_KEYS_EXT_KEY = "kanban_pro.signal_keys"
-
-
-def _registry_rows() -> list[dict[str, Any]]:
-    path = Path(os.environ.get(_REGISTRY_ENV) or _REGISTRY_DEFAULT)
-    try:
-        raw = json.loads(path.read_text())
-    except (OSError, ValueError):
-        return []
-    rows = raw.get("projects", []) if isinstance(raw, dict) else []
-    return [r for r in rows if isinstance(r, dict)]
 
 
 def _gitlab_path(repo: str) -> str:
@@ -206,7 +194,7 @@ def _gitlab_path(repo: str) -> str:
 def _registry_keys() -> dict[str, list[str]]:
     """Board id → the ticket keys the projects registry files under it."""
     out: dict[str, list[str]] = {}
-    for proj in _registry_rows():
+    for proj in registry_rows():
         if proj.get("board") is False:
             continue
         name, key = proj.get("name"), proj.get("jira_key")
@@ -1123,7 +1111,7 @@ def create_app(
             "jan_minutes_reachable": jan_minutes is not None,
             "dispatch": dispatch,
             "max_retries": max_retries,
-            "paused_boards": sorted(projects_core.paused_boards(_registry_rows())),
+            "paused_boards": sorted(projects_core.paused_boards(registry_rows())),
             "capabilities": {
                 cap.name.lower(): f.name.lower() for cap, f in core.fulfilments(be).items()
             },
@@ -1238,7 +1226,7 @@ def create_app(
         `_board` so a tile can name where it lives.
         """
         be = await _backend()
-        paused = projects_core.paused_boards(_registry_rows())
+        paused = projects_core.paused_boards(registry_rows())
         skip = {b for b in exclude.split(",") if b} | paused
         claims = _claims(be)
         live = await claims.live() if claims else {}
@@ -2319,7 +2307,7 @@ def create_app(
         """The projects page: every registry project with its state, customer, boards and what
         codehost-pro watches for it. `watches` is null on a row when codehost-pro could not
         be read."""
-        registry = _registry_rows()
+        registry = registry_rows()
         be = await _backend()
         by_id = {b.id: b for b in await be.list_boards()}
         wanted = {str(r.get(k) or "") for r in registry for k in ("name", "jira_key")}
@@ -2345,7 +2333,7 @@ def create_app(
         """Suspend or unsuspend a project through verde, which owns what listens for it."""
         if action not in ("suspend", "unsuspend"):
             raise HTTPException(status_code=404, detail=f"no project action {action!r}")
-        if name not in {str(r.get("name")) for r in _registry_rows()}:
+        if name not in {str(r.get("name")) for r in registry_rows()}:
             raise HTTPException(status_code=404, detail=f"no project {name!r} in the registry")
         argv = [
             *os.environ.get(_VERDE_CMD_ENV, _VERDE_CMD_DEFAULT).split(),

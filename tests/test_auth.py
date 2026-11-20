@@ -16,6 +16,8 @@ every existing deployment runs.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -65,12 +67,16 @@ def keyring(tmp_path) -> KeyRing:
 
 
 @pytest.fixture
-def client(keyring: KeyRing) -> TestClient:
-    """A keyed server on the ephemeral memory profile.
+def client(keyring: KeyRing, tmp_path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    """A keyed server on the ephemeral memory profile, with the `verde` board registered so
+    agents may write to it.
 
     No `backend=` on purpose: with keys there is no single backend for the process, and
     passing one would test a wiring the real server never uses.
     """
+    registry = tmp_path / "projects.json"
+    registry.write_text(json.dumps({"projects": [{"name": "verde"}]}))
+    monkeypatch.setenv("KANBAN_PROJECTS_REGISTRY", str(registry))
     return TestClient(create_app(profile="memory", keyring=keyring))
 
 

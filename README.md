@@ -248,6 +248,7 @@ the [configuration guide](docs/configuration.md) covers each in full.
 | Who may connect at all | `--keys [file]` / `KANBAN_PRO_KEYS` (HTTP only) | off — no authentication |
 | Which boards a connection may reach | `--board` / `--board-ro` | all of them |
 | One named operation on an otherwise read-only board | `--allow BOARD=OP` / a keyfile's `allow` table | none granted |
+| Which boards agents may write | `KANBAN_PROJECTS_REGISTRY` — an active project naming the board | `~/.agents/data/projects.json`; every other board is closed to agents |
 | Other backends behind this process | `routes.toml` (`$KANBAN_PRO_ROUTES` or the XDG config dir) | absent — single-backend, unchanged |
 
 ### Keys and per-board access — both optional

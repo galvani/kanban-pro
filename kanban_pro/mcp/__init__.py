@@ -224,7 +224,14 @@ Working across boards — SHARE the card to work it, copy it only to keep it apa
 
 """
 
-_GUARDED = """\
+_CLOSED_BOARD = """\
+A board no active project names (suspended, retired or not in the projects registry) is closed
+to agents: its cards are not in your `list_work`, and every write you send it is refused. Stop
+working that board; do not retry or route the work elsewhere.
+"""
+
+_GUARDED = (
+    """\
 Destructive things are guarded, deliberately:
 - Deletes are archive-first. `delete_card` on a live card is refused; `archive_card`
   first. Board/column deletes refuse while cards remain.
@@ -237,8 +244,10 @@ Destructive things are guarded, deliberately:
   (`update_board(ext={"anonymous_writes": "allow"})`), which suits a personal single-user
   board and nothing else. If you are refused, do not work around it — say which flag is
   missing.
-
 """
+    + _CLOSED_BOARD
+    + "\n"
+)
 
 _CONFINED = """\
 You may be confined to certain boards, and you cannot widen it:
@@ -285,13 +294,16 @@ Loop:
 
 """
 
-_SCOPE_AND_FEED = """\
+_SCOPE_AND_FEED = (
+    """\
 Your identity, the boards you may reach and the operations you may perform there are bound
 host-side — by your API key, or by the server's flags. A call refused for scope is the board
 working: report it, name the board you needed, and do not look for a way around it.
 `list_changes` / `wait_changes` are the event feed — `since=-1` probes the current cursor
 without replaying history.
 """
+    + _CLOSED_BOARD
+)
 
 #: The worker-facing instructions: the full rules a card worker can break, minus what it
 #: cannot do here, so the on-connect context is a fraction of the full one.
