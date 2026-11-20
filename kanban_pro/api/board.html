@@ -6786,7 +6786,7 @@ async function enterBoard(id) {
   await refresh();
 }
 
-/* A link naming a card and no board (`#card=<id>`, what a card-maker outside this UI writes)
+/* A link naming a card (`#card=<id>` or `#page=<id>`) and no board — what a card-maker outside this UI writes —
    must open the card where it lives. Left on the first board, every move the dialog offers is
    asked of a board the card has no placement on and is refused. Null keeps the current board:
    the card is already on it, has no placement, or could not be read. */
@@ -6803,7 +6803,7 @@ async function applyRoute() {
   const board = p.get("board");
   routing = true;
   try {
-    const target = board || (card ? await boardOfCard(card) : null);
+    const target = board || (card || page ? await boardOfCard(card || page) : null);
     if (target && target !== boardId) await enterBoard(target);
     if (p.get("view") === "dash" && !card) { renderDash(); if (!$("dashDlg").open) $("dashDlg").showModal(); }
     if (p.get("view") === "worklog" && !card && !$("worklogDlg").open) { $("worklogDlg").showModal(); loadWorklog(); syncWorklogChat(true); }
