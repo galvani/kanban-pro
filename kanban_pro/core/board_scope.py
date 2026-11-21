@@ -46,6 +46,7 @@ from typing import Any
 
 from kanban_pro.core import addressing
 from kanban_pro.core.changelog import ChangeEvent, ChangeLog, WaitResult
+from kanban_pro.core.projects import Registry, expand_boards, expand_grants
 from kanban_pro.core.routing import readable_scope, reset_readable_scope
 from kanban_pro.ports import Conflict
 
@@ -81,23 +82,43 @@ class BoardScopeBackend:
         read_boards: frozenset[str] | None = None,
         allow: frozenset[tuple[str, str]] = frozenset(),
         label: str | None = None,
+        registry: Registry = tuple,
     ) -> None:
         self._inner = inner
-        self._write = write_boards
+        self._write_named = write_boards
         # Writable implies readable — stating it here means no caller has to remember it,
         # and a --board-ro that repeats a --board is harmless rather than contradictory.
-        self._read = (
+        self._read_named = (
             None if write_boards is None else frozenset(write_boards | (read_boards or frozenset()))
         )
-        self._allow = allow
+        self._allow_named = allow
+        self._registry = registry
         self._label = label
-        self.write_boards = self._write
-        self.read_boards = self._read
         self.capabilities = inner.capabilities
         self.actor = getattr(inner, "actor", None)
         self.changelog = getattr(inner, "changelog", None)
         self.claims = getattr(inner, "claims", None)
         self.dedupe = getattr(inner, "dedupe", None)
+
+    @property
+    def _write(self) -> frozenset[str] | None:
+        return expand_boards(self._write_named, self._registry)
+
+    @property
+    def _read(self) -> frozenset[str] | None:
+        return expand_boards(self._read_named, self._registry)
+
+    @property
+    def _allow(self) -> frozenset[tuple[str, str]]:
+        return expand_grants(self._allow_named, self._registry)
+
+    @property
+    def write_boards(self) -> frozenset[str] | None:
+        return self._write
+
+    @property
+    def read_boards(self) -> frozenset[str] | None:
+        return self._read
 
     # ── plumbing ────────────────────────────────────────────────────────────────
     def __getattr__(self, name: str) -> Any:
@@ -238,10 +259,17 @@ class ScopedChangeLog:
     cursor, so a caller that pages on the returned seq never misses or repeats an event.
     """
 
-    def __init__(self, inner: ChangeLog, boards: frozenset[str], get_card: Any) -> None:
+    def __init__(
+        self, inner: ChangeLog, boards: frozenset[str], get_card: Any, registry: Registry = tuple
+    ) -> None:
         self._inner = inner
-        self._boards = boards
+        self._named = boards
+        self._registry = registry
         self._get_card = get_card
+
+    @property
+    def _boards(self) -> frozenset[str]:
+        return expand_boards(self._named, self._registry) or frozenset()
 
     def __getattr__(self, name: str) -> Any:
         # append/head/wait_for_change/for_card/report_times pass through: writes are already

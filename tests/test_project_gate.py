@@ -157,3 +157,79 @@ async def _unreadable() -> None:
     with pytest.raises(Conflict):
         await agent.claim_card("open-1", 60)
     assert (await agent.list_work()).items == []
+
+
+def _projects_key(stack: Any) -> Any:
+    from kanban_pro.auth import KeyRing
+
+    ring = KeyRing.loads(
+        "[keys.builder]\n"
+        f'token = "kp_{"x" * 30}"\n'
+        f'actor = "{AGENT}"\n'
+        "write = []\n"
+        'read = ["@projects"]\n'
+        'allow = { "@projects" = ["add_comment", "claim_card"] }\n',
+        "test",
+    )
+    p = ring.resolve(f"kp_{'x' * 30}")
+    assert p is not None
+    return stack.for_principal(p.actor, p.write_boards, p.read_boards, p.allow, p.label)
+
+
+def test_a_projects_key_reaches_exactly_the_active_projects_boards(registry: Path) -> None:
+    _write(registry, ROWS)
+    asyncio.run(_projects_scope())
+
+
+async def _projects_scope() -> None:
+    stack = await open_stack("memory")
+    for board_id in ("open", "byjira", "paused", "stray"):
+        board = await stack.adapter.create_board(
+            Board(id=board_id, name=board_id, columns=[Column(name="todo")])
+        )
+        await stack.adapter.create_card(
+            Card(
+                id=f"{board_id}-1",
+                title=board_id,
+                placements=[Placement(board_id=board_id, column_id=board.columns[0].id)],
+            )
+        )
+    agent = _projects_key(stack)
+    assert {b.id for b in await agent.list_boards()} == {"open", "byjira"}
+    assert (await agent.get_card("open-1")).title == "open"
+    await agent.add_comment(Comment(card_id="byjira-1", author=AGENT, body="x"))
+    for card_id in ("paused-1", "stray-1"):
+        with pytest.raises(Conflict, match="this connection can see"):
+            await agent.get_card(card_id)
+    with pytest.raises(Conflict):
+        await agent.move_card("open-1", "open", "open:todo")
+
+
+def test_registering_a_project_opens_its_board_to_a_live_projects_key(registry: Path) -> None:
+    _write(registry, [{"name": "open"}])
+    asyncio.run(_projects_live(registry))
+
+
+async def _projects_live(registry: Path) -> None:
+    stack = await open_stack("memory")
+    board = await stack.adapter.create_board(
+        Board(id="later", name="later", columns=[Column(name="todo")])
+    )
+    await stack.adapter.create_card(
+        Card(
+            id="later-1",
+            title="later",
+            placements=[Placement(board_id="later", column_id=board.columns[0].id)],
+        )
+    )
+    agent = _projects_key(stack)
+    with pytest.raises(Conflict):
+        await agent.get_card("later-1")
+    _write(registry, [{"name": "open"}, {"name": "later"}])
+    assert (await agent.get_card("later-1")).title == "later"
+    await agent.claim_card("later-1", 60)
+    changes = await agent.changelog.since(0)
+    assert any(e.entity_id == "later-1" for e in changes)
+    _write(registry, [{"name": "open"}, {"name": "later", "suspended": True}])
+    with pytest.raises(Conflict):
+        await agent.get_card("later-1")

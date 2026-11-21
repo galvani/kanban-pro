@@ -175,6 +175,22 @@ unregistered board refuses every agent write and drops out of the agent's `list_
 `verde project suspend <name>` takes effect without a restart, and an unreadable registry
 closes every board rather than opening them.
 
+**`@projects` — the boards active projects name.** In `read`, `write` or `allow`, the entry
+`@projects` stands for every board an active registry project names, resolved on every call.
+A key with `read = ["@projects"]` and `allow = { "@projects" = [...] }` reaches a new
+project's board the moment its registry row is active and loses it when the project is
+suspended or retired; nothing in the ring changes and nothing restarts. Named boards beside
+it keep their own grants.
+
+```toml
+[keys.builder-coder]
+token = "kp_…"
+actor = "verde:builder-coder"
+write = []
+read  = ["@projects", "verde", "signals"]
+allow = { "@projects" = ["add_comment", "claim_card", "move_card", "update_card"] }
+```
+
 Generate a key rather than inventing one — the stanza is printed, never written, because
 the file is yours and holds other secrets:
 

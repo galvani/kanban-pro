@@ -72,15 +72,26 @@ def registry_path() -> Path:
     return Path(os.environ.get(REGISTRY_ENV) or Path.home() / ".agents" / "data" / "projects.json")
 
 
+_registry_cache: dict[tuple[str, int, int], list[dict[str, Any]]] = {}
+
+
 def registry_rows() -> list[dict[str, Any]]:
     """The registry's project rows; an unreadable registry has none, so every board closes
-    to agents rather than opening."""
+    to agents rather than opening. Re-read whenever the file's mtime or size changes."""
+    path = registry_path()
     try:
-        raw = json.loads(registry_path().read_text())
+        st = path.stat()
+        key = (str(path), st.st_mtime_ns, st.st_size)
+        if (rows := _registry_cache.get(key)) is not None:
+            return rows
+        raw = json.loads(path.read_text())
     except (OSError, ValueError):
         return []
-    rows = raw.get("projects", []) if isinstance(raw, dict) else []
-    return [r for r in rows if isinstance(r, dict)]
+    found = raw.get("projects", []) if isinstance(raw, dict) else []
+    rows = [r for r in found if isinstance(r, dict)]
+    _registry_cache.clear()
+    _registry_cache[key] = rows
+    return rows
 
 
 def default_db_path() -> Path:
@@ -369,7 +380,7 @@ class BackendStack:
             # could never resolve a routed board's card ids to their boards and would
             # silently drop every one of that board's events (comment.added above all —
             # see ScopedChangeLog's own docstring on why board-less events matter here).
-            changelog = ScopedChangeLog(changelog, readable, self.inner.get_card)
+            changelog = ScopedChangeLog(changelog, readable, self.inner.get_card, registry_rows)
         recording = RecordingBackend(
             self.inner, changelog, actor, claims=self.claims, dedupe=self.dedupe, blobs=self.blobs
         )
@@ -386,7 +397,7 @@ class BackendStack:
         # OUTERMOST, and outside the actor layer on purpose: a call outside the scope must be
         # refused before anything asks whether its author was identified. `boards=None` (every
         # existing client, Jan's own connection included) is a transparent pass-through.
-        return BoardScopeBackend(linked, write_boards, read_boards, allow, label)
+        return BoardScopeBackend(linked, write_boards, read_boards, allow, label, registry_rows)
 
 
 async def open_stack(profile: str | None = None) -> BackendStack:

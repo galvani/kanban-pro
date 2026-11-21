@@ -7,13 +7,18 @@ subscription rows; nothing here reads a file or a network.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
 from typing import Any
 
 from ..domain import Board, Card, ColumnCategory
 
 _CLOSED = (ColumnCategory.DONE, ColumnCategory.CANCELED)
+
+#: A key's board scope may name this instead of boards: every board an active project names.
+PROJECTS = "@projects"
+
+Registry = Callable[[], Iterable[Mapping[str, Any]]]
 
 
 def state_of(row: Mapping[str, Any]) -> str:
@@ -33,6 +38,35 @@ def paused_boards(registry: Iterable[Mapping[str, Any]]) -> set[str]:
         for k in ("name", "jira_key")
         if r.get(k)
     }
+
+
+def open_boards(registry: Iterable[Mapping[str, Any]]) -> set[str]:
+    """Board ids of active projects: the project name and its Jira key."""
+    return {
+        str(r.get(k))
+        for r in registry
+        if state_of(r) == "active"
+        for k in ("name", "jira_key")
+        if r.get(k)
+    }
+
+
+def expand_boards(boards: frozenset[str] | None, registry: Registry) -> frozenset[str] | None:
+    """`boards` with `@projects` replaced by the boards active projects name right now."""
+    if boards is None or PROJECTS not in boards:
+        return boards
+    return (boards - {PROJECTS}) | frozenset(open_boards(registry()))
+
+
+def expand_grants(
+    allow: frozenset[tuple[str, str]], registry: Registry
+) -> frozenset[tuple[str, str]]:
+    """`allow` with each `(@projects, op)` granted on every board active projects name."""
+    ops = {op for board, op in allow if board == PROJECTS}
+    if not ops:
+        return allow
+    kept = {(board, op) for board, op in allow if board != PROJECTS}
+    return frozenset(kept | {(b, op) for b in open_boards(registry()) for op in ops})
 
 
 def board_state(registry: Iterable[Mapping[str, Any]], board_id: str) -> str:
