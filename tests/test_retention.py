@@ -91,7 +91,7 @@ def test_a_caller_cannot_opt_into_sweeping_live_lanes():
 
 
 def test_staging_is_not_swept_by_default_even_though_it_is_backlog():
-    """THE TRAP. The agent-lifecycle preset maps `staging` to BACKLOG, but a card in staging
+    """THE TRAP. A swarm board maps `staging` to BACKLOG, but a card in staging
     has MERGED and is waiting to be deployed. Sweeping the category wholesale would quietly
     archive shipped work."""
     assert _swept([_card("shipped", "b:staging", age_days=400)]) == []

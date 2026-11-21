@@ -127,10 +127,8 @@ worker raises attention and waits for your answer rather than inventing one. Mea
 the feed and wake the instant something moves — a durable, cursored queue where every
 "message" is a card you can see, reorder, and answer in a browser.
 
-The state machine this board actually runs — `triage → todo → scheduled → ready →
-running → blocked → review → done`, with `waiting for mr`, a `won't do` cancel lane, the reopen
-edge, and an ad-hoc `staging` lane — is the `agent-lifecycle` preset (`init_board(preset=
-"agent-lifecycle")`); `set_flow`/`set_transitions` edit it live.
+The state machine a verde project board runs is verde's standard flow, created whole by
+`verde boards mint <project> --apply`; `set_flow`/`set_transitions` edit a board's flow live.
 
 ## Quick Start
 
@@ -315,7 +313,7 @@ set_flow("b1", {
   "b1:review": ["b1:done", "b1:doing"],
 })
 # or one lane at a time: set_transitions("b1", "b1:review", ["b1:done", "b1:doing"])
-# or start a NEW board pre-wired:  init_board("b1", preset="agent-lifecycle")
+# or start a NEW board pre-wired:  init_board("b1", preset="simple-kanban")
 ```
 
 Every edge references a real column on that board — `set_flow` refuses a dangling id, and
@@ -342,8 +340,12 @@ stamps `forced: true` on the event. Overrides are always allowed, never silent.
 WIP limits are separate: they live **on the column** (`update_column`), not in the flow,
 and kanban-pro enforces them over any backend.
 
-New boards come pre-wired from a preset — `blank`, `simple-kanban`, `docs`, or
-`agent-lifecycle` (the swarm lifecycle this board runs) — via `init_board(preset=…)`.
+A hand-made board comes pre-wired from a preset — `blank`, `simple-kanban` or `docs` — via
+`init_board(preset=…)`, or whole from `create_board` (columns, flow, routes and ext in one
+call). A board another system owns the shape of is created by that system: verde's project
+boards by `verde boards mint <project> --apply`. Either way, no agent can use a new board
+until the projects registry has an active row naming it and the agent's key scope reaches it
+(`@projects` covers every board an active row names).
 
 ### When an agent needs you: the attention flag
 

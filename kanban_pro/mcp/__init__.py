@@ -603,15 +603,49 @@ async def get_board(board_id: str) -> Board:
     return await _call((await _get_backend()).get_board(board_id))
 
 
+async def _refuse_existing_board(backend, board_id: str | None) -> None:
+    """The store saves a board whole, so writing an existing id replaces its columns and flow
+    and orphans the cards standing in them."""
+    if not board_id:
+        return
+    try:
+        await backend.get_board(board_id)
+    except NotFound:
+        return
+    raise ToolError(
+        f"conflict: board {board_id!r} already exists — edit it with update_board / "
+        "create_column / set_flow / set_route / set_check_gate instead"
+    )
+
+
 @mcp.tool(annotations=_WRITE, structured_output=False)
 async def create_board(board: Board, idempotency_key: str | None = None) -> Board:
-    """Create a board. Omit `id` to have one generated; columns/labels may be inlined.
+    """Create a NEW board whole, in one call: `columns`, `flow` (`{"transitions": {from_id:
+    [to_id, …]}}`), named `routes`, `ext` and `id_scheme` together, so it is never seen
+    half-shaped. Column ids are `<board_id>:<slug>` and every edge must name one of them.
+    Omit `id` to have one generated. Refused when the id already exists.
+
+    Which tool makes the board:
+    - a board another system owns the shape of → that system. verde's project boards are
+      created by `verde boards mint <project> --apply`, from verde's standard flow; never
+      hand-build one here or with init_board.
+    - a hand-made board from a starting shape → `init_board` (presets).
+    - a hand-made board with its own lanes → this tool.
+
+    The verification gate is a separate call afterwards: `set_check_gate(board_id, [...])`.
+
+    AN AGENT CANNOT USE A NEW BOARD UNTIL TWO THINGS OUTSIDE THIS CALL ARE TRUE — both are the
+    operator's, not an agent's: an active row naming the board (`name` or `jira_key`) in the
+    projects registry (`$KANBAN_PROJECTS_REGISTRY`), without which agent writes are refused
+    and `list_work` hides the board; and an agent key whose scope reaches it (`@projects`
+    covers every board an active row names). A human connection is not gated by either.
 
     Send an idempotency_key (any unique string, REUSED on retry) so a retried call
     returns the original board instead of creating a duplicate."""
     backend = await _get_backend()
     if idempotency_key and core.unwrap(backend, core.RecordingBackend):
         return await _call(backend.create_board(board, idempotency_key=idempotency_key))
+    await _refuse_existing_board(backend, board.id)
     return await _call(backend.create_board(board))
 
 
@@ -1360,20 +1394,25 @@ async def clear_flow(board_id: str) -> Board:
 async def init_board(
     board_id: str,
     name: str | None = None,
-    preset: str = "agent-lifecycle",
+    preset: str = "simple-kanban",
     id_scheme: str | None = None,
     anonymous_writes: str = "refuse",
 ) -> Board:
-    """Onboard a NEW board pre-seeded from a preset — columns + a matching workflow, built
+    """Onboard a NEW hand-made board from a preset — columns + a matching workflow, built
     together so they can't drift.
+
+    NOT FOR A verde PROJECT BOARD: those are created by `verde boards mint <project> --apply`
+    from verde's standard flow (16 lanes, named routes, the check gate). Starting one here and
+    reshaping it by hand is ~25 calls that drift from that flow. See `create_board` for which
+    tool makes which board, and for the two operator steps without which no agent can use a
+    new board.
 
     A board that runs agents almost certainly wants the VERIFICATION GATE on — without it, checks
     are only a record and nothing stops an unverified card reaching done. It is a separate call:
-    `set_check_gate(board_id, ["<board>:waiting-for-mr", "<board>:done"])`. ASK THE USER.
+    `set_check_gate(board_id, ["<board>:done"])`. ASK THE USER.
 
     Presets: 'blank' (no columns, free-roam — build it yourself), 'simple-kanban'
-    (todo/doing/done), 'docs' (todo/ready/running/done, no review gate), 'agent-lifecycle'
-    (the Hermes swarm lanes).
+    (todo/doing/done, the default), 'docs' (todo/ready/running/done, no review gate).
 
     `id_scheme` fixes the shape of THIS board's card ids (default: 'short:6', e.g. k7f3q9;
     'uuid' opts back into the old 32-hex shape): 'short:8' -> k7f3q9xw, 'prefix:KAN:6' ->
@@ -1401,17 +1440,7 @@ async def init_board(
     To onboard by IMPORT instead (from Hermes or another store), use the
     `kanban-pro-migrate` CLI, not this tool. Errors if the board id already exists."""
     backend = await _get_backend()
-    # guard: create_board upserts, so without this init_board would silently overwrite an
-    # existing board's columns/flow (orphaning its cards). This tool is for NEW boards only.
-    try:
-        await backend.get_board(board_id)
-    except NotFound:
-        pass  # good — the id is free
-    else:
-        raise ToolError(
-            f"conflict: board {board_id!r} already exists —"
-            " edit it with set_flow / create_column instead of init_board"
-        )
+    await _refuse_existing_board(backend, board_id)
     if anonymous_writes not in ("refuse", "allow"):
         raise ToolError(
             f"anonymous_writes must be 'refuse' or 'allow', got {anonymous_writes!r} — "
@@ -1578,7 +1607,7 @@ async def archive_stale(
     `blocked` is live work, and a card blocked for three weeks is exactly the one that must
     stay visible.
 
-    `backlog` is NOT in the default set on purpose — the agent-lifecycle preset maps
+    `backlog` is NOT in the default set on purpose — a swarm board maps
     `staging` to it, and a card in `staging` has merged and is waiting to be deployed. Name
     the categories explicitly if your board means something else by them.
 

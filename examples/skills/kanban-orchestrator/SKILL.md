@@ -61,10 +61,13 @@ The state machine lives ON the board (the model field is still `board.flow`): ea
 a state, and the transition map declares the legal column→column moves, keyed by column id.
 You administer it — workers only follow it.
 
-- **New board?** `init_board(board_id, name?, preset)` scaffolds columns + a matching
-  transition map in one call. Presets: `agent-lifecycle` (the full swarm pipeline),
-  `simple-kanban` (todo/doing/done), `docs` (no review gate), `blank` (columns-only, free
-  movement). To onboard from an existing board instead, use the `kanban-pro-migrate` CLI.
+- **New board?** A verde project board is never built here: `verde boards mint <project>
+  --apply` (as `keys-pro run --as verde -- .venv/bin/python -m verde.cli …` in `~/verde`)
+  creates it whole from the standard flow. Before that the project needs its active row in
+  the projects registry, or no agent can write to the board. A hand-made board:
+  `init_board(board_id, name?, preset)` — `simple-kanban` (todo/doing/done), `docs` (no
+  review gate), `blank` (free movement) — or `create_board` with columns, flow, routes and
+  ext in one call. To onboard from an existing board, use the `kanban-pro-migrate` CLI.
 - **Existing board?** `set_transitions(board_id, from_column_id, to_column_ids)` sets one
   lane's out-edges; `set_flow(board_id, transitions)` replaces the whole map;
   `clear_flow(board_id)` drops it (free movement). The administration tools are still
@@ -151,7 +154,7 @@ You administer it — workers only follow it.
 - `clear_attention(card_id, resolution?)` — Clear a card's attention flag (question answered / decision made). Put the
 - `clear_flow(board_id)` — Drop a board's workflow entirely — it becomes free-roam (any move allowed).
 - `copy_card(card_id, to_board_id, to_column_id, position?, link?)` — Duplicate a card onto another board as an INDEPENDENT card — nothing flows back.
-- `create_board(board, idempotency_key?)` — Create a board. Omit `id` to have one generated; columns/labels may be inlined.
+- `create_board(board, idempotency_key?)` — Create a NEW board whole, in one call: `columns`, `flow` (`{"transitions": {from_id:
 - `create_card(card, idempotency_key?)` — Create a card. `placements` must have >=1 entry (board_id, column_id, position).
 - `create_column(board_id, column, idempotency_key?)` — Add a column to a board. `category` gives it portable semantics (e.g. 'done').
 - `declare_checks(card_id, checks, idempotency_key?)` — Declare what a card must VERIFY before it may advance. The card's verification contract.
@@ -164,7 +167,7 @@ You administer it — workers only follow it.
 - `get_board(board_id)` — Get one board (includes its columns and label registry).
 - `get_card(card_id, board_id?, fields?)` — Get one card (works for archived cards too).
 - `heartbeat_claim(card_id, ttl_seconds?, owner?)` — Renew your live lease on a card while still working it. `owner` must match
-- `init_board(board_id, name?, preset?, id_scheme?, anonymous_writes?)` — Onboard a NEW board pre-seeded from a preset — columns + a matching workflow, built
+- `init_board(board_id, name?, preset?, id_scheme?, anonymous_writes?)` — Onboard a NEW hand-made board from a preset — columns + a matching workflow, built
 - `list_boards()` — List all boards.
 - `list_cards(board_id, include_archived?, fields?)` — List a board's cards. Archived cards are hidden unless include_archived=true
 - `list_changes(since?, limit?, card_id?)` — Change feed: every recorded write after cursor `since` (audit trail + sync).

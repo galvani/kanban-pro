@@ -516,8 +516,8 @@ An edit emits a `board.updated` event. A **new** board is usually seeded with a 
 map rather than built edge-by-edge: `init_board(board_id, name?, preset=…)` materialises
 columns + a matching map together (built as one unit, so they can't dangle). Presets:
 `blank` (no columns, free-roam), `simple-kanban` (todo/doing/done), `docs`
-(todo/ready/running/done, no review gate), `agent-lifecycle` (the Hermes swarm lanes —
-`triage/ready/running/blocked/review/…`, the shape the shared board runs today). To
+(todo/ready/running/done, no review gate). A verde project board is not a preset: it is
+created whole by `verde boards mint <project> --apply` from verde's standard flow. To
 onboard by IMPORT instead (from Hermes or another store), use the `kanban-pro-migrate`
 CLI, not `init_board`.
 

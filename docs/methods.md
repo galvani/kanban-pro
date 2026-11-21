@@ -142,7 +142,7 @@ table. Nothing below has changed name.
 | replace a board's map | `set_flow(board_id, transitions)` | replace the board's whole transition map (`{from_col_id: [to_col_id, …]}`); every referenced column id must exist on the board — a dangling ref is refused. `{}` clears it |
 | set one state's edges | `set_transitions(board_id, from_column_id, to_column_ids)` | set just one state's out-edges, leaving the rest; `[]` clears that state |
 | clear a board's map | `clear_flow(board_id)` | drop the transitions → free-roam board |
-| onboard a board | `init_board(board_id, name?, preset="agent-lifecycle", id_scheme?, anonymous_writes="refuse")` | create a NEW board from a preset (`blank`, `simple-kanban`, `docs`, `agent-lifecycle`) — columns + a matching transition map, built together so they can't dangle. `id_scheme` fixes the shape of this board's card ids; `anonymous_writes` is the board's identity policy (below). Import onboarding is the `kanban-pro-migrate` CLI, not this tool |
+| onboard a board | `init_board(board_id, name?, preset="simple-kanban", id_scheme?, anonymous_writes="refuse")` | create a NEW hand-made board from a preset (`blank`, `simple-kanban`, `docs`); a verde project board comes from `verde boards mint <project> --apply` instead — columns + a matching transition map, built together so they can't dangle. `id_scheme` fixes the shape of this board's card ids; `anonymous_writes` is the board's identity policy (below). Import onboarding is the `kanban-pro-migrate` CLI, not this tool |
 
 `list_transitions` is the per-card **runtime** question ("where can this card go now");
 `list_flows` / `set_flow` / `clear_flow` **administer** a board's map. Keep them apart.
@@ -190,7 +190,7 @@ party being gated delete the gate. (Same reasoning as the `ext.work_report` guar
 | Operation | Signature | Notes |
 |---|---|---|
 | turn it on/off | `set_check_gate(board_id, column_ids)` | lanes that REFUSE a card whose required checks have not passed. `[]` = off. Stored in `board.ext["kanban_pro.check_gated_columns"]` |
-| at onboarding | — | `init_board` does not set it; call `set_check_gate` after. For `agent-lifecycle` the merge boundary is `<board>:waiting-for-mr` + `<board>:done` |
+| at onboarding | — | `init_board` does not set it; call `set_check_gate` after. A minted verde board gets its gate from the standard flow |
 
 Entry into a gated column is refused (`Conflict`, naming the failing keys) while any required
 check is not `passed` — validated in `AugmentingBackend`, **beside the transition and WIP

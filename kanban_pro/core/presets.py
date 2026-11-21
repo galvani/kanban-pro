@@ -9,11 +9,10 @@ Presets:
 - ``blank``          — a board with no columns and no flow (build it yourself; free-roam).
 - ``simple-kanban``  — todo → doing → done.
 - ``docs``           — todo → ready → running → done (no review gate).
-- ``agent-lifecycle``— the Hermes swarm lifecycle (triage … done + review / waiting-for-mr
-  / staging / won't-do), the shape the shared board runs today.
 
-Onboarding's third option, IMPORT (from Hermes or another store), is `kanban-pro-migrate`
-— not a preset.
+A board whose shape another system owns is created by that system, not from a preset: verde's
+project boards come from `verde boards mint`. Onboarding's third option, IMPORT (from Hermes
+or another store), is `kanban-pro-migrate` — not a preset.
 """
 
 from __future__ import annotations
@@ -36,19 +35,6 @@ _COLUMNS: dict[str, list[tuple[str, str, ColumnCategory]]] = {
         ("running", "running", _C.STARTED),
         ("done", "done", _C.DONE),
     ],
-    "agent-lifecycle": [
-        ("triage", "triage", _C.TRIAGE),
-        ("todo", "todo", _C.BACKLOG),
-        ("scheduled", "scheduled", _C.BACKLOG),
-        ("ready", "ready", _C.UNSTARTED),
-        ("running", "running", _C.STARTED),
-        ("blocked", "blocked", _C.STARTED),
-        ("review", "review", _C.STARTED),
-        ("waiting-for-mr", "waiting for mr", _C.STARTED),
-        ("staging", "staging", _C.BACKLOG),
-        ("wont-do", "won't do", _C.CANCELED),
-        ("done", "done", _C.DONE),
-    ],
 }
 
 #: preset -> {from slug: [to slugs]} (empty ⇒ free-roam)
@@ -64,19 +50,6 @@ _TRANSITIONS: dict[str, dict[str, list[str]]] = {
         "ready": ["running"],
         "running": ["done", "ready"],
         "done": ["ready"],
-    },
-    "agent-lifecycle": {
-        "triage": ["todo", "ready", "wont-do"],
-        "todo": ["ready", "scheduled", "triage", "staging", "wont-do"],
-        "scheduled": ["ready", "todo", "wont-do"],
-        "ready": ["running", "todo", "blocked", "staging", "wont-do"],
-        "running": ["done", "review", "blocked", "ready", "waiting-for-mr", "staging", "wont-do"],
-        "blocked": ["ready", "todo", "running", "wont-do"],
-        "review": ["done", "running", "ready", "waiting-for-mr", "staging", "wont-do"],
-        "waiting-for-mr": ["done", "blocked", "ready"],
-        "staging": ["ready", "todo", "running", "review"],
-        "wont-do": ["triage", "todo"],  # reopen
-        "done": ["ready"],  # deliberate reopen
     },
 }
 
