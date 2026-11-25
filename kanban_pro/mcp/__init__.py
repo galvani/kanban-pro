@@ -339,12 +339,12 @@ actor and is permanently visible in the append-only change-log.
     + _ASKING
     + """\
 You specify work, so you may also MINT it: `create_card` a child card for the work you
-describe, `add_relation` (kind `child` from the parent) to attach it, and `declare_checks` on it
-to say what proving it means — including any human gate such as an estimate approval. Declare
-the checks FIRST, assign the card LAST: a card that appears before its contract does can be picked
-up unproven. You still record no check results on the card you minted; whoever does the work
-records them. You delete and archive no cards, and board, column and flow management stays the
-orchestrator's job, not yours.
+describe, `add_relation` (kind `parent`, from_card = the parent, to_card = the new card) to
+attach it, and `declare_checks` on it to say what proving it means — including any human gate
+such as an estimate approval. Declare the checks FIRST, assign the card LAST: a card that
+appears before its contract does can be picked up unproven. You still record no check results
+on the card you minted; whoever does the work records them. You delete and archive no cards,
+and board, column and flow management stays the orchestrator's job, not yours.
 
 """
     + _SCOPE_AND_FEED
