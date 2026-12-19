@@ -10,12 +10,14 @@ from pathlib import Path
 from kanban_pro.adapters.memory import MemoryBackend
 from kanban_pro.core import (
     ATTENTION_EXT_KEY,
+    ATTENTION_HELD_EXT_KEY,
     AugmentingBackend,
     ChangeLog,
     DedupeStore,
     RecordingBackend,
     attention_blocks,
 )
+from kanban_pro.core.recording import ATTENTION_HELD_MAX
 from kanban_pro.core.work_report import answer_work_report_question
 from kanban_pro.domain import Board, BoardPatch, Card, Column, Comment, Placement
 from kanban_pro.ports import Conflict
@@ -109,6 +111,7 @@ async def _attention() -> None:
         "raised_by": "agent:test",
         "for": "human:jan",
         "severity": "block",  # the default: a real question STOPS the work
+        "kind": "work",  # the default: a decision only a person can make
     }
     assert flagged.ext["keep"] == 1  # shallow-merge left the rest alone
 
@@ -122,7 +125,12 @@ async def _attention() -> None:
         # without fetching the card
         (
             "attention.raised",
-            {"reason": "which auth provider?", "for_actor": "human:jan", "severity": "block"},
+            {
+                "reason": "which auth provider?",
+                "for_actor": "human:jan",
+                "severity": "block",
+                "kind": "work",
+            },
         ),
         ("attention.cleared", {"resolution": "use oauth"}),
     ]
@@ -160,6 +168,64 @@ async def _severity() -> None:
         assert "severity must be one of" in str(e)
     else:
         raise AssertionError("an unknown severity must be refused, not silently accepted")
+
+
+def test_attention_kind_defaults_to_work_and_is_stored() -> None:
+    asyncio.run(_kind_default())
+
+
+async def _kind_default() -> None:
+    be, log = _stack()
+    board = await _seed(be)
+    card = await be.create_card(
+        Card(title="t", placements=[Placement(board_id=board.id, column_id=board.columns[0].id)])
+    )
+
+    flagged = await be.raise_attention(card.id, "which auth provider?")
+    assert flagged.ext[ATTENTION_EXT_KEY]["kind"] == "work"
+
+    events = [e for e in await log.since(0) if e.kind == "attention.raised"]
+    assert events[-1].data["kind"] == "work"
+
+
+def test_attention_kind_machinery_is_stored() -> None:
+    asyncio.run(_kind_machinery())
+
+
+async def _kind_machinery() -> None:
+    be, log = _stack()
+    board = await _seed(be)
+    card = await be.create_card(
+        Card(title="t", placements=[Placement(board_id=board.id, column_id=board.columns[0].id)])
+    )
+
+    flagged = await be.raise_attention(card.id, "worktree provisioning failed", kind="machinery")
+    assert flagged.ext[ATTENTION_EXT_KEY]["kind"] == "machinery"
+
+    events = [e for e in await log.since(0) if e.kind == "attention.raised"]
+    assert events[-1].data["kind"] == "machinery"
+
+
+def test_attention_invalid_kind_is_refused() -> None:
+    asyncio.run(_kind_invalid())
+
+
+async def _kind_invalid() -> None:
+    be, log = _stack()
+    board = await _seed(be)
+    card = await be.create_card(
+        Card(title="t", placements=[Placement(board_id=board.id, column_id=board.columns[0].id)])
+    )
+
+    try:
+        await be.raise_attention(card.id, "typo", kind="urgent")
+    except Conflict as e:
+        assert "kind must be one of" in str(e)
+    else:
+        raise AssertionError("an unknown kind must be refused, not silently accepted")
+
+    assert ATTENTION_EXT_KEY not in (await be.get_card(card.id)).ext
+    assert not [e for e in await log.since(0) if e.entity == "attention"]
 
 
 async def _resting_board(be: RecordingBackend) -> Board:
@@ -287,3 +353,158 @@ async def _answer_leaves_an_agent_flag_alone() -> None:
 
 def test_answering_a_question_leaves_another_agents_flag_standing() -> None:
     asyncio.run(_answer_leaves_an_agent_flag_alone())
+
+
+async def _answer_resolves_the_need_naming_it() -> None:
+    be, _ = _stack()
+    board = await _seed(be)
+    running = (await be.update_board(board.id, BoardPatch())).columns[0].id
+    needs = [
+        {
+            "id": "n1",
+            "text": "Jan's answer to q-download-500 (fix here or split)",
+            "needed_from": "human:jan",
+            "status": "open",
+        },
+        {
+            "id": "n2",
+            "text": "Jan's answer to q-download-5000",
+            "needed_from": "human:jan",
+            "status": "open",
+        },
+        {
+            "id": "n3",
+            "text": "verde re-runs after q-download-500",
+            "needed_from": "agent:verde",
+            "status": "open",
+        },
+    ]
+    card = await be.create_card(
+        Card(
+            title="T",
+            ext={
+                "work_report": {
+                    "_v": 1,
+                    "needs": needs,
+                    "questions": [{"id": "q-download-500", "text": "fix here?"}],
+                }
+            },
+            placements=[Placement(board_id=board.id, column_id=running)],
+        )
+    )
+
+    answered = await answer_work_report_question(
+        be, card.id, "q-download-500", "fix it here", author="human:jan"
+    )
+
+    by_id = {n["id"]: n for n in answered.ext["work_report"]["needs"]}
+    assert by_id["n1"]["status"] == "resolved"
+    assert "fix it here" in by_id["n1"]["resolution"]
+    assert by_id["n2"]["status"] == "open", "a longer id is another question"
+    assert by_id["n3"]["status"] == "open", "a need on an agent is not the person's answer"
+
+
+def test_answering_a_question_resolves_the_open_need_that_names_it() -> None:
+    asyncio.run(_answer_resolves_the_need_naming_it())
+
+
+def test_a_warn_under_a_standing_block_is_held_not_swapped_in() -> None:
+    asyncio.run(_warn_under_block())
+
+
+async def _warn_under_block() -> None:
+    """A block for verde, then a later warn from another sweep: the block stays the card's
+    flag, the warn is kept beside it, and the caller is told it worked."""
+    be, log = _stack()
+    board = await _seed(be)
+    card = await be.create_card(
+        Card(title="t", placements=[Placement(board_id=board.id, column_id=board.columns[0].id)])
+    )
+    await be.raise_attention(card.id, "all checks passed, close it", for_actor="agent:verde")
+
+    got = await be.raise_attention(card.id, "MR shows evidence for no commit", severity="warn")
+    await be.raise_attention(card.id, "MR shows evidence for no commit", severity="warn")
+    await be.raise_attention(card.id, "fyi", severity="info")
+
+    assert got.ext[ATTENTION_EXT_KEY]["reason"] == "all checks passed, close it"
+    assert attention_blocks(got.ext)
+    held = (await be.get_card(card.id)).ext[ATTENTION_HELD_EXT_KEY]
+    assert [(h["reason"], h["severity"]) for h in held] == [
+        ("MR shows evidence for no commit", "warn"),
+        ("fyi", "info"),
+    ]
+    raised = [e.data for e in await log.since(0) if e.kind == "attention.raised"]
+    assert [r.get("held") for r in raised] == [None, True, True, True]
+
+    cleared = await be.clear_attention(card.id, resolution="closed")
+    assert cleared.ext[ATTENTION_EXT_KEY]["reason"] == "fyi"
+    assert [h["reason"] for h in cleared.ext[ATTENTION_HELD_EXT_KEY]] == [
+        "MR shows evidence for no commit"
+    ]
+    events = [e.data for e in await log.since(0) if e.kind == "attention.cleared"]
+    assert events == [{"resolution": "closed", "promoted": "fyi"}]
+
+    cleared = await be.clear_attention(card.id)
+    assert cleared.ext[ATTENTION_EXT_KEY]["reason"] == "MR shows evidence for no commit"
+    assert ATTENTION_HELD_EXT_KEY not in cleared.ext
+    cleared = await be.clear_attention(card.id)
+    assert ATTENTION_EXT_KEY not in cleared.ext and ATTENTION_HELD_EXT_KEY not in cleared.ext
+
+
+def test_a_block_replaces_a_block_and_holds_a_warn_it_lands_on() -> None:
+    asyncio.run(_block_over_flags())
+
+
+async def _block_over_flags() -> None:
+    be, _log = _stack()
+    board = await _seed(be)
+    card = await be.create_card(
+        Card(title="t", placements=[Placement(board_id=board.id, column_id=board.columns[0].id)])
+    )
+    await be.raise_attention(card.id, "first question")
+    latest = await be.raise_attention(card.id, "second question")
+    assert latest.ext[ATTENTION_EXT_KEY]["reason"] == "second question"
+    assert ATTENTION_HELD_EXT_KEY not in latest.ext
+
+    await be.clear_attention(card.id)
+    await be.raise_attention(card.id, "skipped a flaky test", severity="warn")
+    asked = await be.raise_attention(card.id, "which auth provider?")
+    assert asked.ext[ATTENTION_EXT_KEY]["reason"] == "which auth provider?"
+    assert [h["reason"] for h in asked.ext[ATTENTION_HELD_EXT_KEY]] == ["skipped a flaky test"]
+
+
+def test_held_flags_keep_only_the_newest() -> None:
+    asyncio.run(_held_cap())
+
+
+async def _held_cap() -> None:
+    be, _log = _stack()
+    board = await _seed(be)
+    card = await be.create_card(
+        Card(title="t", placements=[Placement(board_id=board.id, column_id=board.columns[0].id)])
+    )
+    await be.raise_attention(card.id, "a question")
+    for n in range(ATTENTION_HELD_MAX + 3):
+        await be.raise_attention(card.id, f"warn {n}", severity="warn")
+    held = (await be.get_card(card.id)).ext[ATTENTION_HELD_EXT_KEY]
+    assert len(held) == ATTENTION_HELD_MAX
+    assert held[-1]["reason"] == f"warn {ATTENTION_HELD_MAX + 2}"
+
+
+def test_a_resting_lane_clears_the_held_flags_too() -> None:
+    asyncio.run(_auto_clear_held())
+
+
+async def _auto_clear_held() -> None:
+    be, _log = _stack()
+    board = await _resting_board(be)
+    ready, running = board.columns[0].id, board.columns[1].id
+    card = await be.create_card(
+        Card(title="t", placements=[Placement(board_id=board.id, column_id=running)])
+    )
+    await be.raise_attention(card.id, "which auth provider?")
+    await be.raise_attention(card.id, "a warning", severity="warn")
+
+    await be.move_card(card.id, board.id, ready, 0)
+    ext = (await be.get_card(card.id)).ext
+    assert ATTENTION_EXT_KEY not in ext and ATTENTION_HELD_EXT_KEY not in ext

@@ -327,7 +327,7 @@ def test_a_dotted_key_inside_ext_is_matched_whole():
         title="t",
         placements=[Placement(board_id="vlm", column_id="vlm:running", position=0)],
         ext={
-            "verde.project": {"name": "shop-crew", "gitlab": "web/shop-crew"},
+            "verde.project": {"name": "letuska-crew", "gitlab": "web/letuska-crew"},
             "work_report": {"handoff": {"branch": "b"}, "findings": ["x" * 4096]},
         },
     )
@@ -335,6 +335,6 @@ def test_a_dotted_key_inside_ext_is_matched_whole():
     got = project_cards([card], ["ext.verde.project", "ext.work_report.handoff"])
 
     assert got[0]["ext"] == {
-        "verde.project": {"name": "shop-crew", "gitlab": "web/shop-crew"},
+        "verde.project": {"name": "letuska-crew", "gitlab": "web/letuska-crew"},
         "work_report": {"handoff": {"branch": "b"}},
     }

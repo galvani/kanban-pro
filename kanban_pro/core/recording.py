@@ -14,9 +14,16 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
+from typing import Any
 
+from kanban_pro.core.blobs import BlobStore
 from kanban_pro.core.changelog import ChangeEvent, ChangeLog
-from kanban_pro.core.protected import enforce_hold, refuse_held_role, refuse_protected_fields
+from kanban_pro.core.protected import (
+    enforce_hold,
+    refuse_forged_files,
+    refuse_held_role,
+    refuse_protected_fields,
+)
 from kanban_pro.core.spend import spend_brief
 from kanban_pro.domain import (
     Board,
@@ -44,8 +51,9 @@ from .augment import AugmentingBackend
 from .augment import fulfilments as _fulfilments
 from .dedupe import DedupeStore
 from .flow import FREE_ROAM, SCHEME_EXT_KEY, TransitionInfo
-from .human_gates import refuse_agent_closing
+from .human_gates import gates_of, refuse_agent_closing
 from .routing import RoutingBackend
+from .verification import SATISFIED, check_gated_columns
 from .work import Claim, ClaimStore, WorkItem, WorkQueue
 
 #: ext key the work report lives under. Duplicated from core.work_report (which imports THIS
@@ -58,10 +66,25 @@ ATTENTION_EXT_KEY = "kanban_pro.attention"
 #: how loudly an attention flag speaks. Only `block` stops the work; see raise_attention.
 ATTENTION_SEVERITIES = frozenset({"block", "warn", "info"})
 
+#: warn/info flags raised while a `block` stands, oldest first. The block keeps
+#: `ATTENTION_EXT_KEY`; clearing it promotes the newest of these.
+ATTENTION_HELD_EXT_KEY = "kanban_pro.attention_held"
+
+#: how many held flags a card keeps; the oldest drop first.
+ATTENTION_HELD_MAX = 10
+
 #: what a flag with no `severity` means. Flags raised before severity existed carry none,
 #: and they were all blocking — so an absent severity must keep blocking, or a card that
 #: was waiting for a human would silently start flowing again on upgrade.
 ATTENTION_DEFAULT_SEVERITY = "block"
+
+#: who a flag is for. `work` is a decision about the task, reaching a human; `machinery`
+#: is verde's own plumbing and reaches whoever maintains verde instead.
+ATTENTION_KINDS = frozenset({"work", "machinery"})
+
+#: what a flag with no `kind` means. Flags raised before kind existed are all task
+#: decisions, so an absent kind must read as `work`.
+ATTENTION_DEFAULT_KIND = "work"
 
 
 def attention_blocks(card_ext: dict[str, object]) -> bool:
@@ -70,6 +93,13 @@ def attention_blocks(card_ext: dict[str, object]) -> bool:
     if not isinstance(flag, dict):
         return False
     return bool(flag.get("severity", ATTENTION_DEFAULT_SEVERITY) == "block")
+
+
+def _hold(held: list[dict[str, Any]], flag: dict[str, Any]) -> list[dict[str, Any]]:
+    """`held` with `flag` appended last, replacing an earlier one that says the same thing."""
+    same = ("reason", "for", "kind", "severity")
+    kept = [h for h in held if any(h.get(k) != flag.get(k) for k in same)]
+    return [*kept, flag][-ATTENTION_HELD_MAX:]
 
 
 def auto_clear_columns(board: Board) -> list[str]:
@@ -108,12 +138,14 @@ class RecordingBackend:
         actor: str,
         claims: ClaimStore | None = None,
         dedupe: DedupeStore | None = None,
+        blobs: BlobStore | None = None,
     ) -> None:
         self._inner = inner
         self.changelog = changelog
         self.actor = actor
         self.claims = claims or ClaimStore()
         self.dedupe = dedupe or DedupeStore()
+        self.blobs = blobs or BlobStore()
         self.capabilities: frozenset[Capability] = inner.capabilities
 
     def fulfilments(self) -> dict[Capability, Fulfilment]:
@@ -174,11 +206,12 @@ class RecordingBackend:
         reason: str,
         for_actor: str | None = None,
         severity: str = "block",
+        kind: str = "work",
     ) -> Card:
         """Flag a card as needing input — the routable event consumers watch.
 
         The flag lives in ext (shallow-merge, one key); the change-log event
-        `attention.raised` carries reason + target + severity so notifiers route
+        `attention.raised` carries reason + target + severity + kind so notifiers route
         without reading the card.
 
         `severity` says whether the WORK stops (Jan, 2026-07-13 — before this, every
@@ -194,6 +227,18 @@ class RecordingBackend:
         Only `block` stops a dispatcher from working the card again. `warn`/`info` are
         signals, not gates — do not use them for a question you actually need answered.
 
+        `kind` says WHO the flag is for:
+
+            work       a decision about the task that only a person can make. The default.
+            machinery  verde's own plumbing — provisioning, worktrees, gates, budgets, caps,
+                       a refused board move, a crashed run. Reaches whoever maintains verde,
+                       never Jan's own lane.
+
+        A card shows ONE flag, and a newer flag replaces it — except that a `warn`/`info`
+        never replaces a standing `block`. It is kept under `ATTENTION_HELD_EXT_KEY` instead
+        and the call still succeeds; a `block` arriving over a `warn`/`info` holds that one
+        the same way. Clearing the block promotes the newest held flag.
+
         A `block` flag may NOT be raised on a card resting in an `auto_clear_attention_columns`
         lane — see `_refuse_blocking_in_resting_lane`.
         """
@@ -201,18 +246,38 @@ class RecordingBackend:
             raise Conflict(
                 f"severity must be one of {sorted(ATTENTION_SEVERITIES)}, got {severity!r}"
             )
+        if kind not in ATTENTION_KINDS:
+            raise Conflict(f"kind must be one of {sorted(ATTENTION_KINDS)}, got {kind!r}")
         if severity == "block":
             await self._refuse_blocking_in_resting_lane(card_id)
+        ext = (await self._inner.get_card(card_id)).ext or {}
+        current = ext.get(ATTENTION_EXT_KEY)
+        raw_held = ext.get(ATTENTION_HELD_EXT_KEY)
+        held = [h for h in raw_held if isinstance(h, dict)] if isinstance(raw_held, list) else []
         flag = {
             "reason": reason,
             "raised_by": self.actor,
             "for": for_actor,
             "severity": severity,
+            "kind": kind,
             "raised_at": datetime.now(UTC).isoformat(timespec="seconds"),
         }
-        card = await self._inner.update_card(card_id, CardPatch(ext={ATTENTION_EXT_KEY: flag}))
+        patch: dict[str, object] = {ATTENTION_EXT_KEY: flag}
+        kept = severity != "block" and attention_blocks(ext)
+        if kept:
+            patch = {ATTENTION_HELD_EXT_KEY: _hold(held, flag)}
+        elif severity == "block" and isinstance(current, dict) and not attention_blocks(ext):
+            patch[ATTENTION_HELD_EXT_KEY] = _hold(held, current)
+        card = await self._inner.update_card(card_id, CardPatch(ext=patch))
         await self._record(
-            "attention", card_id, "raised", reason=reason, for_actor=for_actor, severity=severity
+            "attention",
+            card_id,
+            "raised",
+            reason=reason,
+            for_actor=for_actor,
+            severity=severity,
+            kind=kind,
+            held=True if kept else None,
         )
         return card
 
@@ -250,19 +315,29 @@ class RecordingBackend:
             )
 
     async def clear_attention(self, card_id: str, resolution: str | None = None) -> Card:
-        """Clear the flag (question answered / decision made).
+        """Clear the flag (question answered / decision made). A flag held behind it takes
+        its place, newest first.
 
         Refused for a non-human actor while the card rests in a human-gate column, unless the
         board names the actor as a relay — see `core/human_gates.py`.
         """
-        await refuse_agent_closing(
-            self._inner, await self._inner.get_card(card_id), self.actor, what="clear_attention"
-        )
-        card = await self._inner.update_card(
+        current = await self._inner.get_card(card_id)
+        await refuse_agent_closing(self._inner, current, self.actor, what="clear_attention")
+        raw_held = (current.ext or {}).get(ATTENTION_HELD_EXT_KEY)
+        held = [h for h in raw_held if isinstance(h, dict)] if isinstance(raw_held, list) else []
+        patch: dict[str, object] = {ATTENTION_EXT_KEY: None}  # None removes the key (Q17)
+        if held:
+            patch = {ATTENTION_EXT_KEY: held[-1], ATTENTION_HELD_EXT_KEY: held[:-1] or None}
+        elif ATTENTION_HELD_EXT_KEY in (current.ext or {}):
+            patch[ATTENTION_HELD_EXT_KEY] = None
+        card = await self._inner.update_card(card_id, CardPatch(ext=patch))
+        await self._record(
+            "attention",
             card_id,
-            CardPatch(ext={ATTENTION_EXT_KEY: None}),  # None removes the key (Q17)
+            "cleared",
+            resolution=resolution,
+            promoted=str(held[-1].get("reason") or "") if held else None,
         )
-        await self._record("attention", card_id, "cleared", resolution=resolution)
         return card
 
     def _matches_actor(self, assignees: list[str], wanted: str) -> bool:
@@ -454,6 +529,7 @@ class RecordingBackend:
     ) -> Card:
         if idempotency_key and (hit := await self.dedupe.get("card", idempotency_key)):
             return Card.model_validate_json(hit)
+        refuse_forged_files(card)
         created = await self._inner.create_card(card, overwrite=overwrite)
         if idempotency_key:
             await self.dedupe.put("card", idempotency_key, created.model_dump_json())
@@ -503,7 +579,9 @@ class RecordingBackend:
         # are other boards' lanes and must not decide whether this move changed anything.
         old_here = next((p for p in old.placements if p.board_id == to_board_id), None)
         old_col = old_here.column_id if old_here else None
-        if force and isinstance(self._inner, AugmentingBackend):
+        if not force:
+            await self._refuse_self_graded_close(old, to_board_id, to_column_id)
+        if force and isinstance(self._inner, AugmentingBackend | RoutingBackend):
             moved = await self._inner.move_card(
                 card_id, to_board_id, to_column_id, position, force=True
             )
@@ -518,7 +596,14 @@ class RecordingBackend:
         # ── auto-clear attention on certain columns (per-board config) ──────
         try:
             board = await self._inner.get_board(to_board_id)
-            if to_column_id in auto_clear_columns(board) and ATTENTION_EXT_KEY in (moved.ext or {}):
+            flags = moved.ext or {}
+            if to_column_id in auto_clear_columns(board) and (
+                ATTENTION_EXT_KEY in flags or ATTENTION_HELD_EXT_KEY in flags
+            ):
+                if ATTENTION_HELD_EXT_KEY in flags:
+                    await self._inner.update_card(
+                        card_id, CardPatch(ext={ATTENTION_HELD_EXT_KEY: None})
+                    )
                 await self.clear_attention(card_id, resolution=f"moved to {to_column_id}")
         except Exception:
             pass  # best-effort; never fail a move because auto-clear broke
@@ -526,6 +611,53 @@ class RecordingBackend:
         if old_col is not None and old_col != to_column_id:
             await self._maybe_decrement_attempts(card_id, old)
         return moved
+
+    async def _refuse_self_graded_close(self, card: Card, board_id: str, column_id: str) -> None:
+        """Refuse a close whose every passed check the mover both declared and graded, one of
+        them declared after another actor had claimed the card. Human-gate keys never count."""
+        board = await self._inner.get_board(board_id)
+        column = next((c for c in board.columns if c.id == column_id), None)
+        if column is None or column.category != ColumnCategory.DONE:
+            return
+        if column_id not in check_gated_columns(board):
+            return
+        passed = [c.key for c in card.checks if c.status is SATISFIED]
+        if not passed:
+            return
+        human_keys = set(gates_of(board))
+        if any(k in human_keys for k in passed):
+            return
+        declared: dict[str, tuple[str, int]] = {}
+        graded: dict[str, str] = {}
+        claims: list[tuple[int, str]] = []
+        for e in await self.changelog.for_card(card.id, limit=100_000):
+            if e.entity == "card" and e.op == "claimed":
+                claims.append((e.seq, e.actor))
+            elif e.entity == "check" and e.op == "declared":
+                for key in e.data.get("keys") or []:
+                    declared.setdefault(key, (e.actor, e.seq))
+            elif e.entity == "check" and e.op == "retracted":
+                declared.pop(e.data.get("key", ""), None)
+                graded.pop(e.data.get("key", ""), None)
+            elif e.entity == "check" and e.op == "resolved":
+                graded[e.data.get("key", "")] = e.actor
+        me = self.actor
+        if not all(declared.get(k, ("", 0))[0] == me and graded.get(k) == me for k in passed):
+            return
+        late = sorted(
+            k for k in passed if any(seq < declared[k][1] and who != me for seq, who in claims)
+        )
+        if not late:
+            return
+        workers = sorted({who for _, who in claims if who != me})
+        raise Conflict(
+            f"{me} declared and passed every check that lets card {card.id!r} into"
+            f" {column.name!r} ({', '.join(late)} declared after {', '.join(workers)} had"
+            " claimed it). The party being gated does not decide what it is gated on: a check"
+            " added after the work began has to be recorded by someone other than its author,"
+            " or declared by someone other than its grader. Leave the card where it is and"
+            " raise_attention, or move it with force=true, which the change-log stamps."
+        )
 
     async def add_placement(self, card_id: str, placement: Placement) -> Card:
         card = await self._inner.add_placement(card_id, placement)

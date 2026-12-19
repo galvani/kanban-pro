@@ -1,4 +1,4 @@
-"""Checks — the verification contract. Every test here is a hole a card once went through.
+"""Checks — the verification contract. Every test here is a hole AIR-2915 went through.
 
 The card that motivated this (2026-07-14) reached the rebaser with the exact bug it was opened
 for still unverified: the required browser check was never run, and a cheaper check added under a
@@ -48,13 +48,13 @@ async def _seed(be: RecordingBackend) -> Card:
     )
     return await be.create_card(
         Card(
-            title="hydration mismatch",
+            title="AIR-2915 hydration mismatch",
             placements=[Placement(board_id=board.id, column_id=board.columns[0].id)],
         )
     )
 
 
-#: the contract prepare would have written for it
+#: the contract prepare would have written for AIR-2915
 SPEC = [
     {"key": "static", "text": "make check-frontend"},
     {"key": "browser-verify", "text": "hydration console clean on the hotel detail page"},
@@ -84,7 +84,7 @@ async def _declared_check_blocks_until_passed() -> None:
 
 
 def test_a_greener_undeclared_check_cannot_stand_in_for_a_required_one() -> None:
-    """The substitution: an SSR curl recorded in place of the unrun browser check."""
+    """The AIR-2915 substitution: an SSR curl recorded in place of the unrun browser check."""
     asyncio.run(_no_substitution())
 
 
@@ -268,10 +268,7 @@ async def _gated_board(be: RecordingBackend) -> tuple[Board, Card]:
         )
     )
     card = await be.create_card(
-        Card(
-            title="hydration mismatch",
-            placements=[Placement(board_id=board.id, column_id="b:doing")],
-        )
+        Card(title="AIR-2915", placements=[Placement(board_id=board.id, column_id="b:doing")])
     )
     return board, card
 

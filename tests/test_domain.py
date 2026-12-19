@@ -123,7 +123,7 @@ def test_card_preserves_fields_an_older_model_does_not_know_about() -> None:
 
     The native store persists a card as one JSON doc: read -> validate -> mutate -> dump -> write.
     Under Pydantic's default (`extra="ignore"`) a long-lived server running older code drops every
-    field its `Card` lacks and writes the card back without them. That is how a card loses its
+    field its `Card` lacks and writes the card back without them. That is how AIR-2915 lost its
     verification contract on 2026-07-14: an MCP server started before `checks` existed wrote a
     comment, and `browser-verify` was gone — the gate silently disarmed itself.
 

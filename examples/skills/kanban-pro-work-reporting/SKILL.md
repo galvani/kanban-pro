@@ -7,8 +7,8 @@ user-invocable: true
 # kanban-pro work reporting
 
 Use the kanban-pro MCP `record_work_report` tool to keep the card's current state in
-`ext.work_report`. Comments remain useful conversation, but the report is what a
-reader and the next worker should read first.
+`ext.work_report`. Comments remain useful conversation, but the report is what the UI
+and next worker should read first.
 
 Load `kanban://work-report-schema` when you need the exact field shape.
 
@@ -30,7 +30,7 @@ Load `kanban://work-report-schema` when you need the exact field shape.
   only record against a key someone else declared.
 
   *Why the split exists:* this section used to BE the gate, and it was written by the very
-  worker being gated. In the case that ended it, the required browser check went out unrun and a
+  worker being gated. On AIR-2915 (2026-07-14) the required browser check went out unrun and a
   cheaper one — an SSR `curl` returning HTTP 200 — was added under a new id, so the report read
   green and the card reached the rebaser with the hydration bug it was opened for still live.
   Nobody lied; the report simply had no notion of a check that was REQUIRED.
@@ -71,7 +71,10 @@ verdict — the section must exist, or the card is parked before it reaches the 
 
 Pattern:
 
-1. `record_work_report(card_id, "questions", {"id": "q1", "text": "...", "status": "open"}, idempotency_key="...")`
+1. `record_work_report(card_id, "questions", {"id": "q1", "text": "...", "status": "open", "context": "...", "options": [{"label": "...", "then": "..."}]}, idempotency_key="...")`
+   — an open ask to Jan (`for_actor` human:jan, bare human, or unset) is refused without
+   `context` (what it is, why it is needed, what the answer unblocks) and an option with
+   `then` (what picking it causes); an open `needs` item on Jan needs `context` too.
 2. Add a short comment if useful for the conversation.
 3. `raise_attention(card_id, "1 open question", for_actor="human:jan")`
 

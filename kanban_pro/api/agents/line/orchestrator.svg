@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="Orchestrator agent working">
+<style>
+
+  :root { color-scheme: light; }
+  .line {
+    fill: none;
+    stroke: #000;
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .thin { stroke-width: 2; }
+  .paper { fill: #fff; stroke: #000; stroke-width: 2.4; stroke-linejoin: round; }
+  .solid { fill: #000; }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; }
+  }
+
+  #person { transform-box: fill-box; transform-origin: 50% 95%; animation: conductBody 1.8s ease-in-out infinite; }
+  #head { transform-box: fill-box; transform-origin: 50% 90%; animation: conductHead 1.8s ease-in-out infinite; }
+  #left-arm { transform-box: fill-box; transform-origin: 15% 15%; animation: conductL .9s ease-in-out infinite alternate; }
+  #right-arm { transform-box: fill-box; transform-origin: 85% 15%; animation: conductR .9s .45s ease-in-out infinite alternate; }
+  .node { transform-box: fill-box; transform-origin: center; animation: pulse 1.8s ease-in-out infinite; }
+  #n2 { animation-delay:.3s; } #n3 { animation-delay:.6s; } #n4 { animation-delay:.9s; }
+  @keyframes conductBody { 0%,100% { transform: translateX(-1px); } 50% { transform: translateX(1px); } }
+  @keyframes conductHead { 0%,100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+  @keyframes conductL { to { transform: rotate(14deg) translate(2px,-2px); } }
+  @keyframes conductR { to { transform: rotate(-14deg) translate(-2px,-2px); } }
+  @keyframes pulse { 0%,100% { transform: scale(.86); } 50% { transform: scale(1.14); } }
+</style>
+<g id="person">
+  <g id="head">
+    <circle class="line" cx="31" cy="20" r="8"/>
+    <path class="line thin" d="M27 20c3 1 6 1 8 0"/>
+  </g>
+  <path class="line" d="M27 30c-5 7-7 16-7 27"/>
+  <path class="line" d="M37 31c6 7 8 16 7 26"/>
+  <path class="line" d="M21 56c7 4 16 4 23 0"/>
+  <path class="line" d="M25 58c-4 8-7 15-11 20"/>
+  <path class="line" d="M39 58c3 7 7 13 12 19"/>
+  <path class="line" d="M14 78c-3 2-6 2-9 0M51 77c4 2 8 2 11 0"/>
+</g>
+<g id="left-arm">
+  <path class="line" d="M25 36c-7 5-12 11-15 18"/>
+  <path class="line" d="M10 54c-4 1-7 0-10-2"/>
+</g>
+<g id="right-arm">
+  <path class="line" d="M39 36c8 4 14 10 17 17"/>
+  <path class="line" d="M56 53c4 1 8 0 11-2"/>
+</g>
+<path class="line thin" d="M59 22 75 13M60 35l20 0M59 49l16 12"/>
+<circle class="paper node" cx="78" cy="12" r="6"/>
+<circle id="n2" class="paper node" cx="84" cy="35" r="6"/>
+<circle id="n3" class="paper node" cx="78" cy="64" r="6"/>
+<circle id="n4" class="paper node" cx="61" cy="35" r="5"/>
+</svg>

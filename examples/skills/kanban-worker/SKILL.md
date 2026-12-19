@@ -144,12 +144,15 @@ update_card(card_id, {"ext": {"session": {
 
 <!-- generated:tool-reference — regenerate: uv run python -m tests.toolref --write -->
 
+- `add_attachment(card_id, url?, file_path?, title?)` — Attach a link (`url`) or a file (`file_path`) to a card — exactly one of the two.
 - `add_comment(card_id?, body?, author?, comment?, idempotency_key?)` — Add a comment to a card: pass `card_id` and `body`. `author` (a User id) defaults
 - `add_placement(card_id, placement)` — Put a card on an additional board (one placement per board; errors if already on it).
-- `add_relation(relation, idempotency_key?)` — Link two cards with a typed relation. Subtask = kind 'child' from parent card.
+- `add_relation(relation, idempotency_key?)` — Link two cards. Subtask = kind 'parent', from_card = PARENT, to_card = CHILD (never 'child').
+- `add_wait(card_id, wait, idempotency_key?)` — Make a card wait: "when ALL these conditions hold, do this one action; if not by the
 - `answer_work_report_question(card_id, question_id, answer, hold_roles?)` — Answer a work_report question; return the updated `questions` section.
 - `archive_card(card_id)` — Archive a card (soft, recoverable — the default way to remove one).
 - `archive_stale(board_id, days?, categories?, dry_run?)` — Archive cards on this board that nobody has touched in `days`, and report which.
+- `cancel_wait(card_id, wait_id, reason, idempotency_key?)` — Cancel an OPEN wait: it becomes `cancelled` with `resolution=reason` and the dispatcher
 - `capabilities(board_id?)` — Per-capability fulfilment: `native`, `polyfilled`, or `unavailable` (SPEC decision 2).
 - `card_outline(card_id)` — The card with its bulk removed and NAMED — use this when you must be certain you have
 - `card_part(card_id, part)` — One piece `card_outline` withheld: `check:<key>`, `work_report:<section>`, or `spend`.
@@ -157,7 +160,7 @@ update_card(card_id, {"ext": {"session": {
 - `clear_attention(card_id, resolution?)` — Clear a card's attention flag (question answered / decision made). Put the
 - `clear_flow(board_id)` — Drop a board's workflow entirely — it becomes free-roam (any move allowed).
 - `copy_card(card_id, to_board_id, to_column_id, position?, link?)` — Duplicate a card onto another board as an INDEPENDENT card — nothing flows back.
-- `create_board(board, idempotency_key?)` — Create a board. Omit `id` to have one generated; columns/labels may be inlined.
+- `create_board(board, idempotency_key?)` — Create a NEW board whole, in one call: `columns`, `flow` (`{"transitions": {from_id:
 - `create_card(card, idempotency_key?)` — Create a card. `placements` must have >=1 entry (board_id, column_id, position).
 - `create_column(board_id, column, idempotency_key?)` — Add a column to a board. `category` gives it portable semantics (e.g. 'done').
 - `declare_checks(card_id, checks, idempotency_key?)` — Declare what a card must VERIFY before it may advance. The card's verification contract.
@@ -166,27 +169,33 @@ update_card(card_id, {"ext": {"session": {
 - `delete_column(column_id)` — Delete a column permanently. Refused while live cards sit in it — move/archive first.
 - `delete_comment(comment_id)` — Delete a comment permanently.
 - `delete_relation(relation_id)` — Delete a relation permanently.
-- `finish_card(card_id, outcome, report?, checks?, next_role?, reason?, board_id?, idempotency_key?)` — End your turn on a card in ONE call: report + check results + where it goes next.
+- `finish_card(card_id, outcome, report?, checks?, next_role?, reason?, kind?, for_actor?, board_id?, idempotency_key?)` — End your turn on a card in ONE call: report + check results + where it goes next.
 - `get_board(board_id)` — Get one board (includes its columns and label registry).
 - `get_card(card_id, board_id?, fields?)` — Get one card (works for archived cards too).
 - `heartbeat_claim(card_id, ttl_seconds?, owner?)` — Renew your live lease on a card while still working it. `owner` must match
-- `init_board(board_id, name?, preset?, id_scheme?, anonymous_writes?)` — Onboard a NEW board pre-seeded from a preset — columns + a matching workflow, built
+- `init_board(board_id, name?, preset?, id_scheme?, anonymous_writes?)` — Onboard a NEW hand-made board from a preset — columns + a matching workflow, built
 - `list_boards()` — List all boards.
 - `list_cards(board_id, include_archived?, fields?)` — List a board's cards. Archived cards are hidden unless include_archived=true
-- `list_changes(since?, limit?)` — Change feed: every recorded write after cursor `since` (audit trail + sync).
+- `list_changes(since?, limit?, card_id?)` — Change feed: every recorded write after cursor `since` (audit trail + sync).
 - `list_columns(board_id)` — List a board's columns (name, order, semantic category, wip_limit).
 - `list_comments(card_id, limit?)` — List a card's comments, oldest first.
-- `list_flows()` — Every board's workflow — the allowed column->column moves (by column id) that
+- `list_flows(board_id?)` — Every board's workflow — the allowed column->column moves (by column id) that
+- `list_open_waits(board_id?)` — Every OPEN wait as `[{card_id, board_id, wait}]`, on one board or (no `board_id`) on all
 - `list_relations(card_id)` — List a card's typed relations (blocks, parent/child, duplicates, ...).
 - `list_transitions(card_id, board_id?)` — What moves are legal for this card right now, and under which resolved flow.
 - `list_work(assignee?, include_unassigned?, board_id?)` — What should I work on? Workable cards for `assignee` (default: YOU, this
+- `mark_wait_met(card_id, wait_id, condition_index, event_id?, idempotency_key?)` — Dispatcher tool: latch condition `condition_index` of an open wait as met, so a one-shot
 - `move_card(card_id, to_board_id, to_column_id, position?, force?)` — Move a card within a board it's already on (re-column / re-position).
-- `raise_attention(card_id, reason, for_actor?, severity?)` — Flag a card as needing a decision or input (e.g. a question only a human or a
+- `raise_attention(card_id, reason, for_actor?, severity?, kind?)` — Flag a card as needing a decision or input (e.g. a question only a human or a
+- `read_attachment(card_id, attachment_id, max_chars?)` — The text of a stored file attachment (a PDF's extracted text, a Markdown or text file).
 - `record_check_result(card_id, key, status, evidence, idempotency_key?)` — Record what happened when you ran a declared check. `status` + `evidence`, against a `key`.
 - `record_work_report(card_id, section, item, op?, idempotency_key?)` — Update a work_report section/item; return the updated section.
 - `release_claim(card_id, owner?)` — Release your lease (done or giving up). `owner` overrides the actor
+- `remove_attachment(card_id, attachment_id)` — Detach one attachment (link or file) from a card by its id. Returns the removed entry.
 - `remove_placement(card_id, board_id)` — Take a card off one board (its other placements stay). The last placement can't
+- `resolve_wait(card_id, wait_id, state, resolution, idempotency_key?)` — Dispatcher tool: close an open wait as `fired` (its conditions held and `then` ran) or
 - `retract_check(card_id, key, reason)` — Remove a declared check from a card. Requires a reason; permanently audited.
+- `set_board_instructions(board_id, topic, text, reason)` — Set a board's free-form instructions for one topic — what an agent reads before it works
 - `set_check_gate(board_id, column_ids)` — Turn the verification gate ON (or off) for a live board — which lanes refuse an
 - `set_flow(board_id, transitions)` — Replace a board's whole workflow. `transitions` maps a from-column id to the list
 - `set_route(board_id, name, transitions)` — Declare or replace one NAMED ROUTE on a board: an alternative workflow over the same

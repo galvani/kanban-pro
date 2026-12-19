@@ -543,13 +543,10 @@ async def _route_inherited() -> None:
     await _set_short_route(be, board)
     parent = await be.create_card(_routed(board, "todo", "short"))
     child = await be.create_card(_card(board, "todo"))
-    own = await be.create_card(
-        Card(
-            title="O",
-            ext={ROUTE_EXT_KEY: "default"},
-            placements=[Placement(board_id=board.id, column_id=_col(board, "todo"))],
-        )
-    )
+    own = await be.create_card(Card(
+        title="O", ext={ROUTE_EXT_KEY: "default"},
+        placements=[Placement(board_id=board.id, column_id=_col(board, "todo"))],
+    ))
     await be.add_relation(Relation(kind=RelationKind.PARENT, from_card=parent.id, to_card=child.id))
     await be.add_relation(Relation(kind=RelationKind.CHILD, from_card=own.id, to_card=parent.id))
     assert (await be.get_card(child.id)).ext[ROUTE_EXT_KEY] == "short"

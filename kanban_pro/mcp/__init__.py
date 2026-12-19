@@ -12,15 +12,16 @@ event notifications (decision 9) land at v1/v2.
 Runs on stdio: `kanban-pro-mcp [--profile NAME]` or `python -m kanban_pro.mcp`.
 Logs go to stderr (stdout is the JSON-RPC channel — never print to it).
 
-Two tool surfaces exist. The default (`kanban-pro-mcp`) exposes the full 51-tool set. The
-worker surface (`kanban-pro-mcp-lite`, or `kanban-pro-mcp --surface worker`) trims it to the
-read/comment/move + claim/check/report/finish loop a card worker needs — no board/column/flow
-management, no card create/delete — and ships a matching short instructions block, so the
-on-connect context is a sixth of the full one. A third, `--surface planner`, is the worker set
-plus the three tools a spec-writer needs to mint a child card and write its verification
-contract (`create_card`, `declare_checks`, `add_relation`). The trimming happens in `main()` at
-startup; the import-time instance (what the UI, tool-ref generator and tool-count test read) always
-stays the full surface, so a lite server never drifts the generated docs or the suite.
+Three tool surfaces exist (`SURFACES`). `full` is every tool. `worker` trims it to the
+read/comment/move + claim/check/report/finish loop a card worker needs and ships a shorter
+instructions block; `planner` is the worker set plus what a spec-writer needs to mint a child
+card and write its verification contract (`create_card`, `declare_checks`, `add_relation`).
+Over HTTP one process serves all three, each at its own path (`/mcp`, `/mcp-lite`,
+`/mcp-planner`), behind the same key guard and on the same backend stack. Over stdio one
+process serves one (`--surface`, or the `kanban-pro-mcp-lite` entrypoint for `worker`).
+A surface decides what a client is SHOWN; what a key may DO is its grant, enforced by the
+board-scope guard on every call whichever path it arrived on. The module `mcp` instance (what
+the UI, `/rpc`, the tool-ref generator and the tool-count test read) is always the full surface.
 """
 
 from __future__ import annotations
@@ -30,10 +31,12 @@ import asyncio
 import json
 import logging
 import os
+import re
 import shutil
 import socket
-from collections.abc import Awaitable, Sequence
+from collections.abc import Awaitable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -41,10 +44,9 @@ from typing import Any
 import pydantic_core
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
-from mcp.server.fastmcp.tools.base import Tool
 from mcp.server.fastmcp.utilities import func_metadata
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp.types import ContentBlock, TextContent, ToolAnnotations
+from mcp.types import TextContent, ToolAnnotations
 
 from kanban_pro import __version__, core
 from kanban_pro.auth import (
@@ -64,7 +66,12 @@ from kanban_pro.config import (
     build_backend,
     poll_state_path,
 )
+from kanban_pro.core import waits as _waits
 from kanban_pro.core.actor_policy import ANONYMOUS_WRITES_EXT_KEY
+from kanban_pro.core.attachments import add_file_from_path as _add_file_from_path
+from kanban_pro.core.attachments import add_link as _add_link
+from kanban_pro.core.attachments import read_attachment_text as _read_attachment_text
+from kanban_pro.core.attachments import remove_attachment as _remove_attachment
 from kanban_pro.core.checks import (
     declare_checks as _declare_checks,
 )
@@ -97,6 +104,7 @@ from kanban_pro.core.work_report import (
     record_work_report as _record_work_report,
 )
 from kanban_pro.domain import (
+    Attachment,
     Board,
     BoardFlow,
     BoardPatch,
@@ -109,7 +117,7 @@ from kanban_pro.domain import (
     Placement,
     Relation,
 )
-from kanban_pro.ports import KanbanError, NotFound, NotSupported, Unauthorized
+from kanban_pro.ports import Conflict, KanbanError, NotFound, NotSupported, Unauthorized
 
 logger = logging.getLogger("kanban_pro.mcp")
 
@@ -117,11 +125,16 @@ logger = logging.getLogger("kanban_pro.mcp")
 # first call rather than after its first rejected one. Keep it short and behavioural:
 # only the rules whose violation the server actually punishes (a conflict, a lost lease,
 # an unanswerable question), not a feature tour. Tool docstrings carry the per-op detail.
-INSTRUCTIONS = """\
+# Each surface's text is assembled from these fragments; `_CHECKS` and `_ASKING` are shared
+# verbatim by every surface, so a rule changed for one is changed for all.
+_INTRO = """\
 kanban-pro: a shared kanban board for agents and humans. Cards are the unit of work;
 every write you make is stamped with this connection's actor and is permanently visible
 in an append-only change-log.
 
+"""
+
+_WORKING = """\
 Working a card:
 1. `list_work` answers "what should I work on?" — your cards, each carrying its legal
    moves inline. Prefer it over `list_cards`.
@@ -132,6 +145,9 @@ Working a card:
    is refused. `force=true` overrides but stamps `forced: true` on the event forever —
    it is allowed, it is never silent, and a human will see it.
 
+"""
+
+_CHECKS = """\
 Verification — CHECKS gate the card; nothing else does:
 - A card's `checks` are its verification contract: what must be proven before it may advance.
   Whoever specifies the work DECLARES them (`declare_checks`); whoever does the work RECORDS
@@ -151,6 +167,9 @@ Verification — CHECKS gate the card; nothing else does:
   NOTHING, however many boxes are ticked; `done` on a checklist item is a note about yourself,
   not evidence. Only `checks` block the flow.
 
+"""
+
+_ASKING = """\
 Reporting, and asking:
 - Put your current state in the card's work report via `record_work_report`: `plan`,
   `findings`, `checks`, `verdict`, `handoff`. It is CURRENT TRUTH, not a log — sections
@@ -177,6 +196,9 @@ Reporting, and asking:
 - `list_work` does NOT surface attention raised for you. Watch `wait_changes` for
   `attention.raised` events targeting your actor.
 
+"""
+
+_ACROSS_BOARDS = """\
 Working across boards — SHARE the card to work it, copy it only to keep it apart:
 - To take on a card that lives on another board, `add_placement` it onto yours. You now
   have ONE card with TWO lanes: it can sit in `in-progress` on the origin board and
@@ -200,6 +222,16 @@ Working across boards — SHARE the card to work it, copy it only to keep it apa
   legal moves depend on which board you are moving it on. `remove_placement` takes it off
   your board and leaves theirs intact; the last placement can't be removed (archive instead).
 
+"""
+
+_CLOSED_BOARD = """\
+A board no active project names (suspended, retired or not in the projects registry) is closed
+to agents: its cards are not in your `list_work`, and every write you send it is refused. Stop
+working that board; do not retry or route the work elsewhere.
+"""
+
+_GUARDED = (
+    """\
 Destructive things are guarded, deliberately:
 - Deletes are archive-first. `delete_card` on a live card is refused; `archive_card`
   first. Board/column deletes refuse while cards remain.
@@ -212,7 +244,12 @@ Destructive things are guarded, deliberately:
   (`update_board(ext={"anonymous_writes": "allow"})`), which suits a personal single-user
   board and nothing else. If you are refused, do not work around it — say which flag is
   missing.
+"""
+    + _CLOSED_BOARD
+    + "\n"
+)
 
+_CONFINED = """\
 You may be confined to certain boards, and you cannot widen it:
 - Your identity and the boards you may reach are bound HOST-SIDE — by your connection's API
   key, or by the server's `--board` / `--board-ro`. Neither is anything you declare, so
@@ -229,6 +266,9 @@ You may be confined to certain boards, and you cannot widen it:
 - If a call is refused for scope, that is the board working. Report it, name the board you
   needed, and let the operator fix the grant.
 
+"""
+
+_READING = """\
 Reading the world: `kanban://capabilities` says what this backend can actually do
 (native / polyfilled / unavailable), and reports the server's `version`; the `capabilities`
 tool answers the same question mid-task, and for one board when passed `board_id`.
@@ -236,15 +276,11 @@ tool answers the same question mid-task, and for one board when passed `board_id
 current cursor without replaying history.
 """
 
-#: The worker-facing instructions. Same rules as INSTRUCTIONS, minus everything a card worker
-#: cannot do here (board/column/flow management, card create/delete) and re-cast as "you work
-#: cards". Sent in the initialize result when the surface is trimmed to the worker set, so the
-#: on-connect context is a sixth of the full one.
-WORKER_INSTRUCTIONS = """\
-kanban-pro (worker): a shared kanban board. You work CARDS — read them, comment, move them
-along their legal lanes, and report the outcome. Every write is stamped with this connection's
-actor and is permanently visible in the append-only change-log.
+INSTRUCTIONS = (
+    _INTRO + _WORKING + _CHECKS + _ASKING + _ACROSS_BOARDS + _GUARDED + _CONFINED + _READING
+)
 
+_WORKER_LOOP = """\
 Loop:
 1. `list_work` — your queue, each card carrying its legal moves. Take the top item.
 2. `claim_card` BEFORE touching it; if it fails, another agent owns it — pick another.
@@ -254,42 +290,89 @@ Loop:
    never routine. NEVER type a lane id: `list_columns` gives the board's lanes, and you match
    on `name` or `category` to find the one you mean. Ids differ per board and are not
    guessable — a hardcoded one is right on the board it was written for and wrong on the next.
-4. End your turn with `finish_card` (report + check results + next lane) in one call. Need a
-   decision mid-flight? Put the question in a comment and `raise_attention` it to the actor
-   who can answer.
+4. End your turn with `finish_card` (report + check results + next lane) in one call.
 
-Verification — CHECKS gate the card, nothing else does:
-- A card's `checks` are its verification contract. You may only `record_check_result` against a
-  key someone DECLARED; you cannot add, rename or drop one. `passed` is the only status that lets
-  it advance; `failed`/`skipped`/`blocked` leave it gated, and `evidence` is always mandatory.
-- Keep the card's current state in its work report via `record_work_report` (plan / findings /
-  verdict) — current truth, not a log. The next agent reads that, not your transcript.
-
-You have no board-management tools here: no create/update/delete of boards, columns, cards,
-flows or relations. That is the orchestrator's job, not yours. `list_changes` / `wait_changes`
-are the event feed — `since=-1` probes the current cursor without replaying history.
 """
+
+_SCOPE_AND_FEED = (
+    """\
+Your identity, the boards you may reach and the operations you may perform there are bound
+host-side — by your API key, or by the server's flags. A call refused for scope is the board
+working: report it, name the board you needed, and do not look for a way around it.
+`list_changes` / `wait_changes` are the event feed — `since=-1` probes the current cursor
+without replaying history.
+"""
+    + _CLOSED_BOARD
+)
+
+#: The worker-facing instructions: the full rules a card worker can break, minus what it
+#: cannot do here, so the on-connect context is a fraction of the full one.
+WORKER_INSTRUCTIONS = (
+    """\
+kanban-pro (worker): a shared kanban board. You work CARDS — read them, comment, move them
+along their legal lanes, and report the outcome. Every write is stamped with this connection's
+actor and is permanently visible in the append-only change-log.
+
+"""
+    + _WORKER_LOOP
+    + _CHECKS
+    + _ASKING
+    + """\
+You do not create, delete or archive cards, and you do not manage boards, columns, flows or
+relations — that is the orchestrator's job. `update_card` edits a card's own fields.
+
+"""
+    + _SCOPE_AND_FEED
+)
+
+#: The planner-facing instructions: the worker rules plus the one thing a spec-writer may do
+#: that a worker may not — mint the card it specifies and declare what proving it means.
+PLANNER_INSTRUCTIONS = (
+    """\
+kanban-pro (planner): a shared kanban board. You work CARDS — read them, comment, move them
+along their legal lanes, and report the outcome. Every write is stamped with this connection's
+actor and is permanently visible in the append-only change-log.
+
+"""
+    + _WORKER_LOOP
+    + _CHECKS
+    + _ASKING
+    + """\
+You specify work, so you may also MINT it: `create_card` a child card for the work you
+describe, `add_relation` (kind `parent`, from_card = the parent, to_card = the new card) to
+attach it, and `declare_checks` on it to say what proving it means — including any human gate
+such as an estimate approval. Declare the checks FIRST, assign the card LAST: a card that
+appears before its contract does can be picked up unproven. You still record no check results
+on the card you minted; whoever does the work records them. You delete and archive no cards,
+and board, column and flow management stays the orchestrator's job, not yours.
+
+"""
+    + _SCOPE_AND_FEED
+)
 
 
 @dataclass(frozen=True)
 class _Surface:
-    """One MCP tool surface: which tools it exposes and the instructions it ships.
-
-    `tools=None` means the full surface (everything registered at import). Applied in `main()`
-    at startup, so the import-time instance — what the UI, the tool-ref generator and the
-    tool-count test read — always stays the full 51-tool set regardless of this."""
+    """One MCP tool surface: which tools it exposes, the instructions it ships, and the HTTP
+    path a keyed server serves it at. `tools=None` means every registered tool."""
 
     tools: frozenset[str] | None
     instructions: str
+    path: str
 
 
-#: The read/comment/move + claim/check/report/finish loop a card worker actually needs. The
-#: complement (board/column/flow management, card create/delete, relations, check declaration)
-#: is the orchestrator's surface, deliberately excluded here.
+#: The read/comment/move + claim/check/report/finish loop a card worker needs, plus the board
+#: reads its prompts name. Excluded: board/column/flow management, card create/delete/archive,
+#: relations, placements and check declaration — the orchestrator's surface.
 WORKER_TOOLS: frozenset[str] = frozenset(
     {
         "list_work",
+        "list_boards",
+        "get_board",
+        "list_flows",
         "get_card",
+        "read_attachment",
+        "add_attachment",
         # The reviewer and the scribe are the two roles that must read a card WHOLE, and they
         # are the two that meet the biggest cards. Without these, a card over the bridge's
         # preview limit is unreadable to the agent whose job is reading it.
@@ -309,6 +392,9 @@ WORKER_TOOLS: frozenset[str] = frozenset(
         "record_check_result",
         "record_work_report",
         "answer_work_report_question",
+        "add_wait",
+        "cancel_wait",
+        "list_open_waits",
         "finish_card",
         "raise_attention",
         "clear_attention",
@@ -317,38 +403,23 @@ WORKER_TOOLS: frozenset[str] = frozenset(
     }
 )
 
-#: The planner-facing instructions: the worker rules plus the one thing a spec-writer may do
-#: that a worker may not — mint the card it specifies and declare what proving it means.
-PLANNER_INSTRUCTIONS = WORKER_INSTRUCTIONS.replace(
-    "kanban-pro (worker)", "kanban-pro (planner)", 1
-).replace(
-    """You have no board-management tools here: no create/update/delete of boards, columns, cards,
-flows or relations. That is the orchestrator's job, not yours.""",
-    """You specify work, so you may also MINT it: `create_card` a child card for the work you
-describe, `add_relation` (kind `child` from the parent) to attach it, and `declare_checks` on it
-to say what proving it means — including any human gate such as an estimate approval. Declare
-the checks FIRST, assign the card LAST: a card that appears before its contract does can be picked
-up unproven. You still record no check results on the card you minted; whoever does the work
-records them. Board, column and flow management stays the orchestrator's job, not yours.""",
-    1,
-)
-assert PLANNER_INSTRUCTIONS != WORKER_INSTRUCTIONS  # both replacements must have matched
-
 #: The worker set plus what a spec-writer needs to CREATE and CONTRACT a child card. Excluded
 #: on purpose: `set_check_gate` (a board setting), `retract_check` (dropping a gate is an
 #: escalation, not a planning step) and everything the worker set already leaves out.
 PLANNER_TOOLS: frozenset[str] = WORKER_TOOLS | {"create_card", "declare_checks", "add_relation"}
 
 SURFACES: dict[str, _Surface] = {
-    "full": _Surface(tools=None, instructions=INSTRUCTIONS),
-    "worker": _Surface(tools=WORKER_TOOLS, instructions=WORKER_INSTRUCTIONS),
-    "planner": _Surface(tools=PLANNER_TOOLS, instructions=PLANNER_INSTRUCTIONS),
+    "full": _Surface(tools=None, instructions=INSTRUCTIONS, path="/mcp"),
+    "worker": _Surface(tools=WORKER_TOOLS, instructions=WORKER_INSTRUCTIONS, path="/mcp-lite"),
+    "planner": _Surface(
+        tools=PLANNER_TOOLS, instructions=PLANNER_INSTRUCTIONS, path="/mcp-planner"
+    ),
 }
 
 mcp = FastMCP("kanban_pro", instructions=INSTRUCTIONS)
 
 
-def _one_text_block(result: object) -> Sequence[ContentBlock]:
+def _one_text_block(result: Any) -> Any:
     """A list is one JSON document. FastMCP's own conversion emits one text block PER
     ITEM for a list return, which a client cannot parse back — one card and an empty
     list are indistinguishable from a card and from nothing, and joined blocks are not
@@ -407,40 +478,67 @@ def configure(
     _principals = PrincipalBackends(profile) if keyed else None
 
 
-#: The import-time tools, captured once on the first `_apply_surface` call (when the instance is
-#: still at the full surface). Rebuilding a surface from these ORIGINAL `Tool` objects — rather
-#: than re-registering the functions — preserves each object and its schema, so `full` restores
-#: the exact tools that were imported and nothing downstream (RPC dispatch, the tool-ref block)
-#: ever sees a re-derived schema.
-_ALL_TOOLS: dict[str, Tool] | None = None
+_SERVERS: dict[str, FastMCP] = {}
 
 
-def _apply_surface(name: str) -> None:
-    """Select which tools (and which instructions) this process's MCP instance exposes.
+def surface_server(name: str) -> FastMCP:
+    """The MCP server instance for one surface, built once per process.
 
-    Called from `main()` at startup, before the server runs. It mutates the module-level
-    `mcp` instance only for THIS process, so a server launched with `--surface worker` exposes
-    the worker tool set and a short worker instructions, while the import-time instance that the
-    UI, the tool-ref generator and the tool-count test read stays the full 51-tool set. That is
-    what keeps a lite server from drifting the generated docs or the suite.
-
-    It rebuilds the live tool map from the import-time snapshot (original objects, original
-    order), so switching surfaces is idempotent and fully reversible: `full` after `worker`
-    restores every tool exactly as imported.
+    `full` is the module's own `mcp`. Every other surface is a separate `FastMCP` holding the
+    SAME import-time `Tool` objects, filtered, and the same resources: a call dispatches to the
+    same function and the same backend resolution, and only the tool list and the instructions
+    differ. The module `mcp` — what the UI, `/rpc`, the tool-ref generator and the tool-count
+    test read — is never trimmed.
     """
-    global _ALL_TOOLS
-    if _ALL_TOOLS is None:
-        _ALL_TOOLS = {t.name: t for t in mcp._tool_manager.list_tools()}
-    spec = SURFACES[name]
-    if spec.tools is None:
-        tools = dict(_ALL_TOOLS)
-    else:
-        tools = {n: t for n, t in _ALL_TOOLS.items() if n in spec.tools}
-    mcp._tool_manager._tools = tools
-    # `instructions` is a plain attribute on the lowlevel server, read when the initialize
-    # result is built; setting it here is the only per-surface difference from the full one.
-    mcp._mcp_server.instructions = spec.instructions
-    logger.info("surface %s: %d tools", name, len(tools))
+    if name == "full":
+        return mcp
+    if name not in _SERVERS:
+        spec = SURFACES[name]
+        assert spec.tools is not None
+        server = FastMCP("kanban_pro", instructions=spec.instructions)
+        server._tool_manager._tools = {
+            n: t for n, t in mcp._tool_manager._tools.items() if n in spec.tools
+        }
+        server._resource_manager = mcp._resource_manager
+        server._prompt_manager = mcp._prompt_manager
+        _SERVERS[name] = server
+    return _SERVERS[name]
+
+
+def http_app(transport_security: TransportSecuritySettings | None = None) -> Any:
+    """One ASGI app serving every surface at its own path (`SURFACES[*].path`).
+
+    One process, one backend stack, one change-log writer: the surfaces differ only in what
+    they list and what they say on connect, never in what a key may do. Each call builds
+    fresh session managers, because a session manager runs once.
+    """
+    from contextlib import AsyncExitStack, asynccontextmanager
+
+    from mcp.server.fastmcp.server import StreamableHTTPASGIApp
+    from starlette.applications import Starlette
+    from starlette.routing import Route
+
+    served = [(spec.path, surface_server(name)) for name, spec in SURFACES.items()]
+    for _, server in served:
+        if transport_security is not None:
+            server.settings.transport_security = transport_security
+        server._session_manager = None
+        server.streamable_http_app()
+
+    @asynccontextmanager
+    async def lifespan(_app: Any) -> Any:
+        async with AsyncExitStack() as stack:
+            for _, server in served:
+                await stack.enter_async_context(server.session_manager.run())
+            yield
+
+    return Starlette(
+        routes=[
+            Route(path, endpoint=StreamableHTTPASGIApp(server.session_manager))
+            for path, server in served
+        ],
+        lifespan=lifespan,
+    )
 
 
 async def _get_backend() -> core.CoreBackend:
@@ -471,6 +569,16 @@ async def _get_backend() -> core.CoreBackend:
     return _backend
 
 
+async def current_backend() -> core.CoreBackend:
+    """Public alias of the per-call resolution, for the HTTP surface in `kanban_pro.api`.
+
+    One resolver per process on purpose: `/rpc` dispatches to the tool functions below, so
+    if the read routes resolved their own backend the two could disagree about who is
+    calling — reads scoped to one principal, writes recorded as another.
+    """
+    return await _get_backend()
+
+
 async def _call[T](op: Awaitable[T]) -> T:
     """Await a port call, surfacing canonical errors as taxonomy-coded tool errors."""
     try:
@@ -495,15 +603,49 @@ async def get_board(board_id: str) -> Board:
     return await _call((await _get_backend()).get_board(board_id))
 
 
+async def _refuse_existing_board(backend: core.CoreBackend, board_id: str | None) -> None:
+    """The store saves a board whole, so writing an existing id replaces its columns and flow
+    and orphans the cards standing in them."""
+    if not board_id:
+        return
+    try:
+        await backend.get_board(board_id)
+    except NotFound:
+        return
+    raise ToolError(
+        f"conflict: board {board_id!r} already exists — edit it with update_board / "
+        "create_column / set_flow / set_route / set_check_gate instead"
+    )
+
+
 @mcp.tool(annotations=_WRITE, structured_output=False)
 async def create_board(board: Board, idempotency_key: str | None = None) -> Board:
-    """Create a board. Omit `id` to have one generated; columns/labels may be inlined.
+    """Create a NEW board whole, in one call: `columns`, `flow` (`{"transitions": {from_id:
+    [to_id, …]}}`), named `routes`, `ext` and `id_scheme` together, so it is never seen
+    half-shaped. Column ids are `<board_id>:<slug>` and every edge must name one of them.
+    Omit `id` to have one generated. Refused when the id already exists.
+
+    Which tool makes the board:
+    - a board another system owns the shape of → that system. verde's project boards are
+      created by `verde boards mint <project> --apply`, from verde's standard flow; never
+      hand-build one here or with init_board.
+    - a hand-made board from a starting shape → `init_board` (presets).
+    - a hand-made board with its own lanes → this tool.
+
+    The verification gate is a separate call afterwards: `set_check_gate(board_id, [...])`.
+
+    AN AGENT CANNOT USE A NEW BOARD UNTIL TWO THINGS OUTSIDE THIS CALL ARE TRUE — both are the
+    operator's, not an agent's: an active row naming the board (`name` or `jira_key`) in the
+    projects registry (`$KANBAN_PROJECTS_REGISTRY`), without which agent writes are refused
+    and `list_work` hides the board; and an agent key whose scope reaches it (`@projects`
+    covers every board an active row names). A human connection is not gated by either.
 
     Send an idempotency_key (any unique string, REUSED on retry) so a retried call
     returns the original board instead of creating a duplicate."""
     backend = await _get_backend()
     if idempotency_key and core.unwrap(backend, core.RecordingBackend):
         return await _call(backend.create_board(board, idempotency_key=idempotency_key))
+    await _refuse_existing_board(backend, board.id)
     return await _call(backend.create_board(board))
 
 
@@ -511,6 +653,54 @@ async def create_board(board: Board, idempotency_key: str | None = None) -> Boar
 async def update_board(board_id: str, patch: BoardPatch) -> Board:
     """Partially update a board — only the fields set in `patch` are applied."""
     return await _call((await _get_backend()).update_board(board_id, patch))
+
+
+_INSTRUCTION_TOPIC = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
+_INSTRUCTION_HISTORY = 10
+
+
+@mcp.tool(annotations=_WRITE, structured_output=False)
+async def set_board_instructions(board_id: str, topic: str, text: str, reason: str) -> Board:
+    """Set a board's free-form instructions for one topic — what an agent reads before it works
+    that topic on this project. First topic: `estimate`, how prepare sizes work here (e.g.
+    "every deploy adds 70 min of Jan's time"). Agents that learn from outcomes adjust them.
+
+    Stored at `board.ext["instructions"][topic]` as `{text, by, at, reason, history}`; every
+    change records who, when and why, and the previous versions (newest first, at most 10)
+    stay in `history`. `reason` is required — it is the audit trail. Blank `text` removes the
+    topic; identical text is a no-op. Read them back with `get_board` (`ext.instructions`)."""
+    if not _INSTRUCTION_TOPIC.fullmatch(topic):
+        raise ToolError(
+            f"invalid: topic {topic!r} must match ^[a-z][a-z0-9-]{{0,39}}$ "
+            "(lowercase letters, digits and hyphens, starting with a letter)"
+        )
+    if not reason.strip():
+        raise ToolError("invalid: `reason` must not be blank — it is the audit trail of the change")
+    backend = await _get_backend()
+    board = await _call(backend.get_board(board_id))
+    current = dict((board.ext or {}).get("instructions") or {})
+    old = current.get(topic)
+    if not text.strip():
+        if old is None:
+            return board
+        current.pop(topic)
+    else:
+        if old is not None and old.get("text") == text:
+            return board
+        recording = core.unwrap(backend, core.RecordingBackend)
+        history = []
+        if old is not None:
+            prev = {k: old.get(k) for k in ("text", "by", "at", "reason")}
+            history = [prev, *(old.get("history") or [])][:_INSTRUCTION_HISTORY]
+        current[topic] = {
+            "text": text,
+            "by": (recording.actor if recording else None) or "unknown",
+            "at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "reason": reason.strip(),
+            "history": history,
+        }
+    patch = BoardPatch(ext={"instructions": current or None})
+    return await _call(backend.update_board(board_id, patch))
 
 
 @mcp.tool(annotations=_DESTRUCTIVE, structured_output=False)
@@ -698,7 +888,8 @@ async def update_card(card_id: str, patch: CardPatch) -> dict[str, Any]:
 
     NOT for the work report: a patch carrying `ext.work_report` is REFUSED (use
     `record_work_report`, which upserts one section at a time). Nor for `checks` — declare with
-    `declare_checks`, record with `record_check_result`, remove with `retract_check`.
+    `declare_checks`, record with `record_check_result`, remove with `retract_check`. Nor for
+    `attachments` — use `add_attachment` / `remove_attachment`.
 
     Both refusals live in `core/protected.py`, below every interface — they used to live here,
     and the REST route walked straight around them (audit 2026-07-18 §1.1).
@@ -732,6 +923,11 @@ async def record_work_report(
     with no `id` gets one derived from its content, so sending the same item twice
     updates one row rather than appending a second. Supply your own `id` when you intend
     to revise an item later: a derived id changes when the text does.
+
+    Section `intent` (singleton): your read of what Jan wants and why, in your own words —
+    `{"text": "...", "kind": "bug|implement|general|find-out", "changed_since_confirmed": bool}`.
+    `text` is at most 2 paragraphs and 1200 characters; the board shows it as a banner at the top
+    of the Brief. `by`, `at` and `description_sha` are stamped by the server.
     """
     card = await _call(
         _record_work_report(
@@ -744,6 +940,122 @@ async def record_work_report(
         )
     )
     return _report_section(card, section)
+
+
+# --- waits ---
+
+_WAIT_NOTE = (
+    "A wait is DATA on the card. kanban-pro validates and stores it and records its life in the "
+    "change log; it never evaluates a condition and never performs an action — the dispatcher "
+    "(verde) does both."
+)
+
+
+@mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
+async def add_wait(
+    card_id: str, wait: dict[str, object], idempotency_key: str | None = None
+) -> dict[str, object]:
+    """Make a card wait: "when ALL these conditions hold, do this one action; if not by the
+    deadline, do that instead". Returns the stored wait with its server-assigned `id`.
+
+    The dispatcher evaluates the wait and performs the action, not kanban-pro. Use it to park a
+    card on something that has not happened yet instead of polling or holding the lane.
+
+    `wait` = `{"for": [<condition>, ...1-8], "then": <action>, "deadline": "<ISO UTC, future, at
+    most 90 days ahead>" (REQUIRED), "on_deadline": <action> (optional), "note": "<why, at most
+    300 chars, shown to Jan>" (optional)}`.
+
+    Conditions (`type` + fields; unknown type or field is refused). Board state, re-checked
+    against the board each time: `card_in_lane {card, lane}` (`lane` is a lane name on that
+    card's board, or `category:done`), `check_passed {card, key}`,
+    `question_answered {card, question}`, `card_archived {card}`. One-shot external facts the
+    dispatcher latches once seen: `ticket_commented {ticket, by?}` (a new comment on a Jira
+    ticket such as AIR-3161), `ticket_status {ticket, category: new|indeterminate|done}`,
+    `mr_merged {project, iid}`, `commit_landed {card}`, `jay_note {card}`. Every `card` must
+    exist; a condition may name the waiting card itself.
+
+    Actions (exactly one `kind`): `move {lane}` (a lane on this card's board), `assign {role}`
+    (sets assignees to [role], which dispatches that agent), `dispatch {role}` (run the role
+    without moving the card), `ask_jan {text <=500}`, `comment {text <=2000}`, and `wait {...}`
+    — a nested wait without id/by/at/state (a chain), nested at most 3 deep.
+
+    At most 20 open waits per card. `by`, `at`, `state`, `met` are stamped by the server.
+    """
+    return await _call(
+        _waits.add_wait(await _get_backend(), card_id, wait, idempotency_key=idempotency_key)
+    )
+
+
+@mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
+async def cancel_wait(
+    card_id: str, wait_id: str, reason: str, idempotency_key: str | None = None
+) -> dict[str, object]:
+    """Cancel an OPEN wait: it becomes `cancelled` with `resolution=reason` and the dispatcher
+    stops evaluating it. Cancelling an already-cancelled wait returns it unchanged; a wait that
+    already fired or expired cannot be cancelled."""
+    return await _call(
+        _waits.cancel_wait(
+            await _get_backend(), card_id, wait_id, reason, idempotency_key=idempotency_key
+        )
+    )
+
+
+@mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
+async def mark_wait_met(
+    card_id: str,
+    wait_id: str,
+    condition_index: int,
+    event_id: str | None = None,
+    idempotency_key: str | None = None,
+) -> dict[str, object]:
+    """Dispatcher tool: latch condition `condition_index` of an open wait as met, so a one-shot
+    external fact (a ticket comment, a merge, a commit) is remembered after it stops being
+    observable. Idempotent on the same index. Refused for board-state conditions (card_in_lane,
+    check_passed, question_answered, card_archived): those are re-evaluated, never latched.
+    `event_id` is the source event, recorded in the change log. kanban-pro does not decide
+    whether the fact happened; the caller does."""
+    return await _call(
+        _waits.mark_wait_met(
+            await _get_backend(),
+            card_id,
+            wait_id,
+            condition_index,
+            event_id,
+            idempotency_key=idempotency_key,
+        )
+    )
+
+
+@mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
+async def resolve_wait(
+    card_id: str,
+    wait_id: str,
+    state: str,
+    resolution: str,
+    idempotency_key: str | None = None,
+) -> dict[str, object]:
+    """Dispatcher tool: close an open wait as `fired` (its conditions held and `then` ran) or
+    `expired` (the deadline passed and `on_deadline` ran), with a short `resolution` text.
+    Idempotent: resolving an already-resolved wait to the same state returns it unchanged;
+    to a different state it is refused."""
+    return await _call(
+        _waits.resolve_wait(
+            await _get_backend(),
+            card_id,
+            wait_id,
+            state,
+            resolution,
+            idempotency_key=idempotency_key,
+        )
+    )
+
+
+@mcp.tool(annotations=_RO, structured_output=False)
+async def list_open_waits(board_id: str | None = None) -> list[dict[str, object]]:
+    """Every OPEN wait as `[{card_id, board_id, wait}]`, on one board or (no `board_id`) on all
+    boards you can read. Resolved and cancelled waits are not listed; read a card for those.
+    The dispatcher loads this once at start."""
+    return await _call(_waits.list_open_waits(await _get_backend(), board_id))
 
 
 def _report_section(card: Card, section: str) -> dict[str, object]:
@@ -844,7 +1156,7 @@ async def record_check_result(
 
     You may only record against a key someone DECLARED. Recording a different, greener check does
     not satisfy a required one — that is how a card once reached the rebaser with the very bug it
-    was opened for still unverified. If the contract is wrong, say so; don't route
+    was opened for still unverified (AIR-2915). If the contract is wrong, say so; don't route
     around it.
     """
     return _card_receipt(
@@ -880,6 +1192,8 @@ async def finish_card(
     checks: list[dict[str, object]] | None = None,
     next_role: str | None = None,
     reason: str | None = None,
+    kind: str | None = None,
+    for_actor: str | None = None,
     board_id: str | None = None,
     idempotency_key: str | None = None,
 ) -> dict[str, Any]:
@@ -896,7 +1210,8 @@ async def finish_card(
 
       handoff   passing the work to another role. Requires `next_role`, and it may not be the
                 role you are: handing a card back to yourself makes the dispatcher re-run you.
-                → lane `ready`, assignee `next_role`.
+                → assignee `next_role`; lane `ready`, or the lane the board declares for that role
+                (`ext["kanban_pro.role_lanes"]`).
       continue  this run of YOUR role is over and the next run of the same role picks the card
                 up — for a card planned as several sequential runs. Requires `reason` (what this
                 run did, what the next one starts on; posted as a comment) and a `report` entry
@@ -906,7 +1221,11 @@ async def finish_card(
       blocked   you cannot proceed and a human must fix something. Requires `reason`.
                 → lane `blocked` + a blocking attention flag.
       question  you need a decision before continuing. Requires `reason`. → same as blocked; the
-                difference is what your reason asks for.
+                difference is what your reason asks for. Optional `kind` (`work` | `machinery`)
+                labels the flag: `machinery` for a fault in the plumbing around you, routed to
+                whoever maintains it rather than to a person. Optional `for_actor` addresses the
+                flag to that actor, as `raise_attention(for_actor=)` does. Both are refused on any
+                other outcome.
 
     `report` is the whole work_report at once: `{"findings": [...], "verdict": {...}}` — list
     sections take a list (upserted by item id), singletons (`about`, `handoff`, `verdict`) take
@@ -936,6 +1255,8 @@ async def finish_card(
                 checks=checks or (),
                 next_role=next_role,
                 reason=reason,
+                kind=kind,
+                for_actor=for_actor,
                 idempotency_key=idempotency_key,
             )
         )
@@ -982,15 +1303,22 @@ async def list_transitions(card_id: str, board_id: str | None = None) -> core.Tr
 
 
 @mcp.tool(annotations=_RO, structured_output=False)
-async def list_flows() -> dict[str, object]:
+async def list_flows(board_id: str | None = None) -> dict[str, object]:
     """Every board's workflow — the allowed column->column moves (by column id) that
     `set_flow`/`set_transitions` administer — and its NAMED ROUTES (`set_route`): alternative
     workflows over the same columns, one of which a card follows instead of the board flow
     when its ext carries `kanban_pro.route = <name>`. A board with no flow is free-roam. The
     reserved per-card escape `ext['kanban_pro.scheme'] = 'free-roam'` frees one card;
-    an inline per-card flow lives in `ext['kanban_pro.flow']`."""
+    an inline per-card flow lives in `ext['kanban_pro.flow']`.
+
+    `board_id` narrows the answer to ONE board (same shape, one entry under `boards`; an
+    unknown id is refused). Name it whenever you drive a single board: the unfiltered answer
+    carries every board's whole transition map and grows with the store."""
     backend = await _get_backend()
-    boards = await _call(backend.list_boards())
+    if board_id is None:
+        boards = await _call(backend.list_boards())
+    else:
+        boards = [await _call(backend.get_board(board_id))]
 
     def one(b: Board) -> dict[str, object] | None:
         flow = b.flow.transitions if b.flow and b.flow.transitions else None
@@ -1066,20 +1394,25 @@ async def clear_flow(board_id: str) -> Board:
 async def init_board(
     board_id: str,
     name: str | None = None,
-    preset: str = "agent-lifecycle",
+    preset: str = "simple-kanban",
     id_scheme: str | None = None,
     anonymous_writes: str = "refuse",
 ) -> Board:
-    """Onboard a NEW board pre-seeded from a preset — columns + a matching workflow, built
+    """Onboard a NEW hand-made board from a preset — columns + a matching workflow, built
     together so they can't drift.
+
+    NOT FOR A verde PROJECT BOARD: those are created by `verde boards mint <project> --apply`
+    from verde's standard flow (16 lanes, named routes, the check gate). Starting one here and
+    reshaping it by hand is ~25 calls that drift from that flow. See `create_board` for which
+    tool makes which board, and for the two operator steps without which no agent can use a
+    new board.
 
     A board that runs agents almost certainly wants the VERIFICATION GATE on — without it, checks
     are only a record and nothing stops an unverified card reaching done. It is a separate call:
-    `set_check_gate(board_id, ["<board>:waiting-for-mr", "<board>:done"])`. ASK THE USER.
+    `set_check_gate(board_id, ["<board>:done"])`. ASK THE USER.
 
     Presets: 'blank' (no columns, free-roam — build it yourself), 'simple-kanban'
-    (todo/doing/done), 'docs' (todo/ready/running/done, no review gate), 'agent-lifecycle'
-    (the Hermes swarm lanes).
+    (todo/doing/done, the default), 'docs' (todo/ready/running/done, no review gate).
 
     `id_scheme` fixes the shape of THIS board's card ids (default: 'short:6', e.g. k7f3q9;
     'uuid' opts back into the old 32-hex shape): 'short:8' -> k7f3q9xw, 'prefix:KAN:6' ->
@@ -1107,17 +1440,7 @@ async def init_board(
     To onboard by IMPORT instead (from Hermes or another store), use the
     `kanban-pro-migrate` CLI, not this tool. Errors if the board id already exists."""
     backend = await _get_backend()
-    # guard: create_board upserts, so without this init_board would silently overwrite an
-    # existing board's columns/flow (orphaning its cards). This tool is for NEW boards only.
-    try:
-        await backend.get_board(board_id)
-    except NotFound:
-        pass  # good — the id is free
-    else:
-        raise ToolError(
-            f"conflict: board {board_id!r} already exists —"
-            " edit it with set_flow / create_column instead of init_board"
-        )
+    await _refuse_existing_board(backend, board_id)
     if anonymous_writes not in ("refuse", "allow"):
         raise ToolError(
             f"anonymous_writes must be 'refuse' or 'allow', got {anonymous_writes!r} — "
@@ -1205,6 +1528,56 @@ async def copy_card(
     )
 
 
+@mcp.tool(annotations=_IDEMPOTENT, structured_output=False)
+async def add_attachment(
+    card_id: str,
+    url: str | None = None,
+    file_path: str | None = None,
+    title: str | None = None,
+) -> Attachment:
+    """Attach a link (`url`) or a file (`file_path`) to a card — exactly one of the two.
+
+    A card has ONE attachment list: links and stored files are the same kind of entry, and every
+    entry has a `url` (for a file, the board server's download route). A file entry also carries
+    `file: {name, size, content_type, sha256, text, extractor}`; `text: true` means
+    `read_attachment` returns a readable rendition (PDFs, plain text and Markdown get one).
+
+    `file_path` is read by the kanban-pro server process, so it must be a path THAT process can
+    see, under a directory the server allows. Adding the same url, or the same file under the
+    same name, again returns the existing entry.
+
+    Returns the attachment entry. Remove one with `remove_attachment`; `update_card` never
+    writes this list.
+    """
+    if (url is None) == (file_path is None):
+        raise ToolError(f"{Conflict.code}: pass exactly one of `url` or `file_path`")
+    backend = await _get_backend()
+    if url is not None:
+        return await _call(_add_link(backend, card_id, url, title))
+    assert file_path is not None
+    return await _call(_add_file_from_path(backend, card_id, file_path, title))
+
+
+@mcp.tool(annotations=_DESTRUCTIVE, structured_output=False)
+async def remove_attachment(card_id: str, attachment_id: str) -> Attachment:
+    """Detach one attachment (link or file) from a card by its id. Returns the removed entry."""
+    return await _call(_remove_attachment(await _get_backend(), card_id, attachment_id))
+
+
+@mcp.tool(annotations=_RO, structured_output=False)
+async def read_attachment(card_id: str, attachment_id: str, max_chars: int | None = None) -> str:
+    """The text of a stored file attachment (a PDF's extracted text, a Markdown or text file).
+
+    Only entries whose `file.text` is true have one; the entry's `file.extractor` names what
+    produced it. Long text is cut at `max_chars` (default: the server's cap) with a closing line
+    saying how much was cut. The rendition is extracted text — layout, images and scanned pages
+    are not in it; the file itself stays the source of record.
+    """
+    return await _call(
+        _read_attachment_text(await _get_backend(), card_id, attachment_id, max_chars)
+    )
+
+
 @mcp.tool(annotations=_WRITE, structured_output=False)
 async def remove_placement(card_id: str, board_id: str) -> dict[str, Any]:
     """Take a card off one board (its other placements stay). The last placement can't
@@ -1234,7 +1607,7 @@ async def archive_stale(
     `blocked` is live work, and a card blocked for three weeks is exactly the one that must
     stay visible.
 
-    `backlog` is NOT in the default set on purpose — the agent-lifecycle preset maps
+    `backlog` is NOT in the default set on purpose — a swarm board maps
     `staging` to it, and a card in `staging` has merged and is waiting to be deployed. Name
     the categories explicitly if your board means something else by them.
 
@@ -1389,7 +1762,8 @@ async def list_relations(card_id: str) -> list[Relation]:
 
 @mcp.tool(annotations=_WRITE, structured_output=False)
 async def add_relation(relation: Relation, idempotency_key: str | None = None) -> Relation:
-    """Link two cards with a typed relation. Subtask = kind 'child' from parent card.
+    """Link two cards. Subtask = kind 'parent', from_card = PARENT, to_card = CHILD (never 'child').
+    Kind 'child' from A to B reads 'A is the child of B'.
     idempotency_key (reused on retry) prevents duplicate relations."""
     backend = await _get_backend()
     if idempotency_key and core.unwrap(backend, core.RecordingBackend):
@@ -1483,11 +1857,12 @@ async def raise_attention(
     reason: str,
     for_actor: str | None = None,
     severity: str = "block",
+    kind: str = "work",
 ) -> dict[str, Any]:
     """Flag a card as needing a decision or input (e.g. a question only a human or a
     specific agent can answer). Routable: the change-log event carries the reason, the
-    target actor and the severity, so notifier agents DM the right party. Put the actual
-    question in a comment; this flag is the signal, not the discussion.
+    target actor, the severity and the kind, so notifier agents DM the right party. Put
+    the actual question in a comment; this flag is the signal, not the discussion.
 
     `severity` decides whether the WORK STOPS:
       block  (default) "I cannot proceed without a decision" — a dispatcher will not work
@@ -1497,17 +1872,28 @@ async def raise_attention(
       info   "you should know" — noted, non-blocking, usually not worth a DM.
 
     Do not use warn/info for something you actually need answered: nobody is required to
-    act on them, and the card will move on without you."""
+    act on them, and the card will move on without you.
+
+    A card shows one flag and the newest wins, but a warn/info never replaces a standing
+    block: it is kept beside it (`ext["kanban_pro.attention_held"]`, shown as the card's
+    note) and the call still succeeds. Clearing the block brings the newest kept flag back.
+
+    `kind` decides WHO the flag is for:
+      work       (default) a decision about the task that only a person can make.
+      machinery  verde's own plumbing — provisioning, worktrees, gates, budgets, caps, a
+                 refused board move, a crashed run. It goes to whoever maintains verde and
+                 never to Jan's lane."""
     backend = await _get_backend()
     return _card_receipt(
-        await _call(_recording(backend).raise_attention(card_id, reason, for_actor, severity))
+        await _call(_recording(backend).raise_attention(card_id, reason, for_actor, severity, kind))
     )
 
 
 @mcp.tool(annotations=_WRITE, structured_output=False)
 async def clear_attention(card_id: str, resolution: str | None = None) -> dict[str, Any]:
     """Clear a card's attention flag (question answered / decision made). Put the
-    answer in a comment; `resolution` is a one-liner for the event stream."""
+    answer in a comment; `resolution` is a one-liner for the event stream. A warn/info
+    kept behind a cleared block becomes the card's flag."""
     backend = await _get_backend()
     return _card_receipt(await _call(_recording(backend).clear_attention(card_id, resolution)))
 
@@ -1516,8 +1902,11 @@ async def clear_attention(card_id: str, resolution: str | None = None) -> dict[s
 
 
 @mcp.tool(annotations=_RO, structured_output=False)
-async def list_changes(since: int = 0, limit: int = 100) -> list[core.ChangeEvent]:
+async def list_changes(
+    since: int = 0, limit: int = 100, card_id: str | None = None
+) -> list[core.ChangeEvent]:
     """Change feed: every recorded write after cursor `since` (audit trail + sync).
+    `card_id` keeps only events about that card, whatever their entity; paging is unchanged.
 
     Each event carries seq (the cursor — pass the last seq back as `since`), ts,
     actor (who did it), entity/op (e.g. card.moved), and a slim data payload.
@@ -1525,7 +1914,7 @@ async def list_changes(since: int = 0, limit: int = 100) -> list[core.ChangeEven
     backend = await _get_backend()
     if not (rec := core.unwrap(backend, core.RecordingBackend)):
         raise ToolError("not_supported: change-log is not wired for this backend")
-    return await rec.changelog.since(since, min(max(limit, 1), 500))
+    return await rec.changelog.since(since, min(max(limit, 1), 500), card_id)
 
 
 @mcp.tool(annotations=_RO, structured_output=False)
@@ -1590,7 +1979,8 @@ async def event_schema_resource() -> str:
                 "seq": "int — feed cursor, monotonically increasing",
                 "ts": "iso8601 — when the write happened",
                 "actor": "str — convention kind:name (agent:prepare, human:jan, …)",
-                "entity": "str — board | column | card | comment | relation | attention",
+                "entity": "str — board | column | card | comment | relation | attention"
+                " | attachment | check | work_report",
                 "entity_id": "str — the affected resource (task id, comment id, …)",
                 "op": "str — created | updated | moved | archived | unarchived | deleted"
                 " | added | removed | raised | cleared",
@@ -1606,6 +1996,17 @@ async def event_schema_resource() -> str:
                 "card.unarchived": {"data_keys": []},
                 "comment.added": {"data_keys": ["card_id", "author"]},
                 "relation.added": {"data_keys": ["kind", "from_card", "to_card"]},
+                "attachment.added": {
+                    "data_keys": [
+                        "card_id",
+                        "attachment_id",
+                        "kind (link|file)",
+                        "url",
+                        "title",
+                        "name, size, sha256 (file only)",
+                    ]
+                },
+                "attachment.removed": {"data_keys": ["same as attachment.added"]},
                 "attention.raised": {
                     "data_keys": [
                         "reason",
@@ -1805,7 +2206,7 @@ async def workflow_resource() -> str:
                 "returns": "Card — with updated placement",
             },
             "flow_admin": {
-                "discovery": "list_flows() — every board's flow (transitions by column id)",
+                "discovery": "list_flows(board_id?) — every board's flow, or one board's",
                 "set_flow": "set_flow(board_id, transitions) — replace a board's whole flow",
                 "set_transitions": "set_transitions(board_id, from_column_id, to_column_ids)"
                 " — set one lane's out-edges",
@@ -1832,8 +2233,11 @@ async def domain_resource() -> str:
     |---|---|---|
     | ``kanban_pro.scheme`` | flow engine | ``'free-roam'`` frees this card (kanban://workflow) |
     | ``kanban_pro.route`` | flow engine | the board route this card follows (kanban://workflow) |
-    | ``kanban_pro.attention`` | attention signal | ``{reason, raised_by, for, severity}`` |
+    | ``kanban_pro.attention`` | attention signal | ``{reason, raised_by, for, severity, kind}`` |
     | | | severity: ``block`` (default — HALTS the card) / ``warn`` / ``info``; absent = ``block`` |
+    | | | kind: ``work`` (default, Jan's lane) / ``machinery`` (verde's maintainer); absent=work |
+    | ``kanban_pro.attention_held`` | attention signal | warn/info flags raised under a block |
+    | | | oldest first; clearing the block promotes the newest |
     | ``kanban_pro.migrated_from`` | migration | provenance ``\"<profile>/<board-id>\"`` |
     | ``hermes`` | hermes adapter | backend-specific fields |
     | ``work`` | kanban-dispatcher | ``{log, attempts, quota_hits, retry_at}`` |
@@ -1853,7 +2257,11 @@ async def domain_resource() -> str:
                 "assignees": "list[str] — user/profile ids (e.g. agent:prepare)",
                 "labels": "list[str] — label ids (board-scoped)",
                 "checklists": "list[{id, title, items: [{text, done}]}]",
-                "attachments": "list[{url, title}] — link-only",
+                "attachments": (
+                    "list[{id, url, title, file}] — links and stored files in one list; `file` "
+                    "is set only on a stored file: {name, size, content_type, sha256, text, "
+                    "extractor}. Write with add_attachment / remove_attachment, never update_card"
+                ),
                 "archived": "bool — soft-delete (archive first, then delete)",
                 "created_at": "iso8601|null",
                 "updated_at": "iso8601|null",
@@ -2104,16 +2512,16 @@ def main(default_surface: str = "full") -> None:
     )
     parser.add_argument(
         "--surface",
-        default=default_surface,
+        default=None,
         choices=sorted(SURFACES),
         help=(
-            "which tools this connection exposes. 'full' (default) is the whole 51-tool "
-            "surface. 'worker' trims it to the read/comment/move + claim/check/report/finish "
-            "loop a card worker needs — no board/column/flow management, no card create/delete "
-            "— cutting the on-connect context roughly in half. 'planner' is the worker set plus "
-            "create_card/declare_checks/add_relation, for a role that specifies work and must "
-            "mint the card and its verification contract. The UI and the generated tool-ref "
-            "always use the full surface; only this MCP process is trimmed."
+            "stdio only: which tools this connection exposes. 'full' (default) is every tool. "
+            "'worker' trims it to the read/comment/move + claim/check/report/finish loop a "
+            "card worker needs, with a shorter instructions block. 'planner' is the worker set "
+            "plus create_card/declare_checks/add_relation, for a role that mints the card it "
+            "specifies. --http serves all three at once, each at its own path ("
+            + ", ".join(f"{spec.path} = {name}" for name, spec in SURFACES.items())
+            + "). A surface narrows what a client is SHOWN; what a key may DO is its grant."
         ),
     )
     parser.add_argument(
@@ -2267,18 +2675,25 @@ def main(default_surface: str = "full") -> None:
         help="port for --http (default 8776)",
     )
     args = parser.parse_args()
+    if args.http and args.surface not in (None, "full"):
+        parser.error(
+            "--http serves every surface at its own path ("
+            + ", ".join(f"{spec.path} = {name}" for name, spec in SURFACES.items())
+            + "); --surface applies to stdio"
+        )
+    surface = args.surface or default_surface
 
     if args.print_config:
-        lite = args.surface == "worker"
+        lite = surface == "worker"
         _print_config(
             args.print_config,
             script="kanban-pro-mcp-lite" if lite else "kanban-pro-mcp",
             label="kanban-pro-lite"
             if lite
             else "kanban-pro-planner"
-            if args.surface == "planner"
+            if surface == "planner"
             else "kanban-pro",
-            surface=None if lite or args.surface == "full" else args.surface,
+            surface=None if lite or surface == "full" else surface,
             url=args.url,
             key_env=args.key_env,
         )
@@ -2330,7 +2745,6 @@ def main(default_surface: str = "full") -> None:
         except KeyRingError as exc:
             parser.error(str(exc))
 
-    _apply_surface(args.surface)
     configure(
         None,
         args.profile,
@@ -2351,8 +2765,6 @@ def main(default_surface: str = "full") -> None:
                 f"--http requires --actor (or ${ACTOR_ENV}) — one server per actor — or --keys"
             )
         hosts = list(args.host or ["127.0.0.1"])
-        mcp.settings.host = hosts[0]
-        mcp.settings.port = args.port
         # DNS-rebinding protection is ON by default in the MCP SDK and ships with an
         # EMPTY allowlist, which in practice means only `localhost:<port>` is accepted:
         # every other Host header is refused with 421 Misdirected Request. A caged
@@ -2370,10 +2782,7 @@ def main(default_surface: str = "full") -> None:
             f"localhost:{args.port}",
             f"host.docker.internal:{args.port}",
         ]
-        mcp.settings.transport_security = TransportSecuritySettings(
-            allowed_hosts=allowed,
-            allowed_origins=allowed,
-        )
+        security = TransportSecuritySettings(allowed_hosts=allowed, allowed_origins=allowed)
         logger.info(
             "kanban-pro MCP server starting on %s:%d (profile=%s, identity=%s)",
             ",".join(hosts),
@@ -2381,15 +2790,11 @@ def main(default_surface: str = "full") -> None:
             args.profile or "default",
             f"{len(keyring)} key(s): {', '.join(keyring.labels)}" if keyring else args.actor,
         )
-        if keyring is None and len(hosts) == 1:
-            mcp.run(transport="streamable-http")
-            return
-        # Serve the SDK's own ASGI app rather than mcp.run(), which builds and serves it in
-        # one step: there is nothing to wrap with the key guard, and nothing to hand a second
-        # listening socket to.
+        # Not mcp.run(): that serves one surface on one socket, with nothing to wrap in the
+        # key guard.
         import uvicorn
 
-        app: Any = mcp.streamable_http_app()
+        app: Any = http_app(security)
         if keyring is not None:
             app = PrincipalMiddleware(app, keyring)
             assert _principals is not None
@@ -2402,17 +2807,24 @@ def main(default_surface: str = "full") -> None:
         args.profile or "default",
         args.actor or "unknown",
     )
-    mcp.run()
+    surface_server(surface).run()
 
 
 def main_lite() -> None:
-    """The `kanban-pro-mcp-lite` entrypoint: the worker surface by default.
+    """The `kanban-pro-mcp-lite` entrypoint: the worker surface by default over stdio.
 
-    Same server, trimmed to the read/comment/move + claim/check/report/finish loop — the
-    lightweight surface for an agent that works cards and should not be managing the board.
-    `--surface full` still overrides it back to the whole tool set.
+    `--surface full` overrides it back to the whole tool set. With `--http` it serves every
+    surface like `kanban-pro-mcp --http` does; workers dial `/mcp-lite`.
     """
     main("worker")
 
 
-__all__ = ["configure", "main", "main_lite", "mcp"]
+__all__ = [
+    "configure",
+    "current_backend",
+    "http_app",
+    "main",
+    "main_lite",
+    "mcp",
+    "surface_server",
+]

@@ -48,7 +48,8 @@ class Capability(Enum):
     SUBTASKS = auto()  # child CARDS via PARENT/CHILD relations (sometimes a field)
     CHECKLISTS = auto()  # lightweight {text, done} items nested on a card (not cards)
     CHECKS = auto()  # declared+resolved verifications on a card; the only card state that gates
-    ATTACHMENTS = auto()  # link-only {url, title} for v1; file uploads deferred
+    ATTACHMENTS = auto()  # link attachments {url, title} on a card
+    ATTACHMENTS_FILES = auto()  # stored-file attachments (bytes in kanban-pro's blob store)
     ARCHIVE = auto()  # soft archive/unarchive; polyfilled as a flag where absent
     WIP_LIMITS = auto()  # server-enforced only in Vikunja (+ kanban-pro native)
     WORKFLOW = auto()  # allowed column->column transitions; only Jira enforces it

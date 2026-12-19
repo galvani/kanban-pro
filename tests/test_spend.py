@@ -129,7 +129,10 @@ def test_card_spend_sums_per_run_and_role_and_prices_at_list(history: Path) -> N
     reviewer = next(x for x in s.by_role if x.role == "reviewer")
     assert (reviewer.runs, reviewer.requests) == (2, 3)
     assert reviewer.cost_usd == pytest.approx(1.7 + (0.5 * 5 + 0.02 * 25))
-    assert s.tokens == sum(r.fresh_tokens + r.cached_tokens + r.completion_tokens for r in s.runs)
+    assert s.tokens == sum(
+        r.fresh_tokens + r.cached_tokens + r.cache_write_tokens + r.completion_tokens
+        for r in s.runs
+    )
     assert s.cost_usd == pytest.approx(reviewer.cost_usd)
     assert s.model_ms == 225_000
 
@@ -171,10 +174,18 @@ def test_prices_override_and_split() -> None:
     long_id = "verde/builder-coder#437f162c9e974074b32b2e05d3b1b20d#1"
     assert spend.split_client_id(long_id) == ("builder-coder", 1)
     assert spend.split_client_id("jay") == ("jay", None)
-    assert spend.price_for("claude-sonnet-5", "claude") == (2.0, 10.0)
-    assert spend.price_for("claude-sonnet-4-6", None) == (3.0, 15.0)
-    assert spend.price_for("anything", "vllm") == (0.0, 0.0)
+    assert spend.price_for("claude-sonnet-5", "claude") == (2.0, 10.0, 0.20, 2.5)
+    assert spend.price_for("claude-sonnet-4-6", None) == (3.0, 15.0, 0.30, 3.75)
+    assert spend.price_for("anything", "vllm") == (0.0, 0.0, 0.0, 0.0)
     assert spend.price_for("deepseek-v4-flash", "deepseek") is None
+
+
+def test_opus_5_5_is_priced_apart_from_opus() -> None:
+    """Opus 5.5 must not fall through to the general `opus` needle — it is a cheaper,
+    distinct model and pricing it as Opus 5 overstates its cost."""
+    assert spend.price_for("claude-max-opus-5-5", "anthropic") == (4.0, 20.0, 0.20, 5.0)
+    assert spend.price_for("claude2-pro-opus-5-5", "anthropic") == (4.0, 20.0, 0.20, 5.0)
+    assert spend.price_for("claude-max-opus-5", "anthropic") == (5.0, 25.0, 0.50, 6.25)
 
 
 def test_progress_measures_the_higher_of_time_and_cost(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -198,3 +209,93 @@ def test_board_spend_rows_only_cards_that_ran(history: Path) -> None:
     assert rows["c10"].progress.estimated is False
     brief = spend.spend_brief("c1", ext)
     assert brief is not None and brief.pct == rows["c1"].progress.pct
+
+
+def test_a_history_without_the_cache_write_column_still_reads(history: Path) -> None:
+    """model-pro grew `cache_write_tokens` after these rows were written, and an older
+    history must answer rather than fail — every written token simply reads as zero."""
+    s = spend.card_spend("c1")
+    assert [r.cache_write_tokens for r in s.runs] == [0, 0, 0, 0]
+    assert s.cache_write_tokens == 0
+
+
+def test_written_tokens_are_their_own_line_and_cost_more_than_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`prompt_tokens` is the whole prompt — cached + written + fresh — so a run that
+    re-warms its prefix used to have every written token priced as ordinary input. A cache
+    write is 125% of the input rate, and it is the line that tells a long loop from a
+    thrashing one."""
+    path = tmp_path / "history.db"
+    db = sqlite3.connect(path)
+    db.execute(
+        "CREATE TABLE requests (id INTEGER PRIMARY KEY, ts TEXT, client_id TEXT, "
+        "resolved_model TEXT, backend TEXT, prompt_tokens INTEGER, cached_tokens INTEGER, "
+        "cache_write_tokens INTEGER, completion_tokens INTEGER, duration_ms INTEGER)"
+    )
+    db.execute(
+        "INSERT INTO requests(ts, client_id, resolved_model, backend, prompt_tokens, "
+        "cached_tokens, cache_write_tokens, completion_tokens, duration_ms) "
+        "VALUES ('2026-09-20T09:00:00Z', 'verde/reviewer#c9#1', 'claude-max-opus-5', "
+        "'anthropic', 1000000, 600000, 300000, 10000, 1000)"
+    )
+    db.commit()
+    db.close()
+    monkeypatch.setenv(spend.HISTORY_ENV, str(path))
+    s = spend.card_spend("c9")
+    run = s.runs[0]
+    assert (run.fresh_tokens, run.cached_tokens, run.cache_write_tokens) == (
+        100_000,
+        600_000,
+        300_000,
+    )
+    # 0.1M fresh at $5 + 0.6M cached at $0.5 + 0.3M written at $6.25 + 0.01M out at $25
+    assert run.cost_usd == pytest.approx(0.5 + 0.3 + 1.875 + 0.25)
+    assert s.tokens == 1_010_000
+
+
+def test_the_role_window_rolls_a_window_up_per_role(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The per-card view answers what a card cost; this one answers where the budget goes.
+    A role's runs and the cards behind them are counted apart — ten runs on one card and one
+    run on ten cards are different problems."""
+    path = tmp_path / "history.db"
+    db = sqlite3.connect(path)
+    db.execute(
+        "CREATE TABLE requests (id INTEGER PRIMARY KEY, ts TEXT, client_id TEXT, "
+        "resolved_model TEXT, backend TEXT, prompt_tokens INTEGER, cached_tokens INTEGER, "
+        "cache_write_tokens INTEGER, completion_tokens INTEGER, duration_ms INTEGER)"
+    )
+    rows = [
+        ("verde/reviewer#c1#1", 1_000_000, 900_000, 50_000, 10_000),
+        ("verde/reviewer#c1#2", 1_000_000, 900_000, 50_000, 10_000),
+        ("verde/reviewer#c2#1", 1_000_000, 900_000, 50_000, 10_000),
+        ("verde/", 100_000, 90_000, 5_000, 1_000),
+    ]
+    db.executemany(
+        "INSERT INTO requests(ts, client_id, resolved_model, backend, prompt_tokens, "
+        "cached_tokens, cache_write_tokens, completion_tokens, duration_ms) "
+        "VALUES (datetime('now','-1 day'),?,'claude-max-opus-5','anthropic',?,?,?,?,1000)",
+        rows,
+    )
+    db.execute(
+        "INSERT INTO requests(ts, client_id, resolved_model, backend, prompt_tokens, "
+        "cached_tokens, cache_write_tokens, completion_tokens, duration_ms) "
+        "VALUES (datetime('now','-40 days'),'verde/reviewer#c9#1','claude-max-opus-5',"
+        "'anthropic',9000000,9000000,0,0,1000)"
+    )
+    db.commit()
+    db.close()
+    monkeypatch.setenv(spend.HISTORY_ENV, str(path))
+    window = spend.role_window(days=14)
+    by = {r.role: r for r in window}
+    rev = by["reviewer"]
+    assert (rev.runs, rev.cards, rev.requests) == (3, 2, 3)
+    assert (rev.cached_tokens, rev.cache_write_tokens) == (2_700_000, 150_000)
+    assert rev.cache_pct == 90
+    # The window is a window: the 40-day-old run is not in it.
+    assert rev.fresh_tokens == 150_000
+    # An app that names no role reads as the app, never as a blank row.
+    assert "verde" in by and "" not in by
+    assert window[0].role == "reviewer"  # heaviest first

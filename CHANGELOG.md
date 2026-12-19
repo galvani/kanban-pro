@@ -16,7 +16,43 @@ you need stability.
 ## [Unreleased]
 
 ### Added
-- Named routes: `board.routes` + `set_route`, a card follows one via `ext["kanban_pro.route"]`; enforced on `move_card`, reported by `list_transitions.route`.
+- **`list_flows` takes an optional `board_id`.** One board's transition map and routes, in the
+  same shape as the full answer (one entry under `boards`); an unknown id is refused. Without
+  it the answer still carries every board and grows with the store.
+- **One keyed HTTP server serves every tool surface, each at its own path.** `/mcp` is the
+  full surface, `/mcp-lite` the worker surface (31 tools), `/mcp-planner` the planner surface
+  (worker + `create_card`, `declare_checks`, `add_relation`) — one process, one backend stack,
+  the same key guard in front of all three. A surface narrows what a client is shown; the
+  key's grant stays what it may do. `--http` now refuses `--surface`, which applies to stdio.
+- **The worker and planner instructions carry the full rules a worker can break.** The checks
+  rules (a `blocked` result needs the attempted `$ ` command, never record a cheaper check)
+  and the asking rules (questions go in the work report's `questions[]`, `severity`
+  block/warn/info, `block` refused in an auto-clear lane, `list_work` does not surface
+  attention) are shared verbatim with the full text. The worker surface gained `get_board`,
+  `list_boards` and `list_flows`.
+- **Attachments: links and files in one list.** `add_attachment(card_id, url=… | file_path=…, title?)`,
+  `remove_attachment(card_id, attachment_id)` and `read_attachment(card_id, attachment_id, max_chars?)`
+  over MCP; `POST /api/cards/{id}/attachments` (link), `POST …/attachments/upload` (multipart file),
+  `DELETE …/attachments/{att}`, `GET …/attachments/{att}` (download) and `GET …/attachments/{att}/text`
+  over REST. A stored file keeps a `url` to its download route, so existing link entries and file
+  entries read the same way; `file` carries name, size, content type, sha256 and whether a text
+  rendition exists. PDFs (`pdftotext`, falling back to `pypdf`), plain text and Markdown get one,
+  cut at 100 000 characters by default (`KANBAN_PRO_ATTACHMENT_TEXT_MAX`). Uploads are capped at
+  25 MiB (`KANBAN_PRO_ATTACHMENT_MAX_BYTES`). `file_path` reads only under
+  `KANBAN_PRO_ATTACHMENT_ROOTS`. Files live in `kanban-attachments/` beside the db. New capability
+  `ATTACHMENTS_FILES`; new events `attachment.added` / `attachment.removed`. The board's card
+  dialog (Spec tab) and situation page (Links block) list, add, upload (button or drop) and remove
+  both kinds. `create_card` accepts link entries only; files are added after. `copy_card` shares
+  a stored file with the copy.
+
+### Fixed
+- Model prices carry their own cache read and cache write rates per model, instead of deriving both from the input rate at a fixed 10% / 125%. Those factors are right for Opus 5, Sonnet 5 and Haiku and wrong for the models whose cache reads are cheaper than a tenth of input, so Claude Opus 5.5 and Claude Fable were being overcharged in every report. `KANBAN_MODEL_PRICES` accepts `[substring, input, output, cache_read, cache_write]`; a legacy 3-element entry keeps the old derived rates.
+- Claude Opus 5.5 is priced as itself rather than falling through the `opus` substring into Opus 5's rates, which overstated it by about 39%.
+
+### Added
+- Spend now separates the three kinds of prompt token — `fresh_tokens`, `cached_tokens` and the new `cache_write_tokens` — per run, per role and per card, and the board's spend cell shows the cached share as a percentage. A cache write is priced at 125% of the input rate; it used to be counted as ordinary input, because `prompt_tokens` is the whole prompt and only the cached half was being subtracted.
+- `kanban-pro-spend` (also `python -m kanban_pro.core.spend`): where the model budget went over a window, by role — runs, the cards behind them, the fresh/cached/written split with the cache hit rate, output, list-price cost and model hours. The per-card view answers what a card cost; this answers which role is spending.
+- Named routes: `board.routes` + `set_route`, a card follows one via `ext["kanban_pro.route"]`; enforced on `move_card`, reported by `list_transitions.route`, shown and set on the board page.
 
 - `board.ext["human_gates"]` is enforced, not only drawn: on a card resting in a gate column,
   `clear_attention` and `answer_work_report_question` are refused for a non-human actor, and a
@@ -29,6 +65,25 @@ you need stability.
 
 - **A third tool surface: `--surface planner`.** The worker loop plus exactly what a role that *specifies* work needs to mint it — `create_card`, `declare_checks`, `add_relation` — and nothing that edits boards, columns or flows. It exists because the board models a human sign-off (an estimate approval) as checks on the build card, and the role that knows the estimate was the one role that could not record it: it fell back to a free-form question and the cost got folded into a plain go/no-go. The planner declares the contract first and assigns last, and still records no check results. `--print-config` with this surface prints a spawn command carrying `--surface planner` (there is no `-lite`-style alias), so a copied registration cannot silently start a full server.
 
+- **A second board layout: the Tasks view** (`Lanes | Tasks` toggle in the header, deep-linkable
+  as `#view=tasks`). The same snapshot transposed from lane-major to family-major: one card per
+  task (parent + its subcards indented beneath, titles deduped to what they add), sorted by
+  urgency. Each task leads with a **derived verdict** (needs you · blocked · stalled · running ·
+  waiting · verified · done — attention outranks a live claim outranks lane position, so a card
+  wearing a BLOCK flag in the `running` lane reads *blocked*) and **one next-step line** — the
+  open question's own text, a human gate's wording, a failing check, the worker's handoff, or a
+  drafted customer reply waiting to be sent. Cards glow in their verdict's hue, subcards roll up
+  as lane-colored cells on the parent, a live claim rides the card as the working-agent
+  animation, and rows carry copy-id and text selection never triggers the card dialog.
+- **Chat with verde, on the board** — one persistent conversation per card (session pinned in
+  `ext["verde.chat"]`, held in verde's own opencode store) plus a board-wide thread. A
+  collapsible dock beside the Tasks view (per-row 💬 buttons target it; the task being discussed
+  is highlighted), and a Chat tab in the card dialog. New endpoints
+  `GET/POST /api/verde/chat/{key}`; the chat component is vendored and served locally
+  (`/vendor/deep-chat.js`) — the board never loads UI assets from the internet.
+- **The blocked lane confesses what it cannot hold** — a `+N elsewhere` badge on its header
+  counts this board's cards that are block-flagged or waiting on an answer while parked in
+  another lane, which is why the dashboard's "blocked" number exceeds the lane's.
 - **Search across every board** — one field in the board header (`/` or Ctrl/⌘-K) finds a card
   on any board this connection can see, without opening each one. Ranked, not filtered: an id or
   ticket key beats a title, which beats a mention in the spec, so Enter opens the top hit.
@@ -95,16 +150,19 @@ Authentication and per-board access control: one server can serve every agent, a
   filtered to empty.
 - **The version is single-sourced and readable from a running server.** `kanban_pro.__version__`
   is the one definition (`pyproject.toml` reads it via hatchling, so the two cannot drift), and
-  every long-lived surface reports it: `kanban-pro-mcp --version` and the
-  `kanban://capabilities` resource. A server holds the classes it
+  every long-lived surface reports it: `kanban-pro-mcp --version`, `kanban-pro-ui --version`,
+  `GET /api/meta`, and the `kanban://capabilities` resource. A server holds the classes it
   imported at startup, so "which build am I actually talking to" needed an answer that does not
   come from reading the source tree.
 - **API keys — the key is the identity (`--keys`, HTTP only, off by default).** A keyfile maps
   each token to the actor it writes as and the boards it may read and write, so one HTTP server
   serves every agent instead of one process per actor. Two rules define it:
 
-  **Auth on means the key is required.** No exempt paths, not even `/api/docs`. Anything
-  without a valid key is `401`; clients send `Authorization: Bearer kp_…`.
+  **Auth on means the key is required.** No exempt paths — not the board page, not the icons,
+  not `/api/docs`. Anything without a valid key is `401`. Clients send
+  `Authorization: Bearer kp_…`; a browser presents its key once as `/?key=…` and the server
+  parks it in an HttpOnly cookie and redirects to drop it from the URL. That is a way of
+  presenting the key, not an exemption.
 
   **No permission granted means access denied.** A key with no `write`/`read` reaches **no
   board** — it authenticates and is then refused everything, and the server names it at
@@ -147,6 +205,12 @@ Authentication and per-board access control: one server can serve every agent, a
   that refuses a `blocked` result whose evidence has no line beginning `$ `. `skipped` and
   `failed` are untouched: one is an admission, the other a red result, and neither claims an
   attempt nobody made.
+- **The card panel is one reading column.** It had grown three nested column systems, and on
+  a real blocked card the head took 400 of the panel's 1128px before any content. Spec gets
+  its own tab, Discussion splits into Comments and Activity, and everything reference-shaped
+  lives in one rail that belongs to the report tab. Move-to becomes the card's lane flow:
+  the path so far from the change-log, what the server will accept from *this* lane, and
+  refused lanes behind a deliberate select because forcing is stamped `forced: true` forever.
 - **The activity list groups by lease and stops rendering storage echoes.** A work-report
   section lives in the card's `ext` and a check result in its `checks`, so every such write
   logged a second `card.updated` row milliseconds later — on real cards, 50 events were 29
@@ -155,11 +219,24 @@ Authentication and per-board access control: one server can serve every agent, a
 
 ### Fixed
 
+- You can type a paragraph into an answer box. The field lost focus every couple of seconds
+  and took the draft with it — the panel re-renders on every change-feed event and rebuilt its
+  sections with `innerHTML`, so an agent working the card wiped the box under you.
+
+## [0.9.0] - 2026-07-22
+
+### Added
 
 - **A card can say "watch me" — `ext.context_watch`.** The board becomes the registry a
   context-watcher reads, instead of a list kept somewhere else. Off is the *absence* of the
   flag rather than a stored `false`, so a card nobody has touched and a card explicitly
   switched off read identically and the consumer needs one rule.
+- **The card's own text is editable.** The panel could act on everything *around* a card —
+  move, comment, answer, clear attention — but the two fields that say what the card IS were
+  read-only, so fixing a title or a spec meant leaving for the MCP. Title and description are
+  now edited in place, and the panel is two columns: what the card says, and what it is.
+
+### Changed
 
 - **A worker log is tagged by voice.** The parser knew only the older `[called ` / `Tool
   result` markers, so every line of the dispatcher's current format fell through to a plain
@@ -201,6 +278,9 @@ The audit release. A guard that lives in one consumer is not a guard.
 
 ### Changed
 
+- **One status vocabulary, one pill, everywhere.** The same word rendered as a flat grey chip
+  in one section and a coloured leading pill in another, so `complete` and `blocked` looked
+  identical within a section and nothing alike between them.
 - **Every work-report item is stamped, and the stamp survives age.** Findings, plan, checks,
   needs, questions and the analysis log carry when they were written and by whom — read from
   the change-log, never from an `at` field an agent writes about itself. The report is current
@@ -233,7 +313,7 @@ Checks: a card's verification contract, and the only card state that gates the f
   honestly and still gate the card; `evidence` is mandatory on every result. You may only record
   against a key someone else **declared**, so a greener check under a new name cannot stand in for
   a required one — which is exactly how a card once reached the rebaser with the bug it was opened
-  for still unverified (PRJ-2915). `update_card` refuses a `checks` patch: a whole-list replace
+  for still unverified (AIR-2915). `update_card` refuses a `checks` patch: a whole-list replace
   would let the party being gated delete the gate.
 
 - **The verification gate — `set_check_gate(board_id, column_ids)`.** Names the lanes that
@@ -245,7 +325,7 @@ Checks: a card's verification contract, and the only card state that gates the f
   Enforced in `AugmentingBackend`, **beside the flow and WIP rules** — so no client can
   route around it: not a worker, not the dispatcher, not a script writing straight to the store. A
   gate that lives in one consumer is only as good as that consumer's coverage, which is precisely
-  how the dispatcher's (correct) verification backstop still let PRJ-2915 through — it inspected
+  how the dispatcher's (correct) verification backstop still let AIR-2915 through — it inspected
   builder roles only, so the reviewer's APPROVE was routed onward unread. `force=true` overrides
   and stamps `forced: true` on the event forever.
 
@@ -330,6 +410,12 @@ First public release.
 
 ### Fixed
 
+- The web board no longer freezes on writes from another process. A closed `EventSource`
+  (server restart, laptop sleep, dropped connection) was never replaced; the stream now
+  reconnects with backoff, refreshes on regaining focus or connectivity, and the server
+  emits an idle heartbeat so a dead connection surfaces instead of hanging silent.
+
+### Security
 
 - Licensed **AGPL-3.0-only** as of 2026-07-10 (previously unlicensed, i.e. all rights
   reserved). If you distribute a modified version, or run one as a service others can
@@ -358,6 +444,11 @@ First public release.
 - **`wait_changes(since)` — long-poll the change feed.** Returns as soon as events exist after
   the cursor (instantly for writes through this server), or empty after a timeout. Push
   semantics without a polling loop; `since=-1` probes the current cursor without replaying.
+- **Rich card detail** in the UI and over HTTP: the activity timeline, relations, the legal
+  moves for the board you are looking at, the attention flag, and a link to the worker's log.
+  Card tiles carry the attention flag, priority, id scheme and age.
+
+### Fixed
 
 - `move_card` validates that the destination column belongs to the destination board.
 
@@ -392,6 +483,9 @@ The first working system, end to end.
   keys so a retried create returns the original instead of a duplicate.
 - **Capability reporting** — `kanban://capabilities` reports each capability as `native`,
   `polyfilled`, or `unavailable` for the active backend.
+- **Optional web board** (`kanban-pro-ui`, never auto-starts) — SSE-fed, drag-and-drop,
+  card detail with activity timeline and relations, a live tail of the running agent's
+  session log, and card retry.
 - **Migration tool** (`kanban-pro-migrate`) — copies any profile into any other;
   idempotent, dry-run first, provenance-stamped. Has moved a real 172-card board.
 
@@ -441,7 +535,7 @@ Stated plainly, because the docs used to imply otherwise — this list describes
 - **No MCP push notifications and no webhook listener registry.** `wait_changes` plus a
   stored cursor is the supported way to receive events.
 - **No human-readable card keys.** Ids are uuid hex; `PRO-12` in the docs is aspirational.
-- **No HTTP surface.** The board is reached over MCP.
+- **The HTTP layer serves the web UI**, not a full canonical REST surface.
 - **Write-through encoding is designed, not built.** With a backend attached, Tier-1 rules
   (WIP, flow) store nothing anywhere, but polyfilled comments and relations live in
   kanban-pro's overlay rather than in the backend's own containers.

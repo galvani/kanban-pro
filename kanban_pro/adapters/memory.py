@@ -55,6 +55,7 @@ class MemoryBackend:
             Capability.CHECKLISTS,
             Capability.CHECKS,
             Capability.ATTACHMENTS,
+            Capability.ATTACHMENTS_FILES,
             Capability.ARCHIVE,
             Capability.MULTI_BOARD_MEMBERSHIP,
         }

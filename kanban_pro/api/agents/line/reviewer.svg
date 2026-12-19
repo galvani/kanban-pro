@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="Reviewer working">
+<style>
+
+  :root { color-scheme: light; }
+  .line {
+    fill: none;
+    stroke: #000;
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .thin { stroke-width: 2; }
+  .paper { fill: #fff; stroke: #000; stroke-width: 2.4; stroke-linejoin: round; }
+  .solid { fill: #000; }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; }
+  }
+
+  #body { transform-box: fill-box; transform-origin: 50% 80%; animation: breathe 2.4s ease-in-out infinite; }
+  #head { transform-box: fill-box; transform-origin: 50% 85%; animation: headTilt 2.4s ease-in-out infinite; }
+  #arm { transform-box: fill-box; transform-origin: 18% 18%; animation: inspectArm 2.4s ease-in-out infinite; }
+  #lens { transform-box: fill-box; transform-origin: center; animation: lensMove 2.4s ease-in-out infinite; }
+  #paper { animation: paperShift 2.4s ease-in-out infinite; }
+  @keyframes breathe { 0%,100% { transform: translateY(0); } 50% { transform: translateY(1px); } }
+  @keyframes headTilt { 0%,100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
+  @keyframes inspectArm {
+    0%,100% { transform: rotate(-7deg) translate(0,1px); }
+    50% { transform: rotate(9deg) translate(2px,-1px); }
+  }
+  @keyframes lensMove {
+    0%,100% { transform: translate(-4px,2px) scale(.96); }
+    50% { transform: translate(6px,-5px) scale(1.04); }
+  }
+  @keyframes paperShift { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-1px); } }
+</style>
+<g id="body">
+  <g id="head">
+    <circle class="line" cx="29" cy="20" r="8"/>
+    <path class="line thin" d="M25 20c2 1 5 1 7 0"/>
+  </g>
+  <path class="line" d="M25 29c-5 5-7 13-7 24"/>
+  <path class="line" d="M35 29c5 7 6 15 5 24"/>
+  <path class="line" d="M19 51c5 4 15 4 21 0"/>
+  <path class="line" d="M22 54c-3 8-5 15-4 23"/>
+  <path class="line" d="M36 54c2 8 5 15 9 21"/>
+  <path class="line" d="M18 77c-2 3-4 4-7 4"/>
+  <path class="line" d="M45 75c3 2 6 2 9 1"/>
+</g>
+<g id="paper">
+  <path class="paper" d="M53 14h28v46H53z"/>
+  <path class="line thin" d="M59 23h15M59 30h12M59 37h16M59 44h10"/>
+  <path class="line thin" d="m61 52 4 4 9-11"/>
+</g>
+<g id="arm">
+  <path class="line" d="M38 34c8 3 13 8 15 15"/>
+  <path class="line" d="M53 49c3 1 6 1 9 0"/>
+</g>
+<g id="lens">
+  <circle class="paper" cx="65" cy="43" r="10"/>
+  <path class="line" d="m72 50 10 10"/>
+</g>
+</svg>

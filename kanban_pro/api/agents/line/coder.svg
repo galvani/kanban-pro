@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="Coder working">
+<style>
+
+  :root { color-scheme: light; }
+  .line {
+    fill: none;
+    stroke: #000;
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .thin { stroke-width: 2; }
+  .paper { fill: #fff; stroke: #000; stroke-width: 2.4; stroke-linejoin: round; }
+  .solid { fill: #000; }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; }
+  }
+
+  #torso { transform-box: fill-box; transform-origin: 50% 90%; animation: lean 1.8s ease-in-out infinite; }
+  #head { transform-box: fill-box; transform-origin: 50% 90%; animation: nod 1.8s ease-in-out infinite; }
+  #left-arm { transform-box: fill-box; transform-origin: 16% 18%; animation: typeL .46s ease-in-out infinite alternate; }
+  #right-arm { transform-box: fill-box; transform-origin: 84% 18%; animation: typeR .46s .23s ease-in-out infinite alternate; }
+  #left-foot { animation: footTap .92s ease-in-out infinite; transform-box: fill-box; transform-origin: 0% 50%; }
+  #cursor { animation: blink .8s steps(1) infinite; }
+  @keyframes lean { 0%,100% { transform: translateY(0) rotate(-1deg); } 50% { transform: translateY(1px) rotate(1deg); } }
+  @keyframes nod { 0%,100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+  @keyframes typeL { to { transform: translateY(2px) rotate(5deg); } }
+  @keyframes typeR { to { transform: translateY(2px) rotate(-5deg); } }
+  @keyframes footTap { 0%,100% { transform: rotate(0deg); } 50% { transform: rotate(-8deg); } }
+  @keyframes blink { 50% { opacity: 0; } }
+</style>
+<g id="torso">
+  <g id="head">
+    <circle class="line" cx="48" cy="18" r="8"/>
+    <path class="line thin" d="M44 19h8"/>
+  </g>
+  <path class="line" d="M42 28c-6 7-8 17-8 28"/>
+  <path class="line" d="M54 28c6 8 8 17 8 28"/>
+  <path class="line" d="M34 55c8 4 20 4 28 0"/>
+  <path class="line" d="M40 58c-4 8-8 15-12 21"/>
+  <path class="line" d="M56 58c4 8 7 14 12 20"/>
+  <path id="left-foot" class="line" d="M28 79c-3 2-7 3-10 1"/>
+  <path class="line" d="M68 78c4 2 8 2 11 0"/>
+</g>
+<g id="left-arm">
+  <path class="line" d="M39 35c-8 6-11 14-9 23"/>
+  <path class="line" d="M30 58c4 2 8 3 12 3"/>
+</g>
+<g id="right-arm">
+  <path class="line" d="M57 35c8 6 11 14 9 23"/>
+  <path class="line" d="M66 58c-4 2-8 3-12 3"/>
+</g>
+<path class="paper" d="M22 52h52l-4 23H26z"/>
+<path class="line" d="M18 78h60"/>
+<path class="line thin" d="m38 61-5 4 5 4M58 61l5 4-5 4M52 58l-8 14"/>
+<path id="cursor" class="line thin" d="M49 71h7"/>
+</svg>

@@ -77,9 +77,13 @@ with which agent did it. Concretely:
   **work report**: what it's about, the plan, findings, verification checks, the
   verdict, the handoff — and the agent's open questions. Agents write one section at a
   time (`record_work_report`, upserted by item id, never a blind blob rewrite); you
-  answer a question with `answer_work_report_question`, and the answer is mirrored back
-  as a normal comment. This is the handoff contract between one agent and
+  answer a question with `answer_work_report_question` or in the UI, and the answer is
+  mirrored back as a normal comment. This is the handoff contract between one agent and
   the next — a reviewer reads the coder's findings and checks, not its transcript.
+- **Watch it live.** An optional web UI streams the board over SSE — drag a card, or
+  watch an agent's move slide across the screen. Zero polling: the stream self-heals
+  after sleep or a server restart. Open a card for its activity timeline, relations,
+  legal moves, and work report; tail the running agent's session log; retry a card.
 - **Keep your own board *next to* the team's Jira.** Per-board routing (`routes.toml`)
   puts a whitelisted Jira project and your native boards behind the same server, one
   shared change-log and cursor across both — a routed card's id is its Jira key, resolved
@@ -121,12 +125,10 @@ inherits a **structured handoff** instead of the previous agent's transcript. A 
 worker raises attention and waits for your answer rather than inventing one. Meanwhile
 `wait_changes` lets a notifier, a dashboard, or the next stage in your harness block on
 the feed and wake the instant something moves — a durable, cursored queue where every
-"message" is a card with an owner, a history and a verdict.
+"message" is a card you can see, reorder, and answer in a browser.
 
-The state machine this board actually runs — `triage → todo → scheduled → ready →
-running → blocked → review → done`, with `waiting for mr`, a `won't do` cancel lane, the reopen
-edge, and an ad-hoc `staging` lane — is the `agent-lifecycle` preset (`init_board(preset=
-"agent-lifecycle")`); `set_flow`/`set_transitions` edit it live.
+The state machine a verde project board runs is verde's standard flow, created whole by
+`verde boards mint <project> --apply`; `set_flow`/`set_transitions` edit a board's flow live.
 
 ## Quick Start
 
@@ -134,10 +136,12 @@ edge, and an ad-hoc `staging` lane — is the `agent-lifecycle` preset (`init_bo
 uv sync                                  # install deps (incl. dev tools)
 uv run kanban-pro-mcp                    # MCP server (stdio) over the native SQLite store
 uv run kanban-pro-mcp --profile memory   # ... over an ephemeral in-memory board
+uv run kanban-pro-ui                     # OPTIONAL web board (on demand only) -> :8747
 ```
 
 Pass `--actor kind:name` (e.g. `agent:claude-code`, `human:jan`) so every write is
-attributed in the change-log.
+attributed in the change-log. The web UI is **push-fed** (SSE off the change-log — no
+browser polling) and never starts unless you run it.
 
 The store lives at `~/.local/share/kanban-pro/kanban.db` (override: `KANBAN_PRO_DB`).
 
@@ -212,6 +216,15 @@ human> list_changes since=41
   → [{seq: 42, actor: "agent:claude-code", op: "card.moved", forced: true, …}]
 ```
 
+And when you want eyes on the board:
+
+```bash
+uv run kanban-pro-ui --actor human:jan   # -> http://localhost:8747
+```
+
+One snapshot, then SSE deltas. Drag a card in the browser, watch the agent's
+`list_changes` cursor pick it up; let an agent move a card, watch it slide live.
+
 ## Configure it
 
 One thing is required: **say who you are**. `kanban-pro-mcp` with no arguments gives you
@@ -225,11 +238,16 @@ the [configuration guide](docs/configuration.md) covers each in full.
 | Which backend | `--profile <name>` / `KANBAN_PRO_PROFILE` | `default` (native SQLite) |
 | Who is writing | `--actor <kind:name>` / `KANBAN_PRO_ACTOR` | none — **required for writes** (per-board opt-out: `ext["anonymous_writes"] = "allow"`) |
 | Where the board lives | `KANBAN_PRO_DB` | `~/.local/share/kanban-pro/kanban.db` |
+| Where the board UI answers | `KANBAN_PRO_UI_URL` | unset — cards carry no link |
+| Where `add_attachment(file_path=…)` may read | `KANBAN_PRO_ATTACHMENT_ROOTS` (`:`-separated) | unset — only UI/REST uploads |
+| Attachment size / text caps | `KANBAN_PRO_ATTACHMENT_MAX_BYTES` / `KANBAN_PRO_ATTACHMENT_TEXT_MAX` | 25 MiB / 100 000 chars |
 | What a card id looks like | `board.id_scheme` (per board) | `short:6` — 6 readable chars |
 | Which moves are legal | `set_flow` / `set_transitions` (per board) | none — free movement |
 | Who may connect at all | `--keys [file]` / `KANBAN_PRO_KEYS` (HTTP only) | off — no authentication |
 | Which boards a connection may reach | `--board` / `--board-ro` | all of them |
 | One named operation on an otherwise read-only board | `--allow BOARD=OP` / a keyfile's `allow` table | none granted |
+| Which boards agents may write | `KANBAN_PROJECTS_REGISTRY` — an active project naming the board | `~/.agents/data/projects.json`; every other board is closed to agents |
+| A key scoped to every project board | `@projects` in a key's `read`, `write` or `allow` | resolved per call from the same registry |
 | Other backends behind this process | `routes.toml` (`$KANBAN_PRO_ROUTES` or the XDG config dir) | absent — single-backend, unchanged |
 
 ### Keys and per-board access — both optional
@@ -295,7 +313,7 @@ set_flow("b1", {
   "b1:review": ["b1:done", "b1:doing"],
 })
 # or one lane at a time: set_transitions("b1", "b1:review", ["b1:done", "b1:doing"])
-# or start a NEW board pre-wired:  init_board("b1", preset="agent-lifecycle")
+# or start a NEW board pre-wired:  init_board("b1", preset="simple-kanban")
 ```
 
 Every edge references a real column on that board — `set_flow` refuses a dangling id, and
@@ -322,8 +340,12 @@ stamps `forced: true` on the event. Overrides are always allowed, never silent.
 WIP limits are separate: they live **on the column** (`update_column`), not in the flow,
 and kanban-pro enforces them over any backend.
 
-New boards come pre-wired from a preset — `blank`, `simple-kanban`, `docs`, or
-`agent-lifecycle` (the swarm lifecycle this board runs) — via `init_board(preset=…)`.
+A hand-made board comes pre-wired from a preset — `blank`, `simple-kanban` or `docs` — via
+`init_board(preset=…)`, or whole from `create_board` (columns, flow, routes and ext in one
+call). A board another system owns the shape of is created by that system: verde's project
+boards by `verde boards mint <project> --apply`. Either way, no agent can use a new board
+until the projects registry has an active row naming it and the agent's key scope reaches it
+(`@projects` covers every board an active row names).
 
 ### When an agent needs you: the attention flag
 
@@ -338,8 +360,8 @@ but let the work carry on — so a worker can flag something worth knowing witho
 the card.
 
 Attention is the **signal**, not the content: the question itself goes in the card's work
-report under `questions[]`, which you resolve with `answer_work_report_question`
-and which is mirrored back as a normal comment.
+report under `questions[]`, which you resolve with `answer_work_report_question` (or by
+typing into the UI), and which is mirrored back as a normal comment.
 
 ### Listeners: getting events out
 
@@ -385,12 +407,12 @@ backend has *any* usable container (a comment, a description, a custom field), t
 polyfill is **written through** into it so the backend stays authoritative and can show
 the data in its own UI. *Write-through encoding is designed, not yet built (🔜) — today
 polyfilled comments and relations live in the overlay.* Full breakdown:
-[docs/configuration.md](docs/configuration.md#9-where-your-data-lives).
+[docs/configuration.md](docs/configuration.md#10-where-your-data-lives).
 
 ```
-  your agents (Claude Code, Codex, …)
-        │  MCP tools (51)
-        ▼
+  your agents (Claude Code, Codex, …)          you (browser)
+        │  MCP tools (51)                        │  live UI (SSE)
+        ▼                                        ▼
   ┌──────────────────── kanban-pro core ────────────────────┐
   │ actor stamping · change-log · delete guards ·           │
   │ WIP + flow enforcement · capability polyfills           │
@@ -451,13 +473,13 @@ infrastructure an agent fleet would otherwise need:
   and MCP notifications) round out fan-out.
 
 The difference from a real broker: here every "message" is a **card** — durable,
-stateful, attributed, with history — and the queue is a **board**, which you can read,
-reprioritize and answer through the same tools your agents use.
+stateful, attributed, with history — and the queue is a **board a human can see**,
+reprioritize, and answer in a browser. Your task queue finally has a UI.
 
 ## Why not X?
 
 **If you are a human choosing a kanban board, you probably want one of the others.**
-kanban-pro has no user accounts, no hosting and no web interface, and is version 0.1.0. It does have API keys
+kanban-pro has no user accounts and no hosting, and is version 0.1.0. It does have API keys
 and per-board read/write scopes — but they are sized for telling your own agents apart, not
 for holding a boundary against people: everything running as your uid can read the keyfile.
 Trello, Linear, Jira, Vikunja, Wekan and GitHub Projects each beat it on UX, mobile,
@@ -557,14 +579,16 @@ suite (native, memory, hermes, and a Jira adapter, whitelisted per project, writ
 nothing but a comment or a new issue and only where a route allows it),
 per-board routing so several of them share one process and one change-log, per-operation
 ACL on top of board scope, the augmenting layer (WIP enforcement, comments/relations
-polyfill, honest capability reporting), the MCP server (51 tools + 9 resources), actor
+polyfill, honest capability reporting), the MCP server (61 tools + 9 resources), actor
 identity + the append-only change-log with both the `list_changes` pull feed and the
 `wait_changes` long-poll, the state machine engine (per-board transitions, inline
 per-card machines, free-roam, audited force), structured work reports with
-human-answerable questions, and the generic migration tool — all tested, and verified
-live against a real production board.
+human-answerable questions, the push-fed web UI
+(card detail, live session-log tail, retry), and the generic migration tool — all
+tested, and verified live against a real production board.
 
-**Next (🔜):** the CLI, a canonical HTTP surface, bulk operations, flow hooks/validators, a Trello adapter, cross-board copy/link with
+**Next (🔜):** the CLI, a full canonical HTTP surface (today's `api/` serves the UI),
+bulk operations, flow hooks/validators, a Trello adapter, cross-board copy/link with
 confirmation-gated two-way sync, write-through polyfill encoding, human-readable card
 keys (`PRO-12`), MCP push notifications, and durable webhook listeners. Roadmap:
 [SPEC.md](SPEC.md#roadmap); the full queue: [TODO.md](TODO.md). Anything marked 🔜 does

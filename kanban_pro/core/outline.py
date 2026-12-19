@@ -125,7 +125,7 @@ def card_receipt(card: Card) -> dict[str, Any]:
         ],
         "ext": {k: ext[k] for k in _RECEIPT_EXT if k in ext},
         "_receipt": "state only — card_outline(card_id) for the contract and description, "
-        "card_part(card_id, 'work_report:<section>') for a report body",
+                    "card_part(card_id, 'work_report:<section>') for a report body",
     }
     return out
 
@@ -138,26 +138,24 @@ _TICKET_STAMPS = (("jira_ticket", "ours"), ("jira_origin", "customer"))
 
 def _tickets(ext: dict[str, Any]) -> dict[str, Any] | None:
     """The card's tickets in plain words, so no reader has to guess which of two keys is
-    ours from their names. A project key on a customer's Jira may echo our own product's
-    name and the other way round; a name settles nothing, the stamp does."""
+    ours from their names. A project can be called DESIGNDEV on a customer's Jira while the
+    company is DesignDev; a name settles nothing, the stamp does."""
     rows = []
     for key, default_owner in _TICKET_STAMPS:
         stamp = ext.get(key)
         if not isinstance(stamp, dict) or not stamp.get("card"):
             continue
         owner = str(stamp.get("owner") or default_owner)
-        rows.append(
-            {
-                "key": str(stamp["card"]),
-                "owner": owner,
-                "site": str(stamp.get("site") or ""),
-                "status": str(stamp.get("status") or ""),
-                "reporter": str(stamp.get("reporter") or ""),
-                "assignee": str(stamp.get("assignee") or ""),
-                "url": str(stamp.get("url") or ""),
-                "writable": owner == "ours",
-            }
-        )
+        rows.append({
+            "key": str(stamp["card"]),
+            "owner": owner,
+            "site": str(stamp.get("site") or ""),
+            "status": str(stamp.get("status") or ""),
+            "reporter": str(stamp.get("reporter") or ""),
+            "assignee": str(stamp.get("assignee") or ""),
+            "url": str(stamp.get("url") or ""),
+            "writable": owner == "ours",
+        })
     if not rows:
         return None
     ours = [r for r in rows if r["writable"]]

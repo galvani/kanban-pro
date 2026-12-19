@@ -2,11 +2,13 @@
 
 The properties these hold are the ones the feature is worth having for:
 
+- auth on means the key is REQUIRED — every path, with no exemptions;
 - a key that grants no board reaches NO board (never every board);
-- the actor a write is stamped with is the KEY's, not the server's flag, so one process
-  can serve several agents without the change-log losing its meaning;
-- a keyfile that would mislead is refused at load, not obeyed;
-- and none of it is on unless a keyfile is configured.
+- the actor stamped on a write is the KEY's, not the server's flag, so one process can
+  serve several agents without the change-log losing its meaning;
+- a key's board scope is enforced on writes AND reads, including the change feed;
+- and none of it is on unless a keyfile is configured — the unauthenticated localhost
+  board must behave exactly as it did.
 
 The last one is not a nicety. Auth here is opt-in, so the OFF path is the one almost
 every existing deployment runs.
@@ -14,9 +16,14 @@ every existing deployment runs.
 
 from __future__ import annotations
 
-import pytest
+import json
 
+import pytest
+from fastapi.testclient import TestClient
+
+from kanban_pro.api import create_app
 from kanban_pro.auth import (
+    COOKIE_NAME,
     KEYS_CONTENT_ENV,
     KeyRing,
     KeyRingError,
@@ -57,6 +64,49 @@ def write_keyfile(tmp_path, body: str = KEYFILE):
 @pytest.fixture
 def keyring(tmp_path) -> KeyRing:
     return KeyRing.load(write_keyfile(tmp_path))
+
+
+@pytest.fixture
+def client(keyring: KeyRing, tmp_path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    """A keyed server on the ephemeral memory profile, with the `verde` board registered so
+    agents may write to it.
+
+    No `backend=` on purpose: with keys there is no single backend for the process, and
+    passing one would test a wiring the real server never uses.
+    """
+    registry = tmp_path / "projects.json"
+    registry.write_text(json.dumps({"projects": [{"name": "verde"}]}))
+    monkeypatch.setenv("KANBAN_PROJECTS_REGISTRY", str(registry))
+    return TestClient(create_app(profile="memory", keyring=keyring))
+
+
+def call(client: TestClient, token: str | None, method: str, **params: object):
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    return client.post("/rpc", json={"method": method, "params": params}, headers=headers)
+
+
+def make_board(client: TestClient, token: str, board_id: str) -> str:
+    """A board with one column, created by an unconfined key."""
+    response = call(
+        client,
+        token,
+        "create_board",
+        board={"id": board_id, "name": board_id, "columns": [{"name": "todo"}]},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()["result"]["columns"][0]["id"]
+
+
+def make_card(client: TestClient, token: str, board_id: str, column_id: str, title: str):
+    return call(
+        client,
+        token,
+        "create_card",
+        card={"title": title, "placements": [{"board_id": board_id, "column_id": column_id}]},
+    )
+
+
+# ── the keyfile ─────────────────────────────────────────────────────────────────
 
 
 def test_a_key_carries_actor_and_both_board_sets(keyring: KeyRing) -> None:
@@ -114,7 +164,163 @@ def test_two_keys_sharing_a_token_are_refused(tmp_path) -> None:
 # ── the gate ────────────────────────────────────────────────────────────────────
 
 
-def test_a_key_that_grants_nothing_reaches_nothing(tmp_path) -> None:
+def test_without_a_key_nothing_is_reachable(client: TestClient) -> None:
+    assert call(client, None, "list_boards").status_code == 401
+    assert client.get("/api/boards").status_code == 401
+    assert client.get("/api/meta").status_code == 401
+    assert client.get("/api/changes").status_code == 401
+
+
+def test_an_unknown_key_is_refused(client: TestClient) -> None:
+    response = call(client, "kp_" + "x" * 40, "list_boards")
+    assert response.status_code == 401
+    assert response.json()["error"] == "unauthorized"
+
+
+def test_auth_on_means_the_key_is_required_everywhere(client: TestClient) -> None:
+    """No exemptions. An exemption list is a second, quieter policy that has to be kept in
+    step with the first, and its failure is a route reachable without a key while the server
+    reports auth enabled. The board page is not special."""
+    for path in ("/", "/api/docs", "/api/openapi.json", "/agents/line/worker.svg", "/favicon.ico"):
+        assert client.get(path).status_code == 401, f"{path} was reachable without a key"
+
+
+def test_the_browser_bootstraps_a_cookie_from_the_key_in_the_url(client: TestClient) -> None:
+    """The one concession to the browser, and it is not an exemption: `?key=` is a way of
+    PRESENTING the key, checked exactly like a header. A navigation cannot set a header."""
+    landing = client.get(f"/?key={JAN}", follow_redirects=False)
+    assert landing.status_code == 303
+    assert landing.headers["location"] == "/"  # the token must not stay in the address bar
+    assert client.cookies[COOKIE_NAME] == JAN
+    # and the cookie alone now authenticates the page's own fetches
+    assert client.get("/api/meta").json()["actor"] == "human:jan"
+
+
+def test_a_bad_key_in_the_url_sets_no_cookie(client: TestClient) -> None:
+    assert client.get(f"/?key={'kp_' + 'x' * 40}", follow_redirects=False).status_code == 401
+    assert COOKIE_NAME not in client.cookies
+
+
+# ── the key IS the identity ─────────────────────────────────────────────────────
+
+
+def test_the_write_is_stamped_with_the_keys_actor(client: TestClient) -> None:
+    column_id = make_board(client, JAN, "shared")
+    card = make_card(client, JAN, "shared", column_id, "by jan").json()["result"]
+    events = client.get(
+        f"/api/cards/{card['id']}/activity", headers={"Authorization": f"Bearer {JAN}"}
+    ).json()
+    assert {e["actor"] for e in events} == {"human:jan"}
+
+
+def test_one_process_serves_two_identities_without_confusing_them(client: TestClient) -> None:
+    """The property that makes a shared server possible at all. Before keys the actor was
+    bound once at backend construction, so a second client on the same port wrote under the
+    first one's name — the change-log looked audited and named the wrong agent."""
+    column_id = make_board(client, JAN, "verde")
+    jan_card = make_card(client, JAN, "verde", column_id, "jan's").json()["result"]
+    verde_card = make_card(client, VERDE, "verde", column_id, "verde's").json()["result"]
+
+    def actors(card_id: str) -> set[str]:
+        response = client.get(
+            f"/api/cards/{card_id}/activity", headers={"Authorization": f"Bearer {JAN}"}
+        )
+        return {e["actor"] for e in response.json()}
+
+    assert actors(jan_card["id"]) == {"human:jan"}
+    assert actors(verde_card["id"]) == {"agent:verde"}
+
+
+def test_a_keys_actor_cannot_be_overridden_by_the_caller(client: TestClient) -> None:
+    """`comment.author` is caller-supplied, but the EVENT's actor is not — that is the field
+    the audit trail is built on, and it comes from the key.
+
+    So the comment here claims to be Jan's, sent with verde's key: the body may say whatever
+    the caller wants, and the log still records who actually wrote it."""
+    column_id = make_board(client, JAN, "verde")
+    card = make_card(client, JAN, "verde", column_id, "c").json()["result"]
+    posted = call(
+        client,
+        VERDE,
+        "add_comment",
+        comment={"card_id": card["id"], "author": "human:jan", "body": "hi"},
+    )
+    assert posted.status_code == 200
+    events = client.get(
+        f"/api/cards/{card['id']}/activity", headers={"Authorization": f"Bearer {JAN}"}
+    ).json()
+    comment_events = [e for e in events if e["entity"] == "comment"]
+    assert comment_events and {e["actor"] for e in comment_events} == {"agent:verde"}
+
+
+# ── the ACL ─────────────────────────────────────────────────────────────────────
+
+
+def test_a_scoped_key_cannot_write_outside_its_boards(client: TestClient) -> None:
+    other = make_board(client, JAN, "private")
+    response = make_card(client, VERDE, "private", other, "trespass")
+    assert response.status_code == 409
+    assert response.json()["error"] == "conflict"
+
+
+def test_a_scoped_key_cannot_even_see_boards_it_has_no_claim_on(client: TestClient) -> None:
+    make_board(client, JAN, "verde")
+    make_board(client, JAN, "shared")
+    make_board(client, JAN, "private")
+    boards = call(client, VERDE, "list_boards").json()["result"]
+    assert {b["id"] for b in boards} == {"verde", "shared"}
+    # ...and Jan's own unconfined key still sees all of them
+    assert len(call(client, JAN, "list_boards").json()["result"]) == 3
+
+
+def test_read_only_means_read_only(client: TestClient) -> None:
+    column_id = make_board(client, JAN, "shared")
+    make_card(client, JAN, "shared", column_id, "visible")
+    cards = call(client, READER, "list_cards", board_id="shared").json()["result"]
+    assert [c["title"] for c in cards] == ["visible"]
+    denied = make_card(client, READER, "shared", column_id, "nope")
+    assert denied.status_code == 409
+    assert "READ-ONLY" in denied.json()["message"]
+
+
+def test_the_change_feed_is_scoped_too(client: TestClient) -> None:
+    """`list_changes` reads the log directly, BELOW the backend decorator — so without
+    ScopedChangeLog a confined key reads every board's history, comment bodies included."""
+    verde_column = make_board(client, JAN, "verde")
+    private_column = make_board(client, JAN, "private")
+    make_card(client, JAN, "verde", verde_column, "mine")
+    make_card(client, JAN, "private", private_column, "secret")
+
+    seen = call(client, VERDE, "list_changes", since=0, limit=200).json()["result"]
+    titles = [str(e.get("data", {})) for e in seen]
+    assert not any("secret" in t for t in titles)
+    assert any("mine" in t for t in titles)
+
+
+def test_the_read_routes_are_scoped_the_same_as_rpc(client: TestClient) -> None:
+    """One resolver per process: if the UI routes resolved their own backend they could read
+    past the scope /rpc enforces."""
+    make_board(client, JAN, "private")
+    response = client.get("/api/boards/private", headers={"Authorization": f"Bearer {VERDE}"})
+    assert response.status_code == 409
+    assert client.get("/api/boards", headers={"Authorization": f"Bearer {VERDE}"}).json() == []
+
+
+# ── optional: the OFF path ──────────────────────────────────────────────────────
+
+
+def test_without_a_keyfile_nothing_authenticates_and_nothing_is_confined() -> None:
+    """Auth and ACL are opt-in. This is the path every existing deployment runs, so it is
+    tested as a first-class case rather than assumed."""
+    client = TestClient(create_app(profile="memory", actor="human:jan"))
+    assert client.get("/api/meta").status_code == 200
+    assert client.get("/api/meta").json()["principal"] is None
+    column_id = make_board(client, None, "anything")
+    assert make_card(client, None, "anything", column_id, "no key needed").status_code == 200
+    assert call(client, None, "list_boards").status_code == 200
+
+
+def test_a_key_that_grants_nothing_reaches_nothing(client: TestClient, tmp_path) -> None:
     """The rule that matters most, and the one this originally got backwards: a key with no
     `write`/`read` used to mean UNCONFINED. A scope the operator forgot, mistyped, or has not
     written yet must reach no board at all — the same default-deny every other layer uses."""
@@ -125,6 +331,20 @@ def test_a_key_that_grants_nothing_reaches_nothing(tmp_path) -> None:
     principal = ring.resolve(silent)
     assert principal.grants_nothing
     assert principal.write_boards == frozenset() and principal.read_boards == frozenset()
+
+    scoped = TestClient(create_app(profile="memory", keyring=ring))
+    # it authenticates — the key is real — and then reaches nothing
+    assert call(scoped, silent, "list_boards").json()["result"] == []
+    denied = call(scoped, silent, "create_board", board={"id": "x", "name": "x"})
+    assert denied.status_code == 409
+    assert call(scoped, silent, "list_cards", board_id="x").status_code == 409
+
+
+def test_only_an_explicit_star_is_unconfined(client: TestClient) -> None:
+    """`write = ["*"]` is the escape hatch, and it has to be written down."""
+    make_board(client, JAN, "a")
+    make_board(client, JAN, "b")
+    assert len(call(client, JAN, "list_boards").json()["result"]) == 2
 
 
 def test_read_all_with_a_narrower_write_is_refused_rather_than_reinterpreted(tmp_path) -> None:

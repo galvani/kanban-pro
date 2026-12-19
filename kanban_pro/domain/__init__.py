@@ -173,12 +173,39 @@ class Checklist(BaseModel):
     items: list[ChecklistItem] = Field(default_factory=list)
 
 
+class AttachmentFile(BaseModel):
+    """The stored-file half of an Attachment. The bytes live in kanban-pro's blob store under
+    `sha256`; `text`/`extractor` say whether a readable text rendition exists beside them."""
+
+    model_config = ConfigDict(extra="allow")
+
+    name: str
+    size: int
+    content_type: str | None = None
+    sha256: str
+    #: a text rendition exists and `read_attachment` returns it
+    text: bool = False
+    #: what produced the rendition (`pdftotext`, `pypdf`, `plain`), `none` when extraction ran
+    #: and found no text, None when the type is not one text is extracted from
+    extractor: str | None = None
+
+
 class Attachment(BaseModel):
-    """Link-only reference on a Card (PR/doc/image URL). No file storage in v1 (SPEC Q5)."""
+    """A link or a stored file on a Card — one list, one shape.
+
+    `url` is always set: a link's target, or for a file the server's own download route, so a
+    consumer that only knows `url` handles both. `file` is present only on a stored file.
+
+    Extras are kept for the same reason as on `Card`: a process predating a field must carry it
+    through a card write, not drop it.
+    """
+
+    model_config = ConfigDict(extra="allow")
 
     id: str = Field(default_factory=_new_id)
     url: str
     title: str | None = None
+    file: AttachmentFile | None = None
 
 
 class Placement(BaseModel):
@@ -210,10 +237,11 @@ class Card(BaseModel):
     UNKNOWN FIELDS ARE PRESERVED, and that is load-bearing. The native store persists a card as
     one JSON doc: read -> validate -> mutate -> dump -> write. Under Pydantic's default
     (`extra="ignore"`) a process running OLDER code silently DROPS every field its model lacks
-    and writes the card back without them. That is not theoretical: a long-lived MCP server
-    started before `checks` existed erases the verification contract off a card — its
-    `browser-verify` check vanishes mid-flight, and the next agent reads `checks: []` and
-    correctly concludes there is no gate. A gate any stale process can disarm is not a gate.
+    and writes the card back without them. That is not theoretical: on 2026-07-14 a
+    long-lived MCP server (started before `checks` existed) erased the verification contract off
+    AIR-2915 — the card's `browser-verify` check vanished mid-flight, and the next agent read
+    `checks: []` and correctly concluded there was no gate. A gate any stale process can disarm
+    is not a gate.
 
     `extra="allow"` makes an old process HARMLESS instead: it carries the fields it does not
     understand straight through. Note the asymmetry — this is the STORAGE model, so it is
@@ -381,6 +409,9 @@ class CardPatch(BaseModel):
     #: refuses this field (same reasoning as the ext.work_report guard). Use declare_checks /
     #: record_check_result, which read-modify-write and emit their own audit events.
     checks: list[Check] | None = None
+    #: Whole-list REPLACE, and the persistence path for core/attachments.py alone — refused from
+    #: every other caller (core/protected.py), so a stale list can never drop a stored file.
+    attachments: list[Attachment] | None = None
     ext: dict[str, Any] | None = None
 
 
@@ -394,6 +425,7 @@ __all__ = [
     "ChecklistItem",
     "Checklist",
     "Attachment",
+    "AttachmentFile",
     "Placement",
     "Column",
     "Card",

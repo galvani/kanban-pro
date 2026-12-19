@@ -3,8 +3,8 @@
 ## Identity
 
 - **Name:** kanban-pro
-- **Type:** Backend-agnostic kanban proxy (MCP server + importable library)
-- **Language:** Python 3.12+ (Pydantic, httpx)
+- **Type:** Backend-agnostic kanban proxy (MCP server + importable library; optional web UI)
+- **Language:** Python 3.12+ (FastAPI, Pydantic, httpx)
 - **Created:** 2026-07-03
 
 ## Purpose
@@ -75,7 +75,7 @@ implemented, and no alias layer is planned (see below).
 | `set_flow(board_id, transitions)` | `replace_transitions` | replace the WHOLE map |
 | `set_transitions(board_id, from_column_id, to_column_ids)` | unchanged | ONE lane's out-edges |
 | `clear_flow(board_id)` | `clear_transitions` | drop the map |
-| `list_flows()` | `list_board_transitions` | every board's map |
+| `list_flows(board_id?)` | `list_board_transitions` | every board's map, or one board's |
 | `list_transitions(card_id)` | unchanged | per-card RUNTIME query |
 | `board.flow` | `board.transitions` | the model field |
 | `BoardFlow` | `BoardTransitions` | the class |
@@ -173,10 +173,40 @@ The minimum a kanban needs, kept deliberately small and backend-neutral:
   backends without native checklists.
   *(Subtasks — child **cards** — are modeled separately as `PARENT`/`CHILD` relations,
   not checklists.)*
-- **Attachment** (nested on Card) — `id`, `url`, `title`. **Link-only** for v1 (a
-  reference: PR, doc, image URL) — no file storage. File uploads are deferred behind a
-  future `ATTACHMENTS_FILES` capability; the proxy does not own blob storage in v1.
-  Gated by the `ATTACHMENTS` capability; polyfills via write-through.
+- **Attachment** (nested on Card) — `id`, `url`, `title`, `file?`. **One list, two shapes:**
+  a *link* (a reference — PR, doc, Jira issue) has no `file`; a *stored file* has
+  `file: {name, size, content_type, sha256, text, extractor}` and a `url` pointing at the
+  server's own download route (`/api/cards/{card_id}/attachments/{id}`), so anything that
+  reads only `url` handles both without a special case. Links are gated by the `ATTACHMENTS`
+  capability, files by **`ATTACHMENTS_FILES`** (native and memory adapters declare it).
+  - **Writes** go only through `add_attachment` / `remove_attachment` (MCP) or the REST
+    attachment routes; `update_card` refuses `attachments` and `create_card` refuses a
+    stored-file entry, both in `core/protected.py`, so a stale whole-list write can never
+    drop a file and a file entry cannot be forged. Links may still be supplied at create.
+    Each write is stamped with the actor and logged as `attachment.added` /
+    `attachment.removed`; confinement (`--board`, keyed scopes) applies as to any write.
+  - **Storage.** kanban-pro owns the bytes: a content-addressed blob store (by sha256)
+    beside the native db — `kanban.db` → `kanban-attachments/` (follows `$KANBAN_PRO_DB`);
+    in memory for the memory profile. Uploads are capped at 25 MiB
+    (`$KANBAN_PRO_ATTACHMENT_MAX_BYTES`). Removing an entry detaches it and leaves the blob:
+    blobs are shared by copies and identical uploads, and nothing reclaims them yet.
+  - **Copy.** `copy_card` shares a stored file — the copy's entry names the same blob (a
+    blob never changes) under a fresh attachment id and a url on the copy.
+  - **Text rendition.** A PDF is extracted with `pdftotext -layout` (falling back to
+    `pypdf` when the binary is absent or fails); plain-text and Markdown uploads are their
+    own rendition. `file.text` says whether one exists and `file.extractor` what produced
+    it (`pdftotext` / `pypdf` / `plain`), or `none` when extraction ran and found no text
+    (a scanned PDF). `read_attachment` (MCP) and `GET …/attachments/{id}/text` return it,
+    cut at 100 000 characters (`$KANBAN_PRO_ATTACHMENT_TEXT_MAX`) with a line saying how
+    much was cut. The rendition is **best-effort extracted text and never a substitute for
+    the file**: layout, images and scanned pages are not in it.
+  - **Files by path over MCP.** `add_attachment(file_path=…)` has the *server* read the
+    file, so it is refused unless the path resolves (symlinks followed) under a directory
+    listed in `$KANBAN_PRO_ATTACHMENT_ROOTS` (`:`-separated; unset = off). Without that
+    fence any agent could read any file the server's user can.
+  - **Downloads** carry `Content-Security-Policy: sandbox` and `nosniff`; only PDFs, raster
+    images and plain text are served inline, so a stored HTML or SVG never runs in the
+    board's origin.
 - **Label** — `id`, `name`, `color`.
 - **Comment** — `id`, `card_id`, `author` (User id), `body`, `created_at`.
 - **User** — `id`, `display_name`, `ext`. Deliberately minimal; referenced by
@@ -461,7 +491,7 @@ kanban-pro is the **single live event source** over all backends. Two halves:
 - **Client-facing unified push (v1).** kanban-pro exposes its **own** event surface,
   hiding the per-backend zoo:
   - **MCP notifications** — harness-native push (a subscribed harness gets change events).
-  - **kanban-pro webhooks** — HTTP push for non-MCP clients.
+  - **kanban-pro webhooks** — HTTP push for non-MCP clients and the UI (live board).
   - **Pull change-feed** — `changes since <cursor>` for clients that prefer polling.
 
   All three are fed by one **core change-log (append-only, cursored)** covering
@@ -470,7 +500,7 @@ kanban-pro is the **single live event source** over all backends. Two halves:
   MCP/webhook/feed are thin projections of it (same no-drift principle as the interface
   layers). *Delivery is phased (see Roadmap). SHIPPED: the change-log core, the pull feed
   (`list_changes`, actor-stamped — decision 10), the `wait_changes` long-poll (push
-  semantics without a polling loop). PENDING: MCP notifications
+  semantics without a polling loop), and SSE to the web UI. PENDING: MCP notifications
   and the persistent webhook registry.*
 
 **Listener registry.** Push delivery is driven by registered listeners:
@@ -546,6 +576,7 @@ the domain models** — which is why the port and interfaces are thin over `doma
 - **Python 3.12+**
 - **MCP server** (Python MCP SDK) — the primary, harness-native interface (`kanban_pro/mcp/`)
 - **CLI** (typer/click) — the primary shell interface (`kanban_pro/cli/`) — *planned*
+- **FastAPI** — secondary HTTP layer (`kanban_pro/api/`); today it serves the web UI
 - **Pydantic v2** — canonical model + validation (`kanban_pro/domain/`)
 - **httpx** — async HTTP client for adapters that call remote backends
 - **uv** — dependency & environment management
@@ -561,15 +592,17 @@ kanban_pro/
   core/        # the one service: augmenting dispatch, dedupe, change-log (recording),
                # flow engine, work reports
   mcp/         # MCP server — ops as tools, capabilities as a resource (PRIMARY interface)
+  api/         # FastAPI — serves the web UI (snapshot + SSE) (secondary interface)
   migrate.py   # kanban-pro-migrate — profile-to-profile board copy
   config.py    # profile selection + per-profile settings
   cli/         # shell CLI — ops as subcommands (PRIMARY interface) — PLANNED
 tests/
 ```
 
-The interface layers (`mcp/` and the planned `cli/`) are thin and stateless — all
+The interface layers (`mcp/`, `api/`, and the planned `cli/`) are thin and stateless — all
 behavior lives in `core/` over the `ports/` contract. Entry points are declared in
-`pyproject.toml` (`kanban-pro-mcp`, `kanban-pro-migrate`); there is no `app.py`.
+`pyproject.toml` (`kanban-pro-mcp`, `kanban-pro-ui`, `kanban-pro-migrate`); there is no
+`app.py`.
 
 ## Constraints
 
@@ -618,19 +651,23 @@ halves are phased so a usable tool exists before the plumbing:
   adapter + `--profile` selection + idempotency keys (optional, not required — see
   decision 8). **CLI still outstanding.**
 - **v2 — events.** ✅ *Mostly done 2026-07-05/06.* Core append-only change-log + pull
-  change-feed + the `wait_changes` long-poll. **MCP notifications and reconciliation
-  polling still outstanding.**
-- **v3 — the human's half.** ✅ *Done 2026-07-06/09.* Structured **work reports** with
-  human-answerable questions, so a human answers a card rather than a transcript.
-- **Later.** CLI; canonical HTTP surface; bulk ops; persistent webhook listener
+  change-feed + the `wait_changes` long-poll + SSE to the web UI. **MCP notifications and
+  reconciliation polling still outstanding.**
+- **v3 — the human's half.** ✅ *Done 2026-07-06/09.* Push-fed web board, rich card
+  detail (activity, relations, legal moves), live session-log tail, card retry, and
+  structured **work reports** with human-answerable questions.
+- **Later.** CLI; full canonical HTTP surface; bulk ops; persistent webhook listener
   registry (HMAC, retries, per-listener cursors); content-hash dedupe fallback; Tier-2
   write-through polyfills; flow hooks/validators; human-readable card keys; additional
   profiles (Jira, Trello, …); multi-mount + confirmation-gated sync.
 
 ## What This Project Is NOT
 
-- Not a kanban **UI** — it's the API/proxy layer. A human reaches the board through the
-  same canonical operations an agent does.
+- Not a kanban **UI** — it's the API/proxy layer. *(Nuance since 2026-07-06: `api/` ships
+  an optional, on-demand web board so a human can watch and steer the agents. It is a
+  thin **consumer** of `core/` like any other interface — it holds no logic and starts
+  only when you run `kanban-pro-ui`. The product is still the API; the board is not a
+  general-purpose kanban frontend.)*
 - Not a **sync engine** — it proxies to one active backend at a time, it does not
   two-way-replicate between backends (that's a possible future, explicitly out of
   scope for v1).

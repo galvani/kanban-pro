@@ -7,7 +7,7 @@ the claim holder, and `augment` refuses the move at a gated lane.
 
 Not a Checklist: a checklist is a plain list and gates nothing.
 
-Why it exists, and what an adversarial review broke in the first cut: see the journal.
+Why it exists (AIR-2915) and what an adversarial review broke in the first cut: JOURNAL 2026-07-14.
 """
 
 from __future__ import annotations
@@ -294,7 +294,7 @@ async def record_check_result(
 
     - **Unknown key** → the check must have been declared. Otherwise a worker facing a red
       `browser-verify` can simply record a green `ssr-render` and call the card checked; the new
-      key satisfies nothing, but a gate counting green checks would never notice.
+      key satisfies nothing, but a gate counting green checks would never notice (AIR-2915).
     - **No evidence** → a status with nothing behind it is a claim. `passed`/`failed` must show the
       command and what came back; `skipped`/`blocked` must say why, because that reason is the
       thing an engineer acts on.

@@ -17,7 +17,7 @@ Every interface calls `core/`. Nothing calls an adapter directly. That is what m
 guards and the audit trail unbypassable.
 
 ```
-mcp/  ──┐                            (51 tools + 9 kanban:// resources)
+mcp/  ──┐                            (61 tools + 9 kanban:// resources)
 api/  ──┼──▶  ActorPolicyBackend     outermost: an unidentified connection may read,
 cli/  ──┘         │                  but its writes are refused (default-deny)
  (🔜)             ▼
@@ -123,7 +123,7 @@ all 25 port methods to raise `NotSupported`, so a thin adapter overrides just wh
    through `update_card`.
 10. **`_`-prefixed keys are reserved metadata, never content** — `_v` (format version),
     and the injected `_claim` / `_last_comment`. A work-report section may not start with
-    `_`; a generic renderer skips them.
+    `_`, and the UI's generic renderer skips them.
 
 ---
 
@@ -140,11 +140,11 @@ and a consumer that was down resumes exactly where it stopped.
 
 **How `wait_changes` wakes.** `append()` calls `_wake()`, which sets every registered
 `asyncio.Event` — so **same-process writes wake waiters instantly**. A write from *another
-process* (a different harness, the dispatcher) never fires this process's event, so
+process* (a different harness, the UI, the dispatcher) never fires this process's event, so
 `wait_since` caps each internal wait at `min(2.0, remaining)` and re-queries. That is the
 entire explanation for the "~2s for foreign writes" you see in the docs.
 
-**The 26 event kinds** — this is the complete set a consumer can ever see:
+**The 28 event kinds** — this is the complete set a consumer can ever see:
 
 ```
 board.created  board.updated  board.deleted
@@ -157,7 +157,12 @@ relation.added relation.deleted
 attention.raised attention.cleared
 work_report.updated
 check.declared check.resolved check.retracted
+attachment.added attachment.removed
 ```
+
+`attachment.*` rows carry `card_id`, `attachment_id`, `kind` (`link`/`file`), `url`, `title`,
+and for a file `name`, `size`, `sha256` — enough to see what was attached or dropped without
+the card.
 
 The three `check.*` kinds are the audit trail of the verification contract (`core/checks.py`):
 who said what must be proven, who claimed to have proven it and with what evidence, and — the
@@ -291,7 +296,7 @@ work report's `plan[]` / `checks[]` for a live to-do list.
 | `hermes` | the hermes adapter |
 | `work`, plus unnamespaced `branch`/`ticket`/`spec`/… | the dispatcher |
 | `session` | the worker/harness |
-| `_claim`, `_last_comment` | injected at read, never stored |
+| `_claim`, `_last_comment`, `_kin`, `_state` | injected at read by the HTTP API, never stored; `_state` is `core/card_state.py`'s answer (`api/states.py`) |
 
 **`board.ext` is a policy bag, not a card bag** — kanban-pro reads two keys off it:
 `anonymous_writes` (`"refuse"` default / `"allow"`, `core/actor_policy.py`) and

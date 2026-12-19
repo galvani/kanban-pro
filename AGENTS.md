@@ -25,7 +25,9 @@ kanban_pro/
   adapters/   # one module per backend, each implements the port
   core/       # the one service: augmenting dispatch (adapter + overlay), dedupe,
               # change-log, the state machine, work reports
-  mcp/        # MCP server (PRIMARY interface) — 51 tools + 9 resources
+  mcp/        # MCP server (PRIMARY interface) — 61 tools + 9 resources; full/worker/planner
+              # surfaces, served at /mcp, /mcp-lite, /mcp-planner by one HTTP process
+  api/        # FastAPI: serves the web UI (snapshot + SSE + card detail). Secondary.
   migrate.py  # kanban-pro-migrate — copy any profile into any other
   config.py   # profile selection + per-profile settings
   cli/        # shell CLI (PRIMARY interface) — 🔜 not built yet
@@ -83,7 +85,7 @@ and the shared contract suite). In brief:
 - Don't grow the canonical model into a Jira clone — keep the core minimal, use `ext`.
 - Don't let an adapter fail with an opaque backend error for an unsupported op —
   declare the missing capability and return canonical `not_supported`.
-- Don't couple an interface layer (`mcp/`, `cli/`) to any specific adapter —
+- Don't couple an interface layer (`mcp/`, `cli/`, `api/`) to any specific adapter —
   interfaces call `core/`, which dispatches over the port.
 - Don't add speculative abstraction: extract only on real, substantial reuse
   (≥2 call sites); a thin wrapper around a one-liner is noise.
@@ -135,10 +137,20 @@ Record notable decisions in [JOURNAL.md](JOURNAL.md) (newest-first, what + why).
   matter how many times you edit the file. Add a field to `Card` → restart every kanban-pro MCP
   server (Hermes gateways, dashboards, dispatcher, *and any other Claude session*) or they keep
   running the old model. `Card` now allows extras so a stale process can no longer ERASE a field it
-  predates — a card has lost its `checks` this way — but it still cannot *write* one.
+  predates (2026-07-14, AIR-2915 lost its `checks` this way), but it still cannot *write* one.
 - **`hermes-gateway-engineer.service` takes ~3 minutes to stop** — it drains in-flight agent
   sessions. `systemctl --user restart` will look hung; it isn't. Be patient, and never kill it by
   command-line pattern.
 - **The dispatcher's cycle cap counts `ext.work.dispatches`, not `ext.work.attempts`** — two
   different counters. Anything that "resets" a stuck card must clear both, or the dispatcher
-  re-blocks it on the very next tick.
+  re-blocks it on the very next tick (this is what made the UI's Retry button a placebo).
+- **UI prefs, the worklog draft included, live on the server (`/api/prefs`), not in the browser.** A headless browser driven against the live UI on :8747 writes into Jan's real draft; test a click-through on a copy, or remove what the run added.
+- **`Card`'s `extra="allow"` does not reach NESTED models.** A process predating `Attachment.file`
+  parses a card's attachments with the old nested class and writes them back without `file`, which
+  turns a stored file into a dead link. `Attachment` and `AttachmentFile` now allow extras too; any
+  new nested model on `Card` needs the same, and every long-lived server must restart before the
+  first file is uploaded.
+- **`RecordingBackend`'s inner is a `RoutingBackend` whenever a routes file is configured — the live
+  server's case.** A check `isinstance(self._inner, AugmentingBackend)` is false there and silently
+  disables whatever it guards: `force` on `move_card` was dropped this way. Accept
+  `AugmentingBackend | RoutingBackend`; `list_work` still has the narrow check.

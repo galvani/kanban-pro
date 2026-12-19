@@ -65,7 +65,7 @@ from kanban_pro.ports import Conflict, KanbanBackend, NotFound
 
 from .actor_policy import unwrap
 
-__all__ = ["OUTCOMES", "OUTCOME_LANES_EXT_KEY", "finish_card"]
+__all__ = ["OUTCOMES", "OUTCOME_LANES_EXT_KEY", "ROLE_LANES_EXT_KEY", "finish_card"]
 
 #: What a worker may say happened. There is no "I moved it somewhere" — the lane is derived.
 OUTCOMES = ("handoff", "continue", "done", "blocked", "question")
@@ -73,6 +73,11 @@ OUTCOMES = ("handoff", "continue", "done", "blocked", "question")
 #: Board-level override of the outcome→lane map, for a board whose lanes are not named the
 #: conventional way. Lives in `board.ext` beside the other policy keys (check gate, auto-clear).
 OUTCOME_LANES_EXT_KEY = "kanban_pro.outcome_lanes"
+
+#: Board-level `{role: column_name}`: the lane a `handoff` to that role lands in, for a board that
+#: dispatches a role from somewhere other than the handoff lane. A role not listed lands where
+#: the outcome map says (`ready` by default).
+ROLE_LANES_EXT_KEY = "kanban_pro.role_lanes"
 
 #: The conventional mapping. `question` shares `blocked` on purpose: to the board they are the same
 #: state (work stopped, a human owes an answer); what differs is the reason text on the flag.
@@ -98,9 +103,10 @@ def _required_sections(card: Card) -> list[str]:
     A required section that `record_work_report` does not accept is an UNSATISFIABLE
     contract, and left unchecked it reads as the worker's failure: the gate says "missing:
     reproduction", the worker files it, the write is refused as an unknown section, and the
-    card blocks forever on something nobody could have supplied. The mismatch is named
-    here, pointing at whoever stamped the contract rather than at whoever is trying to
-    finish. `blocked`/`question` do not consult the contract, so a card with a
+    card blocks forever on something nobody could have supplied. That happened twice —
+    `estimate` (2026-08-17) and `reproduction` (2026-08-19, six airstop cards) — so the
+    mismatch is named here, pointing at whoever stamped the contract rather than at whoever
+    is trying to finish. `blocked`/`question` do not consult the contract, so a card with a
     bad one can still be flagged rather than becoming unfinishable.
     """
     work = card.ext.get(WORK_EXT_KEY)
@@ -123,6 +129,16 @@ def _outcome_lane(board_ext: Mapping[str, Any] | None, outcome: str) -> str:
         if isinstance(lane, str) and lane.strip():
             return lane.strip()
     return DEFAULT_OUTCOME_LANES[outcome]
+
+
+def _handoff_lane(board_ext: Mapping[str, Any] | None, next_role: str) -> str:
+    declared = (board_ext or {}).get(ROLE_LANES_EXT_KEY)
+    if isinstance(declared, Mapping):
+        for key in (next_role.strip(), bare_role(next_role)):
+            lane = declared.get(key)
+            if isinstance(lane, str) and lane.strip():
+                return lane.strip()
+    return _outcome_lane(board_ext, "handoff")
 
 
 def _column_by_name(columns: Sequence[Column], name: str) -> Column:
@@ -179,6 +195,8 @@ async def finish_card(
     checks: Sequence[Mapping[str, Any]] = (),
     next_role: str | None = None,
     reason: str | None = None,
+    kind: str | None = None,
+    for_actor: str | None = None,
     idempotency_key: str | None = None,
 ) -> Card:
     """End a worker's turn on a card: report + check results + routing, validated as one unit."""
@@ -242,10 +260,22 @@ async def finish_card(
         if not report:
             raise Conflict(
                 "outcome 'continue' needs a report entry passed in THIS call's `report` argument "
-                '(e.g. report={"findings": [{"id": "run-N", "text": "..."}]}). Entries '
+                "(e.g. report={\"findings\": [{\"id\": \"run-N\", \"text\": \"...\"}]}). Entries "
                 "recorded earlier with record_work_report do not count here: a run that ends with "
                 "nothing in its finish call is indistinguishable from the self-loop this refuses."
             )
+
+    if kind is not None and outcome not in ("blocked", "question"):
+        raise Conflict(
+            f"kind is meaningless for outcome {outcome!r} — it labels the flag that 'blocked' and "
+            "'question' raise"
+        )
+
+    if for_actor is not None and outcome not in ("blocked", "question"):
+        raise Conflict(
+            f"for_actor is meaningless for outcome {outcome!r} — it addresses the flag that "
+            "'blocked' and 'question' raise"
+        )
 
     if outcome in ("blocked", "question") and not (reason or "").strip():
         raise Conflict(
@@ -327,7 +357,12 @@ async def finish_card(
 
     columns = await backend.list_columns(board_id)
     board = await backend.get_board(board_id)
-    target = _column_by_name(columns, _outcome_lane(board.ext, outcome))
+    lane = (
+        _handoff_lane(board.ext, next_role or "")
+        if outcome == "handoff"
+        else _outcome_lane(board.ext, outcome)
+    )
+    target = _column_by_name(columns, lane)
     if placement.column_id != target.id:
         # `blocked`/`question` are the escape hatch — a worker that cannot finish must always be
         # able to park and ask, so the parking move is forced (and, per invariant 6, recorded as
@@ -351,7 +386,13 @@ async def finish_card(
         # Raised AFTER the move: the board refuses a blocking flag on a card resting in an
         # auto-clear lane, so flagging first would either fail or strand the card behind a flag
         # nothing clears.
-        updated = await rec.raise_attention(card_id, (reason or "").strip(), severity="block")
+        updated = await rec.raise_attention(
+            card_id,
+            (reason or "").strip(),
+            for_actor=for_actor,
+            severity="block",
+            kind=kind or "work",
+        )
 
     if rec and rec.claims is not None:
         await rec.release_claim(card_id)

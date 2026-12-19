@@ -71,7 +71,12 @@ class CoreBackend(KanbanBackend, Protocol):
 
     # --- attention: the routable "a human has to decide this" flag ---
     async def raise_attention(
-        self, card_id: str, reason: str, for_actor: str | None = None, severity: str = "block"
+        self,
+        card_id: str,
+        reason: str,
+        for_actor: str | None = None,
+        severity: str = "block",
+        kind: str = "work",
     ) -> Card: ...
     async def clear_attention(self, card_id: str, resolution: str | None = None) -> Card: ...
 

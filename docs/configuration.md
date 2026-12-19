@@ -21,10 +21,31 @@ Every setting has a flag, an env var, or both. Flags win over env vars.
 | Who is writing | `--actor <kind:name>` | `KANBAN_PRO_ACTOR` | none — **required for writes** |
 | Where the board lives | — | `KANBAN_PRO_DB` | `~/.local/share/kanban-pro/kanban.db` |
 | API keys (HTTP only) | `--keys [file]` | `KANBAN_PRO_KEYS` | off — no authentication |
+| Where the board UI answers | — | `KANBAN_PRO_UI_URL` | unset — cards carry no link |
+| Largest file attachment | — | `KANBAN_PRO_ATTACHMENT_MAX_BYTES` | 26214400 (25 MiB) |
+| Longest text `read_attachment` returns | — | `KANBAN_PRO_ATTACHMENT_TEXT_MAX` | 100000 characters |
+| Where `add_attachment(file_path=…)` may read | — | `KANBAN_PRO_ATTACHMENT_ROOTS` | unset — off; `:`-separated dirs |
 | Boards this connection may reach | `--board` / `--board-ro` | — | all of them |
 
 `~/.local/share` follows `XDG_DATA_HOME`, and `~/.config` follows `XDG_CONFIG_HOME`, if
 you set them.
+
+### The link a card carries
+
+`KANBAN_PRO_UI_URL` is the origin the board UI answers on, scheme and port included:
+
+```
+KANBAN_PRO_UI_URL=https://board.example:8747
+```
+
+Set it, and every card leaving the server carries `ext["kanban_pro.url"]` — the UI's own
+route for that card, on the board it was read from. Leave it unset and nothing is stamped.
+
+It exists so that nobody downstream has to compose one. The UI keeps its state in the
+URL's **hash** (`#board=…&card=…`), which is not the shape an agent guesses; the shape it
+guesses is a REST path, and a REST path 404s. Hand it the answer and there is nothing to
+guess. The value is derived on the way out and stripped on the way in, so a card copied
+from another card never carries one server's hostname into the store.
 
 ### Profiles — which backend the board lives in
 
@@ -53,6 +74,7 @@ setting.
 
 ```bash
 uv run kanban-pro-mcp --actor agent:claude-code
+uv run kanban-pro-ui  --actor human:jan
 ```
 
 The convention is `kind:name` — `agent:claude-code`, `agent:hermes-engineer`,
@@ -145,6 +167,30 @@ names, and that board refuses them from every caller — an unconfined key inclu
 property of the board, not of any key, so it lives beside the board's other settings
 (`update_board`), not in the keyfile.
 
+**The projects registry closes a board to agents.** A board is open to a non-human actor only
+while an active project in the registry (`$KANBAN_PROJECTS_REGISTRY`, default
+`~/.agents/data/projects.json`) names it by its `name` or `jira_key`. A suspended, retired or
+unregistered board refuses every agent write and drops out of the agent's `list_work`; a
+`human:*` actor may still write there. The registry is read on every call, so
+`verde project suspend <name>` takes effect without a restart, and an unreadable registry
+closes every board rather than opening them.
+
+**`@projects` — the boards active projects name.** In `read`, `write` or `allow`, the entry
+`@projects` stands for every board an active registry project names, resolved on every call.
+A key with `read = ["@projects"]` and `allow = { "@projects" = [...] }` reaches a new
+project's board the moment its registry row is active and loses it when the project is
+suspended or retired; nothing in the ring changes and nothing restarts. Named boards beside
+it keep their own grants.
+
+```toml
+[keys.builder-coder]
+token = "kp_…"
+actor = "verde:builder-coder"
+write = []
+read  = ["@projects", "verde", "signals"]
+allow = { "@projects" = ["add_comment", "claim_card", "move_card", "update_card"] }
+```
+
 Generate a key rather than inventing one — the stanza is printed, never written, because
 the file is yours and holds other secrets:
 
@@ -157,9 +203,22 @@ Then start either surface with `--keys` (the path is optional; it defaults to
 
 ```bash
 uv run kanban-pro-mcp --http --keys          # one server, every agent
+uv run kanban-pro-ui --keys
 ```
 
-Clients send `Authorization: Bearer kp_…`.
+Clients send `Authorization: Bearer kp_…`. The browser cannot set a header on a page
+navigation, so it presents its key once in the URL and the server parks it in an HttpOnly
+cookie, then redirects to drop it from the address bar, the history and any referrer:
+
+```
+http://127.0.0.1:8747/?key=kp_…      → 303 to /, key parked in a cookie
+```
+
+That is a way of *presenting* the key, not an exemption — `/?key=` with an unknown key is
+`401` like anything else. One caveat worth knowing: the key appears once in the server's own
+access log line for that request. That log is readable by the same uid as the keyfile, so it
+gives away nothing the keyfile does not, but avoid pasting a `?key=` URL anywhere it will be
+recorded by something else.
 
 **All of this is optional, and off unless you pass `--keys`.** Without it there is no
 authentication and `--actor`/`--board` apply to the whole process, exactly as before. `--keys`
@@ -177,6 +236,27 @@ nowhere in effect).
 > real failure: a harness configured with the wrong actor, an agent reaching a board that is
 > none of its business, and an open write port on a host where anything can dial localhost.
 > Real isolation needs a uid per agent or `SO_PEERCRED` on a unix socket.
+
+### Tool surfaces — what a client is shown
+
+One keyed HTTP server serves three surfaces, each at its own path, from the same process and
+the same store:
+
+| path | surface | tools | instructions |
+|---|---|---|---|
+| `/mcp` | `full` | every tool | the full rules |
+| `/mcp-lite` | `worker` | the card loop: read, comment, move, claim, check, report, finish, attention, waits, the feed, board reads | the rules a card worker can break, a fraction of the full text |
+| `/mcp-planner` | `planner` | the worker set plus `create_card`, `declare_checks`, `add_relation` | the worker text plus how to mint and contract a child card |
+
+A surface narrows what a client is **shown** — fewer tool schemas and a shorter
+`initialize` text on every request — and nothing else. What a key may **do** is its grant:
+a worker key that dials `/mcp` sees every tool and is refused the ones outside its `read` /
+`allow`, and a key that dials `/mcp-planner` without a `create_card` grant is refused it
+there too. Pick the path for the context budget; write the grant for the permission.
+
+Over stdio one process serves one surface: `--surface worker|planner|full`, or the
+`kanban-pro-mcp-lite` entrypoint for `worker`. `--http` refuses `--surface worker|planner`,
+because it serves all three.
 
 ### Board scope — confining a connection to its own boards
 
@@ -225,7 +305,7 @@ appending `card.created` for an issue born since the last pass and `card.updated
 other change (a comment bumps `updated` too), with `column_id` and `assignees` on the event.
 Watermarks persist in `poll-<profile>.json` beside the store, so a restart resumes where
 it stopped; a first pass looks back one minute, never at history. One process polls, so
-each remote change is logged once — a stdio server never polls. It does not
+each remote change is logged once — a stdio server or the UI never polls. It does not
 declare the `comments` capability toward Jira, so `add_comment` on a routed card polyfills
 into kanban-pro's own store, merged back into `list_comments` in time order and tagged
 `ext.origin: "jira"` so the two streams stay distinguishable. A route whose `writes` names
@@ -345,8 +425,7 @@ update_board("ops", {"ext": {
 }})
 ```
 
-The label is what a reader sees instead of "needs you", and the server enforces what it
-says: on a
+The UI shows the label instead of "needs you", and the server enforces what it says: on a
 card resting in a gate column, `clear_attention` and `answer_work_report_question` are refused
 for any actor that is not `human:*`, and a gate-named check is recorded by nobody else either.
 An ask that waits on a person is closed by that person. The one exception is an actor named
@@ -388,7 +467,7 @@ Two consequences worth knowing before you list a lane:
 ## 4. WIP limits
 
 A WIP limit lives **on the column**, not in the board's state machine. Set it with
-`update_column`, and every subsequent move into a full column is rejected:
+`update_column` (or in the UI), and every subsequent move into a full column is rejected:
 
 ```
 agent> move_card PRO-12 → doing
@@ -437,8 +516,8 @@ An edit emits a `board.updated` event. A **new** board is usually seeded with a 
 map rather than built edge-by-edge: `init_board(board_id, name?, preset=…)` materialises
 columns + a matching map together (built as one unit, so they can't dangle). Presets:
 `blank` (no columns, free-roam), `simple-kanban` (todo/doing/done), `docs`
-(todo/ready/running/done, no review gate), `agent-lifecycle` (the Hermes swarm lanes —
-`triage/ready/running/blocked/review/…`, the shape the shared board runs today). To
+(todo/ready/running/done, no review gate). A verde project board is not a preset: it is
+created whole by `verde boards mint <project> --apply` from verde's standard flow. To
 onboard by IMPORT instead (from Hermes or another store), use the `kanban-pro-migrate`
 CLI, not `init_board`.
 
@@ -576,6 +655,8 @@ The intended shape of an escalation:
 await record_work_report(card_id, "questions", {          # the content, resolvable
     "id": "q1", "status": "open",
     "text": "Ticket says 'cache it' — per-request or per-user? Affects the schema.",
+    "context": "The cache key decides the table layout, so the build waits on it.",
+    "options": [{"label": "per-user", "then": "keyed on the session id; the build starts"}],
 })
 await raise_attention(card_id, "blocked on q1 (cache scope)", "agent:architect")
 # ... the architect's listener wakes on attention.raised, answers, clears the flag:
@@ -641,6 +722,9 @@ uv run kanban-pro-mcp --print-config claude --url http://127.0.0.1:8775/mcp --ke
 #   --header 'Authorization: Bearer ${CLAUDE_KANBAN_TOKEN}'
 ```
 
+A card worker registers `/mcp-lite` (a spec-writer `/mcp-planner`) instead; see
+§ "Tool surfaces".
+
 The harness expands the variable from its own environment at connect time; launch it with
 the token present (`keys-pro run --as claude -- claude`). A missing variable is a named
 warning and a 401, never a silent fallback.
@@ -657,7 +741,21 @@ claude mcp add kanban-pro -s user -- \
 Several harnesses may register either shape; over stdio each spawns its own process under
 its own actor, and they share the store.
 
-## 9. Where your data lives
+## 9. The web UI
+
+Optional, on-demand, never auto-started:
+
+```bash
+uv run kanban-pro-ui --actor human:jan     # → http://localhost:8747
+```
+
+It takes one snapshot and then streams SSE deltas — no browser polling. The stream
+self-heals: if the server restarts or the laptop sleeps, the page reconnects with backoff
+and refreshes to catch what it missed.
+
+---
+
+## 10. Where your data lives
 
 On the `default` profile kanban-pro *is* the board, so this is simple: everything is in
 `kanban.db`.

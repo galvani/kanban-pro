@@ -39,7 +39,7 @@ couldn't drop a card onto a state the machine allows. Fixing that only made sens
 we admitted the transitions — not the lanes — are the real structure. This rename makes
 the code and docs say what the thing actually is.
 
-The word "kanban" is **kept for the product name** — the shared, observable,
+The word "kanban" is **kept for the UI and the product name** — the shared, observable,
 intervenable board is a genuine kanban property and worth the word. What changes is the
 *engine* vocabulary: `flow` → `state machine`.
 
@@ -79,7 +79,7 @@ comments. Pure local rename. The bulk of the hits.
 - `Board.flow` field (`domain/__init__.py:263`) → serialized to DB + `/api/boards/{id}`.
 - `ext["kanban_pro.flow"]` inline key (stored on cards).
 - `TransitionInfo.resolved_scheme` / `source: "flow"|"free-roam"` string values —
-  consumed by kanban-dispatcher's `models.py`.
+  consumed by `board.html` and by kanban-dispatcher's `models.py`.
 
 **Tier C — public MCP tool names (breaking across the ecosystem).** `list_flows`,
 `set_flow`, `clear_flow` (`list_transitions`/`set_transitions` don't contain "flow"). The

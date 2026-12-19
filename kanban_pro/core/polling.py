@@ -133,11 +133,8 @@ async def run_poller(
     after each pass. One process runs this — the keyed daemon — so the change-log carries
     each remote change once. A pass that raises is logged and the next one runs on time.
     """
-    pollable = [
-        r
-        for r in routes
-        if r.poll_minutes > 0 and isinstance(getattr(r.backend, "adapter", r.backend), PollsChanges)
-    ]
+    pollable = [r for r in routes if r.poll_minutes > 0
+                and isinstance(getattr(r.backend, "adapter", r.backend), PollsChanges)]
     if not pollable:
         return
     state = load_state(state_path)
@@ -150,11 +147,8 @@ async def run_poller(
             try:
                 appended = await poll_once(ready, changelog, state)
                 save_state(state_path, state)
-                logger.info(
-                    "poller: %d event(s) from %s",
-                    appended,
-                    ", ".join(sorted(b for r in ready for b in r.boards)),
-                )
+                logger.info("poller: %d event(s) from %s",
+                            appended, ", ".join(sorted(b for r in ready for b in r.boards)))
             except Exception:  # noqa: BLE001 — the next pass is the retry
                 logger.exception("poller: pass failed")
             for r in ready:

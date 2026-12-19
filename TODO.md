@@ -51,8 +51,10 @@ The core rework SHIPPED on branch `flow-in-db` (see JOURNAL 2026-07-10 +
 - [ ] **CLI** (`kanban_pro/cli/`) — the last unbuilt PRIMARY interface. Same ops as
   subcommands for shell-first harnesses (Codex/Claude Code shelling out) and humans.
   SPEC and AGENTS both describe it as if it exists; it does not.
-- [ ] **HTTP/REST** — the canonical one-route-per-op surface plus `GET /capabilities`.
-  There is no `app.py`; entry points live in `pyproject.toml`.
+- [ ] **HTTP/REST** — `api/` today serves the web UI (snapshot, SSE, card detail, move,
+  comment, answer-question, retry). The full canonical one-route-per-op surface plus
+  `GET /capabilities` is still open. There is no `app.py`; entry points live in
+  `pyproject.toml`.
 - [ ] Keep every interface thin over `core/` — no drift, no adapter called directly.
 
 ## Events — the unfinished half of decision 9
@@ -183,6 +185,8 @@ machines, the full resolution chain, transition enforcement, audited `force`,
   destructive ops always logged. Seeded in `mcp/` (stderr, taxonomy-coded warnings).
   Decide: JSON lines? rotation? Does it correlate with the change-log — one event, two
   sinks?
+- [ ] **Richer UI — remaining.** The page is a single self-contained `board.html` (no
+  build, no SDK). Revisit a React/shadcn host only if it stops scaling.
 
 ## Cutover (this machine)
 

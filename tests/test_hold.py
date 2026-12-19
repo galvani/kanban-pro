@@ -21,6 +21,7 @@ from kanban_pro.core.protected import HOLD_EXT_KEY
 from kanban_pro.core.work_report import answer_work_report_question, record_work_report
 from kanban_pro.domain import Board, Card, CardPatch, Column, ColumnCategory, Placement
 from kanban_pro.ports import Conflict
+from tests.asks import ASK
 
 LANES = [
     ("ready", ColumnCategory.UNSTARTED),
@@ -268,7 +269,7 @@ def test_answering_with_hold_roles_writes_the_hold() -> None:
         agent = _stack("agent:verde")
         card = await _seed(agent, hold=None)
         await record_work_report(
-            agent, card.id, "questions", {"id": "q3", "text": "keep the review round?"}
+            agent, card.id, "questions", {"id": "q3", "text": "keep the review round?", **ASK}
         )
 
         after = await answer_work_report_question(
@@ -297,7 +298,7 @@ def test_answering_without_hold_roles_writes_no_hold() -> None:
     async def go() -> None:
         agent = _stack("agent:verde")
         card = await _seed(agent, hold=None)
-        await record_work_report(agent, card.id, "questions", {"id": "q1", "text": "?"})
+        await record_work_report(agent, card.id, "questions", {"id": "q1", "text": "?", **ASK})
         after = await answer_work_report_question(agent, card.id, "q1", "yes")
         assert HOLD_EXT_KEY not in after.ext
 

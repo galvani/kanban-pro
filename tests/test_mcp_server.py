@@ -21,6 +21,7 @@ from kanban_pro.core.protected import internal_write
 from kanban_pro.core.work_report import WORK_REPORT_VERSION
 from kanban_pro.domain import Board, Card, CardPatch, CheckStatus, Column, Comment, Placement
 from kanban_pro.ports import Capability
+from tests.asks import ASK, ASK_CONTEXT
 
 
 @pytest.fixture(autouse=True)
@@ -55,6 +56,7 @@ def test_tools_registered_match_methods_doc() -> None:
         "declare_checks", "record_check_result", "retract_check",
         "record_work_report", "answer_work_report_question", "finish_card",
         "add_placement", "copy_card", "remove_placement",
+        "add_attachment", "remove_attachment", "read_attachment",
         # `archive_stale` added 2026-08-27: a board only grows, and one crossed the 1 MiB
         # SSE ceiling and stopped being listable. See kanban_pro/core/retention.py.
         "archive_card", "archive_stale", "unarchive_card", "delete_card",
@@ -62,73 +64,12 @@ def test_tools_registered_match_methods_doc() -> None:
         "list_relations", "add_relation", "delete_relation",
         "list_changes", "list_transitions", "list_flows",
         "set_flow", "set_transitions", "set_route", "clear_flow", "init_board",
-        "set_check_gate", "list_work", "claim_card", "heartbeat_claim", "release_claim",
+        "set_check_gate", "set_board_instructions", "list_work", "claim_card",
+        "heartbeat_claim", "release_claim",
         "raise_attention", "clear_attention", "wait_changes", "capabilities",
+        "add_wait", "cancel_wait", "mark_wait_met", "resolve_wait", "list_open_waits",
     }  # fmt: skip
     assert tools == expected
-
-
-def test_surfaces_trim_and_restore() -> None:
-    """`--surface worker` trims the live instance to the worker tool set + worker instructions;
-    `full` restores the exact original Tool objects (identity preserved at the manager level, so
-    a re-listed tool keeps its imported schema — nothing re-derived). Self-restoring."""
-    original = dict(kmcp.mcp._tool_manager._tools)  # name -> underlying Tool, import-time
-    try:
-        kmcp._apply_surface("worker")
-        assert set(kmcp.mcp._tool_manager._tools) == kmcp.WORKER_TOOLS
-        assert kmcp.WORKER_TOOLS < set(original)  # a real trim, not a re-label
-        assert {t.name for t in asyncio.run(kmcp.mcp.list_tools())} == kmcp.WORKER_TOOLS
-        assert kmcp.mcp.instructions == kmcp.WORKER_INSTRUCTIONS
-
-        kmcp._apply_surface("full")
-        restored = dict(kmcp.mcp._tool_manager._tools)
-        assert set(restored) == set(original)
-        assert all(restored[n] is original[n] for n in original)  # same objects, not re-derived
-        assert {t.name for t in asyncio.run(kmcp.mcp.list_tools())} == set(original)
-        assert kmcp.mcp.instructions == kmcp.INSTRUCTIONS
-    finally:
-        kmcp._apply_surface("full")
-
-
-def test_planner_surface_is_worker_plus_minting() -> None:
-    """`--surface planner` is the worker loop plus exactly what a spec-writer needs to mint a
-    child card and write its verification contract — nothing that edits boards, columns or
-    flows, and no check RESULTS beyond what a worker already records."""
-    original = dict(kmcp.mcp._tool_manager._tools)
-    assert kmcp.PLANNER_TOOLS == kmcp.WORKER_TOOLS | {
-        "create_card",
-        "declare_checks",
-        "add_relation",
-    }
-    assert kmcp.PLANNER_TOOLS < set(original)
-    assert not kmcp.PLANNER_TOOLS & {
-        "create_board", "update_board", "delete_board", "create_column", "update_column",
-        "delete_column", "set_flow", "set_transitions", "set_route", "clear_flow",
-        "init_board", "set_check_gate", "delete_card", "retract_check",
-    }  # fmt: skip
-    try:
-        kmcp._apply_surface("planner")
-        assert set(kmcp.mcp._tool_manager._tools) == kmcp.PLANNER_TOOLS
-        assert {t.name for t in asyncio.run(kmcp.mcp.list_tools())} == kmcp.PLANNER_TOOLS
-        assert kmcp.mcp.instructions == kmcp.PLANNER_INSTRUCTIONS
-        assert "declare_checks" in kmcp.PLANNER_INSTRUCTIONS
-    finally:
-        kmcp._apply_surface("full")
-
-
-def test_surface_switching_is_idempotent_across_all_three() -> None:
-    """full -> planner -> worker -> full ends with the exact import-time objects: each surface is
-    rebuilt from the snapshot, never from the previous surface, so order cannot leak tools."""
-    original = dict(kmcp.mcp._tool_manager._tools)
-    try:
-        for name in ("planner", "worker", "planner", "full"):
-            kmcp._apply_surface(name)
-            expected = kmcp.SURFACES[name].tools or set(original)
-            assert set(kmcp.mcp._tool_manager._tools) == set(expected)
-            assert kmcp.mcp.instructions == kmcp.SURFACES[name].instructions
-        assert all(kmcp.mcp._tool_manager._tools[n] is original[n] for n in original)
-    finally:
-        kmcp._apply_surface("full")
 
 
 def test_print_config_carries_the_planner_surface(capsys: pytest.CaptureFixture[str]) -> None:
@@ -284,7 +225,7 @@ async def _record_work_report_updates_current_state_and_changelog() -> None:
     await kmcp.record_work_report(
         card.id,
         "questions",
-        {"id": "q1", "text": "Which database?", "status": "open"},
+        {"id": "q1", "text": "Which database?", "status": "open", **ASK},
         idempotency_key="prep:q1",
     )
     await kmcp.record_work_report(
@@ -297,6 +238,7 @@ async def _record_work_report_updates_current_state_and_changelog() -> None:
         {
             "id": "q1",
             "text": "Which database?",
+            **ASK,
             "status": "answered",
             "answer": "Postgres",
         }
@@ -377,7 +319,7 @@ async def _checks_gate_survives_the_mcp_surface() -> None:
     _, card = await _make_board_with_card()
     await kmcp.declare_checks(card.id, [{"key": "browser-verify", "text": "render the page"}])
 
-    # the substitution: record a cheaper, greener check instead of the one that was asked for
+    # the AIR-2915 move: record a cheaper, greener check instead of the one that was asked for
     with pytest.raises(ToolError, match="ssr-render"):
         await kmcp.record_check_result(card.id, "ssr-render", "passed", "curl -> HTTP 200")
 
@@ -404,7 +346,7 @@ async def _answer_work_report_question_mirrors_comment() -> None:
     await kmcp.record_work_report(
         card.id,
         "questions",
-        {"id": "q2", "text": "Which slug?", "status": "open"},
+        {"id": "q2", "text": "Which slug?", "status": "open", **ASK},
     )
     await kmcp.answer_work_report_question(card.id, "q2", "Use the existing estimate slug.")
     updated = await kmcp.get_card(card.id)
@@ -434,7 +376,7 @@ async def _record_work_report_question_options_accept_both_shapes() -> None:
     await kmcp.record_work_report(
         card.id,
         "questions",
-        {"id": "q1", "text": "Which way?", "status": "open", "options": options},
+        {"id": "q1", "text": "Which way?", "status": "open", **ASK_CONTEXT, "options": options},
     )
     (question,) = (await kmcp.get_card(card.id)).ext["work_report"]["questions"]
     assert question["options"] == options  # exact round trip — no coercion either direction
@@ -596,10 +538,13 @@ async def _init_board_guard() -> None:
     board = await kmcp.init_board("b-flow", preset="simple-kanban")
     assert {c.name for c in board.columns} == {"todo", "doing", "done"}
     assert board.flow is not None and board.flow.transitions  # preset wired a flow
-    # a second init on the same id must REFUSE — create_board upserts, so without the
-    # guard this would silently overwrite the board's columns/flow and orphan its cards.
+    # a second init on the same id must REFUSE: the store writes a board whole, so this would
+    # overwrite its columns/flow and orphan its cards.
     with pytest.raises(ToolError, match="already exists"):
         await kmcp.init_board("b-flow", preset="blank")
+    # create_board writes a board whole, so an existing id is refused there too.
+    with pytest.raises(ToolError, match="already exists"):
+        await kmcp.create_board(Board(id="b-flow", name="again"))
 
 
 async def _update_card_refuses_to_clobber_the_report() -> None:
@@ -652,11 +597,12 @@ def test_http_accepts_the_actor_from_the_environment(monkeypatch: pytest.MonkeyP
     monkeypatch.setenv("KANBAN_PRO_ACTOR", "agent:verde")
     monkeypatch.setattr("sys.argv", ["kanban-pro-mcp", "--http", "--port", "0"])
     # Stop before actually binding: we are testing the guard, not uvicorn.
-    ran: dict[str, str] = {}
-    monkeypatch.setattr(kmcp.mcp, "run", lambda transport="stdio": ran.update(t=transport))
+    served: list[object] = []
+    monkeypatch.setattr(kmcp, "_listen", lambda host, port: None)
+    monkeypatch.setattr("uvicorn.Server.run", lambda self, sockets=None: served.append(sockets))
 
     kmcp.main()
-    assert ran == {"t": "streamable-http"}
+    assert served == [[None]]
 
 
 async def _add_comment_accepts_flat_fields_and_the_wrapped_form() -> None:
@@ -727,7 +673,8 @@ def test_board_ro_alone_is_read_only_not_unconfined(monkeypatch: pytest.MonkeyPa
         "configure",
         lambda *a, **k: seen.update(write=a[3], read=a[4], allow=k.get("allow")),
     )
-    monkeypatch.setattr(kmcp.mcp, "run", lambda transport="stdio": None)
+    monkeypatch.setattr(kmcp, "_listen", lambda host, port: None)
+    monkeypatch.setattr("uvicorn.Server.run", lambda self, sockets=None: None)
     monkeypatch.setattr(
         "sys.argv",
         [
@@ -791,6 +738,8 @@ def test_several_bind_addresses_become_several_sockets(monkeypatch: pytest.Monke
     assert "127.0.0.1:8775" in allowed
     assert "172.28.12.1:8775" in allowed
     assert "host.docker.internal:8775" in allowed
+    for name in ("worker", "planner"):
+        assert kmcp.surface_server(name).settings.transport_security.allowed_hosts == allowed
 
 
 def test_a_bind_address_that_is_taken_says_so_and_stops() -> None:
@@ -838,3 +787,55 @@ async def _last_comment_rides_the_listing() -> None:
 
 def test_last_comment_rides_the_listing() -> None:
     asyncio.run(_last_comment_rides_the_listing())
+
+
+async def _list_changes_card_filter() -> None:
+    board, card = await _make_board_with_card()
+    other = await kmcp.create_card(
+        Card(
+            title="Other",
+            placements=[Placement(board_id=board.id, column_id=board.columns[0].id)],
+        )
+    )
+    await kmcp.add_comment(card.id, "mine", author="agent:test")
+    await kmcp.add_comment(other.id, "theirs", author="agent:test")
+    await kmcp.move_card(card.id, board.id, board.columns[0].id, 3)
+    events = await kmcp.list_changes(since=0, card_id=card.id)
+    assert [e.kind for e in events] == ["card.created", "comment.added", "card.moved"]
+    assert all(card.id in (e.entity_id, e.data.get("card_id")) for e in events)
+    assert await kmcp.list_changes(since=events[-1].seq, card_id=card.id) == []
+
+
+def test_list_changes_card_filter() -> None:
+    asyncio.run(_list_changes_card_filter())
+
+
+async def _list_flows_board_filter() -> None:
+    flowed = await kmcp.create_board(
+        Board(name="Flowed", columns=[Column(name="todo"), Column(name="done")])
+    )
+    free = await kmcp.create_board(Board(name="Free", columns=[Column(name="todo")]))
+    todo, done = flowed.columns[0].id, flowed.columns[1].id
+    await kmcp.set_flow(flowed.id, {todo: [done]})
+
+    everything = await kmcp.list_flows()
+    assert {flowed.id, free.id} <= set(everything["boards"])
+
+    one = await kmcp.list_flows(board_id=flowed.id)
+    assert one["boards"] == {flowed.id: {"transitions": {todo: [done]}, "routes": {}}}
+    assert {k: v for k, v in one.items() if k != "boards"} == {
+        k: v for k, v in everything.items() if k != "boards"
+    }
+    assert (await kmcp.list_flows(board_id=free.id))["boards"] == {free.id: None}
+    with pytest.raises(ToolError, match=r"^not_found: "):
+        await kmcp.list_flows(board_id="no-such-board")
+
+
+def test_list_flows_board_filter() -> None:
+    asyncio.run(_list_flows_board_filter())
+
+
+def test_list_flows_board_id_is_optional_in_the_schema() -> None:
+    tool = next(t for t in asyncio.run(kmcp.mcp.list_tools()) if t.name == "list_flows")
+    assert "board_id" in tool.inputSchema["properties"]
+    assert "board_id" not in tool.inputSchema.get("required", [])

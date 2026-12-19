@@ -23,7 +23,7 @@ that must stay visible — archiving it would hide the problem rather than solve
 the opposite of what a board is for.
 
 `BACKLOG` IS DELIBERATELY NOT IN THE DEFAULT SET, and it is the trap here. It reads like
-"untriaged", but the agent-lifecycle preset also maps `staging` to it — a card that has
+"untriaged", but a swarm board also maps `staging` to it — a card that has
 MERGED and is waiting to be deployed. Sweeping the category wholesale would quietly archive
 shipped work awaiting release. A caller that wants backlog lanes swept must name the
 categories itself, having decided what its own board means by them.

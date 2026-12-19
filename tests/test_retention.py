@@ -91,7 +91,7 @@ def test_a_caller_cannot_opt_into_sweeping_live_lanes():
 
 
 def test_staging_is_not_swept_by_default_even_though_it_is_backlog():
-    """THE TRAP. The agent-lifecycle preset maps `staging` to BACKLOG, but a card in staging
+    """THE TRAP. A swarm board maps `staging` to BACKLOG, but a card in staging
     has MERGED and is waiting to be deployed. Sweeping the category wholesale would quietly
     archive shipped work."""
     assert _swept([_card("shipped", "b:staging", age_days=400)]) == []
@@ -160,7 +160,7 @@ def _tracking(cid, status):
 
 
 def test_a_triage_card_whose_ticket_is_still_open_is_spared():
-    """The sweep archived a live tracking card out of `triage` while the
+    """2026-09-03: the sweep archived the AIR-2609 tracking card out of `triage` while the
     ticket was In Progress and its MR open. An untouched card in `triage` is only "never
     triaged" when nothing outside the board says it is live."""
     assert _swept([_tracking("live", "In Progress"), _tracking("todo", "To Do")]) == []

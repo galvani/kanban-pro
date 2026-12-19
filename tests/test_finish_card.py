@@ -15,7 +15,7 @@ import pytest
 from kanban_pro.adapters.memory import MemoryBackend
 from kanban_pro.core import AugmentingBackend, ChangeLog, ClaimStore, RecordingBackend
 from kanban_pro.core.checks import declare_checks
-from kanban_pro.core.finish import OUTCOME_LANES_EXT_KEY, finish_card
+from kanban_pro.core.finish import OUTCOME_LANES_EXT_KEY, ROLE_LANES_EXT_KEY, finish_card
 from kanban_pro.domain import (
     Board,
     Card,
@@ -127,14 +127,14 @@ def test_continue_requeues_the_same_role_and_says_why() -> None:
             be,
             card.id,
             "continue",
-            reason="run 1 of 8: the cms is restored; run 2 restores the shop",
+            reason="run 1 of 8: strapi restored; run 2 restores airstop",
             report={"findings": ["restore took 32 s"]},
         )
 
         assert out.assignees == ["builder-architect"]
         assert _lane(board, out) == "ready"
         bodies = [c.body for c in await be.list_comments(card.id)]
-        assert bodies == ["run 1 of 8: the cms is restored; run 2 restores the shop"]
+        assert bodies == ["run 1 of 8: strapi restored; run 2 restores airstop"]
         assert be.claims is not None
         claim = await be.claims.get(card.id)
         assert claim is None or claim.expired
@@ -302,6 +302,86 @@ def test_a_board_may_rename_its_outcome_lanes() -> None:
     asyncio.run(go())
 
 
+def test_a_handoff_lands_in_the_lane_the_board_declares_for_the_role() -> None:
+    async def go() -> None:
+        be, _ = _stack()
+        board = await be.create_board(
+            Board(
+                name="B",
+                columns=[
+                    Column(name="ready", category=ColumnCategory.UNSTARTED),
+                    Column(name="review", category=ColumnCategory.STARTED),
+                ],
+                ext={ROLE_LANES_EXT_KEY: {"lab-reviewer": "review"}},
+            )
+        )
+        placement = [Placement(board_id=board.id, column_id=board.columns[0].id)]
+        a = await be.create_card(Card(title="a", assignees=["lab"], placements=placement))
+        b = await be.create_card(Card(title="b", assignees=["lab"], placements=placement))
+        out = await finish_card(be, a.id, "handoff", next_role="lab-reviewer")
+        assert out.placements[0].column_id == board.columns[1].id
+        out = await finish_card(be, b.id, "handoff", next_role="other")
+        assert out.placements[0].column_id == board.columns[0].id
+
+    asyncio.run(go())
+
+
+def test_kind_reaches_the_attention_on_blocked_and_question() -> None:
+    async def go() -> None:
+        for outcome in ("blocked", "question"):
+            be, _ = _stack()
+            _, card = await _seed(be)
+            out = await finish_card(be, card.id, outcome, reason="worktree gone", kind="machinery")
+            assert out.ext["kanban_pro.attention"]["kind"] == "machinery"
+        be, _ = _stack()
+        _, card = await _seed(be)
+        out = await finish_card(be, card.id, "blocked", reason="need a call")
+        assert out.ext["kanban_pro.attention"]["kind"] == "work"
+
+    asyncio.run(go())
+
+
+def test_kind_on_any_other_outcome_is_refused() -> None:
+    async def go() -> None:
+        be, _ = _stack()
+        _, card = await _seed(be)
+        with pytest.raises(Conflict, match="kind is meaningless"):
+            await finish_card(be, card.id, "done", kind="machinery")
+
+    asyncio.run(go())
+
+
+def test_for_actor_reaches_the_attention_on_blocked_and_question() -> None:
+    async def go() -> None:
+        for outcome in ("blocked", "question"):
+            be, _ = _stack()
+            _, card = await _seed(be)
+            out = await finish_card(
+                be, card.id, outcome, reason="verde's call", for_actor="agent:verde"
+            )
+            assert out.ext["kanban_pro.attention"]["for"] == "agent:verde"
+        be, _ = _stack()
+        _, card = await _seed(be)
+        out = await finish_card(be, card.id, "blocked", reason="need a call")
+        assert out.ext["kanban_pro.attention"].get("for") is None
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("outcome", ["done", "handoff", "continue"])
+def test_for_actor_on_any_other_outcome_is_refused(outcome: str) -> None:
+    async def go() -> None:
+        be, _ = _stack()
+        _, card = await _seed(be)
+        extra: dict[str, object] = {"handoff": {"next_role": "other"}}.get(outcome, {})
+        if outcome == "continue":
+            extra = {"reason": "run 1 done", "report": {"findings": [{"id": "r1", "text": "t"}]}}
+        with pytest.raises(Conflict, match="for_actor is meaningless"):
+            await finish_card(be, card.id, outcome, for_actor="agent:verde", **extra)  # type: ignore[arg-type]
+
+    asyncio.run(go())
+
+
 def test_a_missing_outcome_lane_is_a_clear_refusal_not_a_crash() -> None:
     async def go() -> None:
         be, _ = _stack()
@@ -374,9 +454,10 @@ def test_a_card_with_no_contract_is_unaffected() -> None:
 
 
 def test_a_contract_demanding_an_unknown_section_is_named_as_the_bug() -> None:
-    """A role gated on a section `record_work_report` refuses blocks every one of its cards
-    on a line no worker could ever have filed. The refusal must point at the contract, not
-    read as the worker's failure to report."""
+    """Twice a role was gated on a section record_work_report refuses — `estimate`, then
+    `reproduction` (six airstop cards blocked on "missing: reproduction", which no worker
+    could ever have filed). The refusal must point at the contract, not read as the
+    worker's failure to report."""
 
     async def go() -> None:
         be, _ = _stack()

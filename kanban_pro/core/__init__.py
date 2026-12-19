@@ -17,7 +17,9 @@ from kanban_pro.core.actor_policy import (
 )
 from kanban_pro.core.addressing import GRANTABLE_OPERATIONS
 from kanban_pro.core.augment import AugmentingBackend, fulfilments
+from kanban_pro.core.blobs import BlobStore
 from kanban_pro.core.board_scope import BoardScopeBackend, ScopedChangeLog, ScopeViolation
+from kanban_pro.core.card_links import URL_EXT_KEY, CardLinks, card_url, ui_base
 from kanban_pro.core.changelog import ChangeEvent, ChangeLog, WaitResult
 from kanban_pro.core.dedupe import DedupeStore
 from kanban_pro.core.ext_store import ExtStore
@@ -32,9 +34,11 @@ from kanban_pro.core.flow import (
 from kanban_pro.core.human_gates import HUMAN_GATES_EXT_KEY, HUMAN_GATES_RELAY_EXT_KEY
 from kanban_pro.core.operation_policy import DENIED_OPERATIONS_EXT_KEY, OperationPolicyBackend
 from kanban_pro.core.polling import poll_once
+from kanban_pro.core.prefs import InvalidPrefKey, PrefsStore, PrefValueTooLarge
 from kanban_pro.core.recording import (
     ATTENTION_DEFAULT_SEVERITY,
     ATTENTION_EXT_KEY,
+    ATTENTION_HELD_EXT_KEY,
     ATTENTION_SEVERITIES,
     RecordingBackend,
     attention_blocks,
@@ -50,7 +54,9 @@ __all__ = [
     "CoreBackend",
     "ActorPolicyBackend",
     "AmbiguousCardId",
+    "URL_EXT_KEY",
     "BoardScopeBackend",
+    "CardLinks",
     "DENIED_OPERATIONS_EXT_KEY",
     "GRANTABLE_OPERATIONS",
     "OperationPolicyBackend",
@@ -62,19 +68,25 @@ __all__ = [
     "is_anonymous",
     "poll_once",
     "unwrap",
+    "ui_base",
     "warn_collisions",
     "ATTENTION_DEFAULT_SEVERITY",
     "ATTENTION_EXT_KEY",
+    "ATTENTION_HELD_EXT_KEY",
     "ATTENTION_SEVERITIES",
     "HUMAN_GATES_EXT_KEY",
     "HUMAN_GATES_RELAY_EXT_KEY",
     "AugmentingBackend",
     "ChangeEvent",
+    "BlobStore",
     "ChangeLog",
     "Claim",
     "ClaimStore",
     "DedupeStore",
     "ExtStore",
+    "InvalidPrefKey",
+    "PrefsStore",
+    "PrefValueTooLarge",
     "OUTCOMES",
     "OUTCOME_LANES_EXT_KEY",
     "finish_card",
@@ -89,6 +101,7 @@ __all__ = [
     "WaitResult",
     "WorkItem",
     "WorkQueue",
+    "card_url",
     "fulfilments",
     "delete_card_guarded",
     "delete_board_guarded",

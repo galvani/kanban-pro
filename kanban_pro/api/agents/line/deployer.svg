@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="Deployment agent working">
+<style>
+
+  :root { color-scheme: light; }
+  .line {
+    fill: none;
+    stroke: #000;
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .thin { stroke-width: 2; }
+  .paper { fill: #fff; stroke: #000; stroke-width: 2.4; stroke-linejoin: round; }
+  .solid { fill: #000; }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; }
+  }
+
+  #person { transform-box: fill-box; transform-origin: 50% 95%; animation: brace 2s ease-in-out infinite; }
+  #head { transform-box: fill-box; transform-origin: 50% 90%; animation: lookUp 2s ease-in-out infinite; }
+  #launch-arm { transform-box: fill-box; transform-origin: 18% 15%; animation: launchArm 2s ease-in-out infinite; }
+  #rocket { transform-box: fill-box; transform-origin: center; animation: launch 2s ease-in-out infinite; }
+  #flame { transform-box: fill-box; transform-origin: 50% 0%; animation: flame .22s ease-in-out infinite alternate; }
+  @keyframes brace { 0%,100% { transform: translateY(0); } 50% { transform: translateY(2px); } }
+  @keyframes lookUp { 0%,100% { transform: rotate(-7deg); } 50% { transform: rotate(5deg); } }
+  @keyframes launchArm { 0%,100% { transform: rotate(-10deg); } 55% { transform: rotate(13deg) translate(2px,-2px); } }
+  @keyframes launch {
+    0%,20% { transform: translate(-8px,10px) rotate(-8deg); }
+    75%,100% { transform: translate(16px,-18px) rotate(3deg); }
+  }
+  @keyframes flame { to { transform: scaleY(1.5); } }
+</style>
+<g id="person">
+  <g id="head">
+    <circle class="line" cx="24" cy="20" r="8"/>
+    <path class="line thin" d="M20 19h7"/>
+  </g>
+  <path class="line" d="M20 30c-5 7-7 16-7 27"/>
+  <path class="line" d="M30 31c6 7 8 16 7 26"/>
+  <path class="line" d="M14 56c7 4 16 4 23 0"/>
+  <path class="line" d="M18 58c-5 7-9 13-13 18"/>
+  <path class="line" d="M33 58c4 6 8 11 14 15"/>
+  <path class="line" d="M5 76c-3 2-6 2-9 0M47 73c4 2 8 2 11 0"/>
+</g>
+<g id="launch-arm">
+  <path class="line" d="M34 38c8 4 13 10 15 18"/>
+  <path class="line" d="M49 56c5 1 9 1 13-1"/>
+</g>
+<rect class="paper" x="8" y="62" width="24" height="16" rx="2"/>
+<path class="line thin" d="M13 69h14"/>
+<g id="rocket">
+  <path class="paper" d="M60 52c-5-12 1-26 15-35 5 15 1 29-10 38z"/>
+  <circle class="line" cx="70" cy="34" r="4"/>
+  <path class="line" d="M62 47 53 52l5-12M66 53l-1 10 9-7"/>
+  <path id="flame" class="line" d="m59 56-7 10"/>
+</g>
+</svg>

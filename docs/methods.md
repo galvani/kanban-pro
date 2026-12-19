@@ -4,9 +4,11 @@ Every operation exists once in `core/` over the `KanbanBackend` port and is proj
 three surfaces (SPEC decision 5 + "Consuming kanban-pro"):
 
 - **MCP tools** (primary) — one tool per operation, schema generated from the domain
-  models. **51 tools + 9 resources today.**
+  models. **61 tools + 9 resources today.**
 - **CLI** (primary) — `kanban-pro <resource> <verb> [flags]`. _(planned — no `cli/` yet)_
-- **HTTP** — one route per operation over the same canonical surface. _(planned)_
+- **HTTP** (secondary) — `kanban_pro/api/` exists but serves the **web UI** (board
+  snapshot, SSE, card detail, move/comment/answer/retry), not the full canonical
+  surface. One route per operation is _(planned)_.
 
 This doc lists the canonical operations, then their MCP projection. Status: reflects the
 wired port (`kanban_pro/ports`) and the implemented MCP projection (`kanban_pro/mcp`).
@@ -83,9 +85,10 @@ Subtasks = child cards via `PARENT`/`CHILD` relations (`SUBTASKS`).
 
 ### Not yet in the port _(planned expansion)_
 
-- Label-registry ops, assignee attach/detach, checklist item add/toggle, attachment
-  add/remove — currently these ride on `Card`/`Board` at **create time only**
-  (`CardPatch` doesn't cover them); dedicated ops land in the next port expansion.
+- Label-registry ops, assignee attach/detach, checklist item add/toggle — currently these
+  ride on `Card`/`Board` at **create time only** (`CardPatch` doesn't cover them); dedicated
+  ops land in the next port expansion. (Attachments have theirs: `add_attachment`,
+  `remove_attachment`, `read_attachment` — core ops over `update_card`, not port methods.)
 
   **Checklists are therefore write-once — and they gate NOTHING.** `Card.checklists[]`
   (`{title, items: [{text, done, order}]}`) is accepted at `create_card`, is persisted, and
@@ -135,11 +138,11 @@ table. Nothing below has changed name.
 | Operation | Signature | Notes |
 |---|---|---|
 | legal moves | `list_transitions(card_id, board_id?)` | the card's legal target columns *right now* + the resolved machine and where it came from (inline `ext["kanban_pro.flow"]` → `board.flow` by column id → backend workflow → free) |
-| list every board's map | `list_flows()` | each board's transitions — `{boards: {board_id: {transitions}\|null}, free_roam_scheme, scheme_ext_key, presets}`; a board with none is free-roam |
+| list every board's map | `list_flows(board_id?)` | each board's transitions — `{boards: {board_id: {transitions}\|null}, free_roam_scheme, scheme_ext_key, presets}`; a board with none is free-roam. `board_id` narrows `boards` to that one board (unknown id refused); the unfiltered answer grows with the store |
 | replace a board's map | `set_flow(board_id, transitions)` | replace the board's whole transition map (`{from_col_id: [to_col_id, …]}`); every referenced column id must exist on the board — a dangling ref is refused. `{}` clears it |
 | set one state's edges | `set_transitions(board_id, from_column_id, to_column_ids)` | set just one state's out-edges, leaving the rest; `[]` clears that state |
 | clear a board's map | `clear_flow(board_id)` | drop the transitions → free-roam board |
-| onboard a board | `init_board(board_id, name?, preset="agent-lifecycle", id_scheme?, anonymous_writes="refuse")` | create a NEW board from a preset (`blank`, `simple-kanban`, `docs`, `agent-lifecycle`) — columns + a matching transition map, built together so they can't dangle. `id_scheme` fixes the shape of this board's card ids; `anonymous_writes` is the board's identity policy (below). Import onboarding is the `kanban-pro-migrate` CLI, not this tool |
+| onboard a board | `init_board(board_id, name?, preset="simple-kanban", id_scheme?, anonymous_writes="refuse")` | create a NEW hand-made board from a preset (`blank`, `simple-kanban`, `docs`); a verde project board comes from `verde boards mint <project> --apply` instead — columns + a matching transition map, built together so they can't dangle. `id_scheme` fixes the shape of this board's card ids; `anonymous_writes` is the board's identity policy (below). Import onboarding is the `kanban-pro-migrate` CLI, not this tool |
 
 `list_transitions` is the per-card **runtime** question ("where can this card go now");
 `list_flows` / `set_flow` / `clear_flow` **administer** a board's map. Keep them apart.
@@ -187,7 +190,7 @@ party being gated delete the gate. (Same reasoning as the `ext.work_report` guar
 | Operation | Signature | Notes |
 |---|---|---|
 | turn it on/off | `set_check_gate(board_id, column_ids)` | lanes that REFUSE a card whose required checks have not passed. `[]` = off. Stored in `board.ext["kanban_pro.check_gated_columns"]` |
-| at onboarding | — | `init_board` does not set it; call `set_check_gate` after. For `agent-lifecycle` the merge boundary is `<board>:waiting-for-mr` + `<board>:done` |
+| at onboarding | — | `init_board` does not set it; call `set_check_gate` after. A minted verde board gets its gate from the standard flow |
 
 Entry into a gated column is refused (`Conflict`, naming the failing keys) while any required
 check is not `passed` — validated in `AugmentingBackend`, **beside the transition and WIP
@@ -205,9 +208,22 @@ by definition the worker being gated, and `declare_checks` / `retract_check` ref
 builder retract the check it was about to fail, declare a `required: false` replacement, and walk
 into the gated lane with no `force=true` and nothing in the log that looked wrong.
 
+**A close the mover graded alone is refused.** A move into a column that is both check-gated
+and `done`-category is refused when every passed check on the card was declared AND passed by the
+mover, and at least one of them was declared after another actor had claimed the card. A contract
+set before the work (a ticket card's `delivered`, declared at mint) and a self-declared receipt
+into a lane that is not a close (the rebaser's `child-pushed` into `waiting-for-mr`) still pass;
+a key named in the board's `human_gates` is recorded on a person's word and never counts as
+self-graded. `force=true` overrides, stamped.
+
+**A parent does not close over an open child.** A move into a `done`-category column is refused
+while any child card (`parent` edge from it, or `child` edge to it) is not archived and sits in
+no `done`/`canceled` column; the refusal names each open child and its lane. `force=true`
+overrides, stamped.
+
 **Why at the board and not in the dispatcher.** A gate that lives in one consumer is only as good
 as that consumer's coverage — and the dispatcher's own verification backstop, which was correct,
-still let an unverified card through because it only inspected *builder* roles. The reviewer's APPROVE was
+still let AIR-2915 through because it only inspected *builder* roles. The reviewer's APPROVE was
 routed onward without a check being read. A board rule cannot be sidestepped by an actor nobody
 remembered to gate, by a script writing straight to the store, or by a future runtime.
 
@@ -221,8 +237,8 @@ Which lanes to gate is a real decision about **who runs which check**. The merge
 builder handing an unproven diff to a reviewer at all — right only if the builder is expected to
 run every declared check.
 
-> **Why this exists.** A card reached the rebaser with the hydration bug it was opened for
-> still unverified. Checks lived in the work report, authored by the
+> **Why this exists.** On AIR-2915 (2026-07-14) a card reached the rebaser with the hydration
+> bug it was opened for still unverified. Checks lived in the work report, authored by the
 > worker being gated: the required browser check went out `NOT_RUN`, and a cheaper check added
 > under a different id — an SSR `curl` returning HTTP 200 — made the report look green. Nobody
 > lied; the report simply had no notion of a check that was *required*, so "I ran something
@@ -230,7 +246,7 @@ run every declared check.
 
 ### Finishing a turn (core convenience — not port ops)
 
-`finish_card(card_id, outcome, report?, checks?, next_role?, reason?, board_id?, idempotency_key?)`
+`finish_card(card_id, outcome, report?, checks?, next_role?, reason?, kind?, for_actor?, board_id?, idempotency_key?)`
 
 One call that ends a worker's turn: the work report, the check results, and where the card goes
 next — **validated as a unit, then applied**. Doing it by hand is eight-plus independent writes
@@ -242,7 +258,7 @@ up assigned to the role that just finished it, or moved with a stale assignee.
 
 | `outcome` | Requires | Lands in | Also |
 |---|---|---|---|
-| `handoff` | `next_role`, and it may **not** be the current assignee | `ready` | assignee ← `next_role` |
+| `handoff` | `next_role`, and it may **not** be the current assignee | `ready`, or the lane `kanban_pro.role_lanes` names for `next_role` | assignee ← `next_role` |
 | `continue` | `reason` and a `report` entry from this run; no `next_role` | `ready` | assignee unchanged; `reason` posted as a comment |
 | `done` | every **required** check `passed` | `done` | — |
 | `blocked` | `reason` | `blocked` | blocking `attention.raised` |
@@ -348,11 +364,13 @@ patch semantics, Q17):
 | `kanban_pro.flow` | state machine | inline ONE-card machine `{states, transitions}` (name-based) — precedence over the board's map, enforced even on a board that declares none; malformed → falls back to the board's map + warning |
 | `kanban_pro.attention` | attention signal | `{reason, raised_by, for, severity}` — needs a decision/input. `severity` ∈ `block` (default; halts the card) / `warn` / `info`; absent = `block` (pre-severity flags). Advisory: kanban-pro exposes it (`core.recording.attention_blocks`), consumers act on it |
 | `kanban_pro.hold` | dispatch hold (`core/protected.py`) | `{roles[], by, reason, at}` — a human's recorded decision that these roles are NOT to run on this card. Enforced below every interface: an agent's `update_card` assigning a held role, a `finish_card(handoff)` to it, and a `claim_card` as it are all refused with the reason. An agent may add roles (`answer_work_report_question(hold_roles=…)` is the intended writer); only a `human:*` actor may remove the key or drop a role, and a human assigning a held role lifts it |
-| `kanban_pro.origin` | whoever creates the card | **where this card came from**, in any external system: `{id, url}` — e.g. `{"id": "PROJ-123", "url": "https://…/browse/PROJ-123"}`. Deliberately system-agnostic (Jira, GitHub, Linear, a doc) and self-contained: the card carries its own url, so kanban-pro needs no per-tracker config and knows nothing about any tracker. **Provenance, not state** — kanban-pro never fetches the origin's status; see below |
+| `kanban_pro.mr` | `core/card_state.py` (`_mr_state`) | `{draft, reviewers[], approved_by[], approved?, unresolved_threads, pipeline, mergeable?}` — the MR snapshot a `waiting-for-mr` card's state is derived from (written by an MR watcher from codehost-pro's `get_mr`; kanban-pro never fetches it). Absent → the card says "State of MR !N unknown." |
+| `kanban_pro.origin` | whoever creates the card | **where this card came from**, in any external system: `{id, url}` — e.g. `{"id": "PROJ-123", "url": "https://…/browse/PROJ-123"}`. Deliberately system-agnostic (Jira, GitHub, Linear, a doc) and self-contained: the card carries its own url, so kanban-pro needs no per-tracker config and knows nothing about any tracker. The UI renders it as a link (http/https only). **Provenance, not state** — kanban-pro never fetches the origin's status; see below |
+| `kanban_pro.url` | the server (`core/card_links.py`) | **read-only, derived** — this card's route in the board UI, e.g. `https://board.example:8747/#board=letuska-crew&card=fw1fp69q`. Present only when the server was started with `KANBAN_PRO_UI_URL`; the board named is the one the card was read from. Stamped on the way out and stripped on the way in, so it is never stored: it is a fact about the deployment, not about the card. Copy it when you need to hand a human a link — do not build one, the UI routes on the hash and a REST path 404s |
 | `kanban_pro.copied_from` | cross-mount copy (queued) | provenance link `"<mount>/<card-id>"` |
 | `kanban_pro.migrated_from` | `kanban-pro-migrate` | import provenance `"<profile>/<board-id>"` |
 | `work_report` | work-report ops | current structured card state (sections above) — write via `record_work_report`, never by hand |
-| `session` | worker/harness | `{actor, log, kind}` — pointer to the agent's session transcript (`*.jsonl`/`*.log` under `$HOME`/tmp) |
+| `session` | worker/harness | `{actor, log, kind}` — pointer to the agent's session transcript (`*.jsonl`/`*.log` under `$HOME`/tmp), tailed by the UI's session-log viewer |
 | `work` | kanban-dispatcher (agreed 2026-07-05) | executor metadata: `{workspace_kind, branch, skills[], max_runtime}`; its `log` is the fallback source for the session-log viewer |
 | `hermes` | hermes adapter | the backend's harness-specific fields, verbatim |
 
@@ -385,6 +403,7 @@ Three board-level policies live in `board.ext` (set at `init_board`, changed wit
 | Key | Values | Meaning |
 |---|---|---|
 | `anonymous_writes` | `"refuse"` (default) / `"allow"` | may a connection with no actor write to this board? `refuse` → every write from an unidentified connection is a `conflict`; reads always work |
+| `kanban_pro.role_lanes` | `{role: column_name}` (default none) | the lane a `finish_card(handoff)` to that role lands in, for a board that dispatches the role from somewhere other than `ready`. A role not listed lands in the outcome's lane |
 | `kanban_pro.outcome_lanes` | `{outcome: column_name}` (default none) | overrides where `finish_card` sends each outcome, for a board whose lanes are not named `ready`/`done`/`blocked`. Unlisted outcomes keep the default |
 | `auto_clear_attention_columns` | `[column_id, …]` (default none) | the resting lanes: arriving there clears the card's attention flag. A `block` flag cannot be raised on a card already resting in one (it would be stranded). Never list a lane where cards WAIT on a human (e.g. `scheduled`) — the move would wipe the flag asking for the decision |
 
@@ -437,7 +456,8 @@ everything at connect time — no per-backend code.
 
 ### Tools (one per operation)
 
-Snake-case names matching the operations above — **51 tools**, the live surface:
+Snake-case names matching the operations above — **61 tools**, the full surface (the
+`worker` and `planner` surfaces are subsets; see [configuration.md](configuration.md)):
 
 ```
 list_boards, get_board, create_board, update_board, delete_board,
@@ -446,12 +466,15 @@ list_cards, get_card, create_card, update_card, card_outline, card_part,
 declare_checks, record_check_result, retract_check,
 record_work_report, answer_work_report_question, finish_card,
 move_card, list_transitions, list_flows,
-set_flow, set_transitions, clear_flow, init_board, set_check_gate,
+set_flow, set_transitions, set_route, clear_flow, init_board, set_check_gate,
+set_board_instructions,
 add_placement, copy_card, remove_placement, archive_card, archive_stale, unarchive_card, delete_card,
+add_attachment, remove_attachment, read_attachment,
 list_comments, add_comment, delete_comment,
 list_relations, add_relation, delete_relation,
 list_work, claim_card, heartbeat_claim, release_claim,
 raise_attention, clear_attention,
+add_wait, cancel_wait, mark_wait_met, resolve_wait, list_open_waits,
 list_changes, wait_changes, capabilities
 ```
 
@@ -475,7 +498,7 @@ change here, or `tests/test_toolref.py` fails.
       "labels": ["labelId"], "assignees": ["userId"],
       "start_date": "iso8601|null", "due_date": "iso8601|null",
       "checklists": [{"title": "…", "items": [{"text": "…", "done": false}]}],
-      "attachments": [{"url": "https://…", "title": "…"}],
+      "attachments": [{"url": "https://…", "title": "…"}],  // links only; files via add_attachment
       "ext": {}                     // backend-specific passthrough
     }
   }
@@ -506,8 +529,8 @@ The change feed is a **tool** (`list_changes` / `wait_changes`), not a resource.
 
 A subscribed MCP client will receive push events for card/column/board
 `create·update·move·archive·delete`, fed by the core change-log. Not implemented — today
-the push story is `wait_changes` (long-poll) for harnesses; kanban-pro webhooks are the
-future non-MCP equivalent.
+the push story is `wait_changes` (long-poll) for harnesses and SSE for the web UI;
+kanban-pro webhooks are the future non-MCP equivalent.
 
 ### Capability gating in practice
 

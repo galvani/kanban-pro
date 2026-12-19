@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="Testing agent working">
+<style>
+
+  :root { color-scheme: light; }
+  .line {
+    fill: none;
+    stroke: #000;
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .thin { stroke-width: 2; }
+  .paper { fill: #fff; stroke: #000; stroke-width: 2.4; stroke-linejoin: round; }
+  .solid { fill: #000; }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; }
+  }
+
+  #person { transform-box: fill-box; transform-origin: 50% 95%; animation: leanIn 2.1s ease-in-out infinite; }
+  #head { transform-box: fill-box; transform-origin: 50% 85%; animation: focus 2.1s ease-in-out infinite; }
+  #probe-arm { transform-box: fill-box; transform-origin: 15% 15%; animation: probe 2.1s ease-in-out infinite; }
+  #bug { transform-box: fill-box; transform-origin: center; animation: bugEscape 2.1s ease-in-out infinite; }
+  #check { stroke-dasharray: 20; animation: drawCheck 2.1s ease-in-out infinite; }
+  @keyframes leanIn { 0%,100% { transform: rotate(-1deg); } 50% { transform: rotate(2deg) translateX(1px); } }
+  @keyframes focus { 0%,100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
+  @keyframes probe { 0%,100% { transform: rotate(-8deg); } 50% { transform: rotate(11deg) translate(2px,-1px); } }
+  @keyframes bugEscape {
+    0%,45% { transform: translateX(-3px) rotate(-3deg); opacity:1; }
+    70%,100% { transform: translateX(8px) rotate(6deg) scale(.75); opacity:.15; }
+  }
+  @keyframes drawCheck {
+    0%,50% { stroke-dashoffset:20; opacity:0; }
+    70%,100% { stroke-dashoffset:0; opacity:1; }
+  }
+</style>
+<g id="person">
+  <g id="head">
+    <circle class="line" cx="25" cy="18" r="8"/>
+    <path class="line thin" d="M22 19h6"/>
+  </g>
+  <path class="line" d="M21 28c-5 7-7 17-7 29"/>
+  <path class="line" d="M31 29c7 8 9 17 8 28"/>
+  <path class="line" d="M15 56c7 4 16 4 24 0"/>
+  <path class="line" d="M19 58c-4 8-7 15-11 20"/>
+  <path class="line" d="M34 58c3 7 7 13 12 19"/>
+  <path class="line" d="M8 78c-3 2-6 2-9 0M46 77c4 2 8 2 11 0"/>
+</g>
+<rect class="paper" x="48" y="18" width="38" height="48" rx="3"/>
+<path class="line thin" d="M56 27h19M56 34h14"/>
+<g id="probe-arm">
+  <path class="line" d="M35 36c8 5 13 11 15 19"/>
+  <path class="line" d="M50 55c4 1 8 1 11-1"/>
+</g>
+<g id="bug">
+  <ellipse class="line" cx="66" cy="50" rx="6" ry="7"/>
+  <path class="line thin" d="M60 46h-4M60 53h-4M72 46h4M72 53h4M66 43v14"/>
+</g>
+<path id="check" class="line" d="m59 52 5 5 12-15"/>
+</svg>

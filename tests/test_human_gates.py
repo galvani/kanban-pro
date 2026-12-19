@@ -13,6 +13,7 @@ from kanban_pro.core.human_gates import HUMAN_GATES_EXT_KEY, HUMAN_GATES_RELAY_E
 from kanban_pro.core.work_report import answer_work_report_question, record_work_report
 from kanban_pro.domain import Board, BoardPatch, Card, Column, Placement
 from kanban_pro.ports import Conflict
+from tests.asks import ASK
 
 
 def _stack(actor: str) -> RecordingBackend:
@@ -48,7 +49,7 @@ async def _gated_card(be: RecordingBackend, *, lane: str = "estimate", gates: bo
             {"key": "static", "text": "lint"},
         ],
     )
-    await record_work_report(be, card.id, "questions", {"id": "q1", "text": "Approve?"})
+    await record_work_report(be, card.id, "questions", {"id": "q1", "text": "Approve?", **ASK})
     await be.raise_attention(card.id, "Approve?")
     return card
 

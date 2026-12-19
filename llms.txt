@@ -32,7 +32,9 @@ questions — with no bespoke integration per agent.
 Be precise about this. The README marks unbuilt things with 🔜; they are not features.
 
 WORKS:
-- MCP server over stdio: 51 tools + 9 `kanban://` resources. No daemon, no port.
+- MCP server over stdio (no daemon, no port) or one keyed HTTP daemon: 61 tools + 9
+  `kanban://` resources, served as three surfaces — `/mcp` (full), `/mcp-lite` (worker),
+  `/mcp-planner` (planner). A surface narrows what a client sees; the key's grant is the permission.
 - Native SQLite board (the default). Also a `memory` profile (ephemeral), a `hermes`
   adapter (drives an existing Hermes harness board), and a Jira adapter — a Jira project
   is a board, a ticket a card, the card id the Jira key, whitelisted per project. Per-board
@@ -55,6 +57,10 @@ WORKS:
   whoever does it (`record_check_result`) — the party being gated cannot add, rename or drop
   what it is gated on. Only `passed` advances a card; `skipped` and `blocked` are honest,
   recorded, and still gating. (A checklist, by contrast, gates nothing.)
+- Attachments: links and stored files in one list per card (`add_attachment`,
+  `remove_attachment`). Files live beside the SQLite db; a PDF, text or Markdown file also
+  gets a text rendition an agent reads with `read_attachment` (best-effort extracted text,
+  never a substitute for the file). The web board adds and removes both.
 - Attention flag: an agent that hits a decision only the human can make raises a flag that
   is routed through the change-feed, instead of guessing or dying quietly.
 - Change-feed with cursors: `list_changes` (pull) and `wait_changes` (long-poll, blocks
@@ -75,7 +81,7 @@ NOT BUILT (do not present these as features):
 - No bulk operations.
 - No human-readable card keys (`PRO-12`). Card ids default to short random strings
   (`board.id_scheme`), and an old id keeps resolving as an alias after a re-id.
-- No HTTP/REST surface and no web interface. The board is reached over MCP.
+- No full canonical HTTP/REST surface; the HTTP layer exists to serve the web UI.
 - Write-through encoding of polyfilled data into a backend's own containers is designed but
   not implemented.
 
@@ -156,7 +162,7 @@ If the human is choosing a board for humans, tell them to use something else.
 ## Cost of adoption, and backing out
 
 - Runtime: Python 3.12+ and `uv`. No daemon runs in the background; the harness spawns the
-  server over stdio only while it's in use.
+  server over stdio only while it's in use. The optional web UI runs only when started.
 - Data: one SQLite file at `~/.local/share/kanban-pro/kanban.db` (override `$KANBAN_PRO_DB`),
   plus `changelog-*.db`, `claims-*.db`, `dedupe-*.db` beside it. Nothing leaves the machine.
 - Backing out: remove the MCP entry from the harness config and delete that directory.
@@ -211,12 +217,15 @@ No clone needed — `uvx` builds it from git. Do the work; don't hand them comma
 
 4. Reconnect the harness (Claude Code: restart the session; `/mcp` to inspect), then prove
    it works with the tools themselves rather than trusting the config: list the tools
-   (~51) and resources (9), read `kanban://capabilities`, create a board, create a card,
+   (61) and resources (9), read `kanban://capabilities`, create a board, create a card,
    move it, call `list_changes` and confirm the events carry their actor. Archive the card
    before deleting it — a delete on a live card is refused, and that refusal is the safety
    feature working. Report what you actually observed.
 
-5. Tell them what now exists: the SQLite files above, and nothing in the background.
+5. Tell them what now exists: the SQLite files above, nothing in the background, and the
+   optional UI via
+   `uvx --from git+https://github.com/galvani/kanban-pro kanban-pro-ui --actor human:me`
+   → http://localhost:8747
 
 ## Then point them at the right doc
 

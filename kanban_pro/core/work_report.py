@@ -48,11 +48,22 @@ WORK_REPORT_VERSION = 1
 VERSION_KEY = "_v"
 
 LIST_SECTIONS = frozenset({"questions", "findings", "plan", "needs", "analysis_log", "checks"})
-# A harness role gated on a section that is not in this vocabulary blocks its cards on
-# "missing: <section>", which no worker can ever file. finish.py refuses an impossible
-# contract outright rather than reporting it as the worker's failure; see
-# _required_sections there.
-SINGLETON_SECTIONS = frozenset({"about", "handoff", "verdict", "estimate", "reproduction"})
+# `estimate` (2026-08-17): one object per card — size/working_set/effort/confidence/
+# calibration/ticket_estimate. Verde's prepare roles are gated on filing it
+# (ext.work.report_required), which is how its absence from this vocabulary surfaced:
+# the gate demanded a section record_work_report refused to accept.
+#
+# `reproduction` (2026-08-19): THE SAME FAULT, SECOND TIME. Verde's prepare-bugfix role
+# requires it (library/agents/prepare/agent.yaml) and six airstop cards sat blocked on
+# "missing: reproduction" — a section no agent could ever have filed. Twice is a class,
+# not an accident, so finish.py now refuses an impossible contract outright instead of
+# reporting it as the worker's failure; see _required_sections there.
+SINGLETON_SECTIONS = frozenset(
+    {"about", "handoff", "verdict", "estimate", "reproduction", "intent"}
+)
+INTENT_KINDS = frozenset({"bug", "implement", "general", "find-out"})
+INTENT_MAX_CHARS = 1200
+INTENT_MAX_PARAGRAPHS = 2
 VALID_SECTIONS = LIST_SECTIONS | SINGLETON_SECTIONS
 VALID_OPS = frozenset({"upsert", "replace", "remove"})
 
@@ -84,11 +95,17 @@ WORK_REPORT_SCHEMA: dict[str, object] = {
             "follow-up is a NEW question with a new id. "
             "`options`: list of choices when the question is a choice — notifiers render them "
             "numbered, so an answer may name one by number. Each entry is EITHER a plain str "
-            "label, OR an object {label: str, then?: str} — `then` is one plain-words line of "
+            "label, OR an object {label: str, then?: str, action?: str} — `then` is one "
+            "plain-words line of "
             'what picking that option sets in motion (e.g. "prepare re-runs and creates the '
             'build card; the estimate approval is your next ask"). Use the object form whenever '
             "an option has a consequence worth naming; a bare label otherwise. Mixed lists (some "
-            "str, some object) are fine — nothing here normalises one shape into the other."
+            "str, some object) are fine — nothing here normalises one shape into the other. "
+            "`action` is for the orchestrator that carries a person's pick out (e.g. `approve`, "
+            "`rearm:<role>`); the board stores it and acts on nothing itself. "
+            "An OPEN question addressed to Jan (`for_actor` human:jan, bare human, or unset) "
+            "is refused without a non-empty `context` — what it is, why it is needed, what the "
+            "answer unblocks — and without at least one option carrying `then`."
         ),
         "findings": (
             "list[{id, summary, verdict?, fix?, severity?, evidence?, status?}] — one item per "
@@ -102,19 +119,22 @@ WORK_REPORT_SCHEMA: dict[str, object] = {
         ),
         "plan": "list[{id, text, status: todo|doing|done|blocked, owner?, evidence?}]",
         "needs": (
-            "list[{id, text, status: open|resolved|known, needed_from?, url?, resolution?}] — "
+            "list[{id, text, status: open|resolved|known, needed_from?, url?, context?, "
+            "resolution?}] — "
             "`needed_from: human:<name>` plus `url` (where they were asked, mentioning them) is "
             "what lets a card enter a waiting lane; a "
             "non-empty `resolution`, or any of done|closed|satisfied|resolved, stores the item "
             "as `resolved`; `known` (met by whoever picks it up, not by a person) stays `known` "
             "and counts as closed; any other status is refused. Only `open` (or no status) "
-            "waits on someone."
+            "waits on someone. An open need on Jan (`needed_from` human:jan, bare human, or "
+            "unset) is refused without a non-empty `context` — what it is, why it is needed, "
+            "what it unblocks."
         ),
         "analysis_log": (
             "bounded list[{id, text, at?, actor?}] of meaningful milestones, not every edit"
         ),
-        # NOT the verification gate. Two things are called "checks": this section is
-        # narrative, `Card.checks` is what actually gates a lane.
+        # NOT the verification gate. Two things are called "checks" and confusing them shipped a
+        # bug (AIR-2915): this section is narrative, `Card.checks` is what actually gates a lane.
         "checks": (
             "list[{id, name, status, evidence?}] — NARRATIVE notes about verification. This is "
             "NOT the gate: nothing reads it to decide whether a card may advance. The gate is "
@@ -312,13 +332,13 @@ def normalise_section(section: str) -> str:
     return str(section).strip().strip("\"'").strip()
 
 
-#: statuses that mean a question no longer awaits anyone. A reader deciding the same thing
-#: must agree with this set, or it waits on a question the server considers closed. A question
-#: with NO status is open: that is the shape agents write.
+#: statuses that mean a question no longer awaits anyone. Mirrors the dashboard's
+#: QUESTION_CLOSED (api/board.html) — the two must agree or the UI blocks on a question the
+#: server considers closed. A question with NO status is open: that is the shape agents write.
 QUESTION_CLOSED = frozenset({"none", "answered", "canceled", "cancelled", "resolved"})
 QUESTION_STATUSES = frozenset({"open"}) | QUESTION_CLOSED
 #: `known` is a need anyone can meet, so it is closed for open-ness but kept apart from
-#: `resolved` (which says a person supplied it).
+#: `resolved` (which says a person supplied it). Mirrors NEED_CLOSED in api/board.html.
 NEED_RESOLVED = frozenset({"done", "closed", "satisfied", "resolved"}) | QUESTION_CLOSED
 NEED_CLOSED = NEED_RESOLVED | {"known"}
 FINDING_VERDICTS = frozenset(
@@ -328,10 +348,54 @@ NEED_STATUSES = frozenset({"open"}) | NEED_CLOSED
 # A need that opens with a closed word but carries no closed status is closed only in prose;
 # the board reads the status and would page a human for it.
 _PROSE_CLOSED = re.compile(r"^\W*(resolved|satisfied|done|closed)\b", re.IGNORECASE)
+# A need that says there is none — "none — all checks passed", "nothing", "n/a" — is an agent
+# filling the section, not an ask; stored open, it put a blank item on Jan's desk.
+# Mirrors NOTHING_NEEDED in api/board.html.
+_NOTHING_NEEDED = re.compile(
+    r"^\W*(none|nothing|n/a|no (open )?needs?|nothing (is )?needed)"
+    r"(\W*$|\s*[—–:;.,(]|\s+-|\s+needed\b)",
+    re.IGNORECASE,
+)
 
 
 def _status_of(row: Mapping[str, object]) -> str:
     return str(row.get("status") or "").strip().lower()
+
+
+def _is_jan(addressee: object) -> bool:
+    return str(addressee or "").strip().lower() in ("", "human", "human:jan")
+
+
+def _refuse_bare_ask_to_jan(section: str, row: Mapping[str, object]) -> None:
+    """An open ask on Jan must carry what he needs to decide it without opening the card."""
+    if section == "questions":
+        if not _is_jan(row.get("for_actor")) or _status_of(row) not in ("", "open"):
+            return
+    elif not _is_jan(row.get("needed_from")) or _status_of(row) not in ("", "open"):
+        return
+    missing = []
+    if not str(row.get("context") or "").strip():
+        missing.append(
+            "`context` — a non-empty string saying what this is, why it is needed and what "
+            "the answer unblocks, in plain words, glossing any id or internal term"
+        )
+    if section == "questions":
+        options = row.get("options")
+        if not isinstance(options, list) or not any(
+            isinstance(o, Mapping) and str(o.get("then") or "").strip() for o in options
+        ):
+            missing.append(
+                '`options` with at least one {"label": ..., "then": ...} — `then` is one '
+                "plain-words line of what picking that option causes"
+            )
+    if missing:
+        kind = "question" if section == "questions" else "need"
+        raise Conflict(
+            f"{kind} {row.get('id')!r} is an open ask to Jan and is missing "
+            + "; and ".join(missing)
+            + ". Add it to this item and send it again (addressing it to someone else, or "
+            "closing it as answered/canceled/resolved, is not refused)"
+        )
 
 
 def _canonical_row(section: str, old: Mapping[str, object], row: dict[str, Any]) -> dict[str, Any]:
@@ -370,6 +434,8 @@ def _canonical_row(section: str, old: Mapping[str, object], row: dict[str, Any])
             )
         if row.get("resolution") or status in NEED_RESOLVED:
             status = "resolved"
+        elif status in ("", "open") and _NOTHING_NEEDED.match(str(row.get("text") or "")):
+            status = "none"
         elif status in ("", "open") and _PROSE_CLOSED.match(str(row.get("text") or "")):
             raise Conflict(
                 f"need {row.get('id')!r} says it is closed in its text but its status is open; "
@@ -380,6 +446,7 @@ def _canonical_row(section: str, old: Mapping[str, object], row: dict[str, Any])
         return row
     if status:
         row["status"] = status
+    _refuse_bare_ask_to_jan(section, row)
     return row
 
 
@@ -427,6 +494,68 @@ def _merge_section(
     return merged, item_id
 
 
+def _stamp_intent(item: Mapping[str, object], card: Card, actor: str | None) -> dict[str, Any]:
+    text = item.get("text")
+    text = text.strip() if isinstance(text, str) else ""
+    if not text:
+        raise Conflict(
+            "intent needs a non-empty `text`: what Jan wants and why, then what done means"
+        )
+    if len(text) > INTENT_MAX_CHARS:
+        raise Conflict(
+            f"intent `text` is {len(text)} characters; the limit is {INTENT_MAX_CHARS}. "
+            "Say it in two short paragraphs."
+        )
+    paragraphs = [p for p in re.split(r"\n\s*\n", text) if p.strip()]
+    if len(paragraphs) > INTENT_MAX_PARAGRAPHS:
+        raise Conflict(
+            f"intent `text` has {len(paragraphs)} paragraphs; the limit is {INTENT_MAX_PARAGRAPHS} "
+            "(separated by a blank line)."
+        )
+    out: dict[str, Any] = {"text": text}
+    kind = item.get("kind")
+    if kind is not None:
+        if kind not in INTENT_KINDS:
+            raise Conflict(
+                f"intent `kind` {kind!r} is not valid; use one of {sorted(INTENT_KINDS)}"
+            )
+        out["kind"] = kind
+    if "changed_since_confirmed" in item:
+        out["changed_since_confirmed"] = bool(item["changed_since_confirmed"])
+    if actor:
+        out["by"] = actor
+    out["at"] = datetime.now(UTC).isoformat()
+    out["description_sha"] = hashlib.sha256((card.description or "").encode()).hexdigest()
+    return out
+
+
+def _refuse_overwriting_a_human_answer(
+    report: Mapping[str, object], item: Mapping[str, object], op: str, actor: str
+) -> None:
+    """A person's answer is the only one the wake acts on; an agent re-filing it in its own
+    name turns it into an answer nobody acts on."""
+    if actor.startswith("human:"):
+        return
+    rows = report.get("questions")
+    item_id = _item_id(item)
+    old = (
+        next((r for r in rows or [] if isinstance(r, dict) and r.get("id") == item_id), None)
+        if isinstance(rows, list)
+        else None
+    )
+    if not old or not str(old.get("answered_by") or "").startswith("human:"):
+        return
+    if op == "remove" or any(
+        k in item and str(item.get(k) or "") != str(old.get(k) or "")
+        for k in ("answer", "answered_by", "status")
+    ):
+        raise Conflict(
+            f"question {item_id!r} was answered by {old['answered_by']} "
+            f"({str(old.get('answer') or '').strip()!r}); an agent may not re-answer, re-attribute "
+            "or remove it. Act on that answer, or ask a new question with a new id"
+        )
+
+
 async def record_work_report(
     backend: KanbanBackend,
     card_id: str,
@@ -445,6 +574,10 @@ async def record_work_report(
 
     card = await backend.get_card(card_id)
     report = _migrate_report(_normalise_report(card.ext.get(WORK_REPORT_EXT_KEY)))
+    if normalise_section(section) == "intent" and op != "remove":
+        item = _stamp_intent(item, card, rec.actor if rec else None)
+    if normalise_section(section) == "questions" and rec:
+        _refuse_overwriting_a_human_answer(report, item, op, rec.actor)
     updated_report, item_id = _merge_section(report, section, op, item)
     # section-at-a-time upsert is the only sanctioned writer of the report (core/protected.py)
     with internal_write():
@@ -514,6 +647,35 @@ async def cancel_work_report_question(
     )
 
 
+async def _resolve_needs_naming(
+    backend: KanbanBackend, card: Card, question_id: str, answer: str, actor: str
+) -> Card:
+    """An open need on a person that names the question just answered is that answer."""
+    report = (card.ext or {}).get(WORK_REPORT_EXT_KEY) or {}
+    needs = report.get("needs") if isinstance(report, dict) else None
+    pattern = re.compile(rf"(?<![\w-]){re.escape(question_id)}(?![\w-])")
+    for need in needs or []:
+        if not isinstance(need, dict) or str(need.get("status") or "open") != "open":
+            continue
+        who = str(need.get("needed_from") or "")
+        if who and not who.startswith("human:"):
+            continue
+        if not pattern.search(str(need.get("text") or "")):
+            continue
+        card = await record_work_report(
+            backend,
+            card.id,
+            "needs",
+            {
+                **need,
+                "status": "resolved",
+                "resolution": f"answered on {question_id} by {actor}: {answer}",
+            },
+            op="upsert",
+        )
+    return card
+
+
 async def answer_work_report_question(
     backend: KanbanBackend,
     card_id: str,
@@ -535,6 +697,7 @@ async def answer_work_report_question(
     await refuse_agent_closing(
         backend, await backend.get_card(card_id), actor, what="answer_work_report_question"
     )
+    answered_at = answered_at or datetime.now(UTC).isoformat(timespec="seconds")
     card = await record_work_report(
         backend,
         card_id,
@@ -544,7 +707,7 @@ async def answer_work_report_question(
             "status": "answered",
             "answer": answer,
             "answered_by": actor,
-            **({"answered_at": answered_at} if answered_at else {}),
+            "answered_at": answered_at,
         },
         op="upsert",
     )
@@ -561,7 +724,7 @@ async def answer_work_report_question(
             "roles": roles,
             "by": actor,
             "reason": f"{question_id}: {answer}",
-            "at": (answered_at or datetime.now(UTC).isoformat(timespec="seconds")),
+            "at": answered_at,
         }
         card = await backend.update_card(card_id, CardPatch(ext={HOLD_EXT_KEY: hold}))
 
@@ -575,6 +738,8 @@ async def answer_work_report_question(
     # decided. LETU-348 had bounced into that lane four times carrying an attention whose
     # own text ended "No response needed.")
     #
+    card = await _resolve_needs_naming(backend, card, question_id, answer, actor)
+
     # Only a flag WAITING ON A PERSON is retracted. One addressed to another agent means
     # something else went wrong — a stalled run, a dead environment — and answering a
     # question does not resolve it.

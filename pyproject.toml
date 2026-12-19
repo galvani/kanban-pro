@@ -7,17 +7,20 @@ requires-python = ">=3.12"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
 dependencies = [
+    "fastapi>=0.115",
     "pydantic>=2.7",
     "httpx>=0.27",
     "uvicorn>=0.30",
     "aiosqlite>=0.20",
     # Capped at <2 DELIBERATELY. SDK v2 rebuilt the protocol layer and removed
     # `mcp.server.fastmcp` outright (it is `MCPServer` now), which is the import the whole
-    # MCP server is built on. Without the cap, `uvx --from git+…` — the install
+    # MCP server and rpc.py are built on. Without the cap, `uvx --from git+…` — the install
     # path the README and llms.txt tell agents to use — resolves 2.x and dies on import,
     # because uvx resolves from this metadata and never sees uv.lock.
-    "mcp>=1.28.1,<2",
+    "mcp>=1.30.0,<2",
     "pyyaml>=6.0.3",
+    "pypdf>=6.21.4",
+    "python-multipart>=0.0.32",
 ]
 
 [dependency-groups]
@@ -26,12 +29,20 @@ dev = [
     "mypy>=1.11",
     "pytest>=8.0",
     "types-pyyaml>=6.0.12.20260518",
+    # decodes the animated WebP agent icons so test_agent_icons can assert the property that
+    # makes them usable — last frame identical to the first, i.e. the loop does not jump.
+    # Without a decoder that check can only be skipped, and a skipped check reads as coverage.
+    "pillow>=10.0",
 ]
 
 [project.scripts]
 kanban-pro-mcp = "kanban_pro.mcp:main"
 kanban-pro-mcp-lite = "kanban_pro.mcp:main_lite"
+kanban-pro-ui = "kanban_pro.api:main"
 kanban-pro-migrate = "kanban_pro.migrate:main"
+# Where the model budget went, by role — the cross-card view of what core/spend.py already
+# reads per card. Prices live in one module, so the report shares them rather than copying.
+kanban-pro-spend = "kanban_pro.core.spend:main"
 
 [build-system]
 requires = ["hatchling"]

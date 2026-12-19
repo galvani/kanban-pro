@@ -35,8 +35,8 @@ PASS verdict on top of checks nobody ran.
 - **`ext.work_report.checks`** — the worker's **SELF-REPORT**. Free text it wrote *about itself*.
   It gates nothing, it is often stale, and it is frequently green when the contract is not.
 
-**Never treat the self-report as evidence for the contract.** A report can carry six green
-`pass` rows from an old run while the contract says `browser-verify: blocked` — and every
+**Never treat the self-report as evidence for the contract.** On AIR-2915 the report carried six
+green `pass` rows from an old run while the contract said `browser-verify: blocked` — and every
 reader, human and agent, concluded the card was verified. A `pass` an agent wrote about its own run
 is a claim, not a proof. If the two disagree, the contract wins and **the disagreement is itself a
 finding**: say so in your comment.
@@ -71,8 +71,8 @@ A plan step with none of these stays `todo`.
    item holding a nested `steps[]`, split it — a step is a step). Set each status from evidence.
    `blocked` only when something outside the worker's control stopped it, and say what.
 4. **Findings** (`findings[]`): set `status: fixed` on findings whose fix is in the diff or which
-   the report says were applied. Leave the rest open, so the open ones are the ones that
-   still matter.
+   the report says were applied. Leave the rest open. The UI strikes fixed ones through, so the
+   open ones are the ones that still matter.
 5. **Checks** — the verification contract, and the only card state that GATES advancement:
    - If the card has no checks and its task.md/spec names how to verify, ask whoever specified the
      work to `declare_checks` (you must not declare the checks you are judged against — the board
