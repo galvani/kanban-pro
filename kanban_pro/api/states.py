@@ -101,9 +101,21 @@ def _open_question_to_jan(card: Card) -> str:
 
 
 _NEXT_STEP_RANK = {
-    s: i for i, s in enumerate(
-        ("needs_you", "working", "queued", "sent_back", "plumbing", "on_test",
-         "waiting_person", "waiting_card", "stuck", "not_started"))
+    s: i
+    for i, s in enumerate(
+        (
+            "needs_you",
+            "working",
+            "queued",
+            "sent_back",
+            "plumbing",
+            "on_test",
+            "waiting_person",
+            "waiting_card",
+            "stuck",
+            "not_started",
+        )
+    )
 }
 
 
@@ -216,22 +228,28 @@ class StateContext:
                     if (n := await self.neighbour(other)) is not None:
                         children.append(n)
         claim = self._live.get(card.id)
-        state = card_state(
-            card,
-            board,
-            claim={"owner": claim.owner} if claim is not None and not claim.expired else None,
-            live_session=live_session(card),
-            blockers=blockers,
-            children=children,
-            why=read_why(card),
-            dispatch_lanes=self._dispatch,
+        state: dict[str, Any] = dict(
+            card_state(
+                card,
+                board,
+                claim={"owner": claim.owner} if claim is not None and not claim.expired else None,
+                live_session=live_session(card),
+                blockers=blockers,
+                children=children,
+                why=read_why(card),
+                dispatch_lanes=self._dispatch,
+            )
         )
         if twins and (lead := await self._next_step(twins)) is not None:
-            other, said = lead
+            lead_card, said = lead
             # No `action`: the page resolves it against THIS card's questions and drafts, and an
             # answer given here would land on the wrong card.
-            state = {**said, "sentence": f"On {other.title or other.id}: {said['sentence']}",
-                     "note": state["note"], "action": None}
+            state = {
+                **said,
+                "sentence": f"On {lead_card.title or lead_card.id}: {said['sentence']}",
+                "note": state["note"],
+                "action": None,
+            }
         card.ext[STATE_EXT_KEY] = state
         return dict(state)
 

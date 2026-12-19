@@ -366,13 +366,17 @@ def _waiting_instead(card: Card, stuck: CardState) -> CardState:
     first = waiting[0]
     conds = [c for c in first.get("for") or [] if isinstance(c, Mapping)]
     pairs = [_awaited(c) for c in conds]
-    said = str(first.get("note") or "").strip() or " and ".join(p[0] for p in pairs) or (
-        "an open wait carries this card")
+    said = (
+        str(first.get("note") or "").strip()
+        or " and ".join(p[0] for p in pairs)
+        or ("an open wait carries this card")
+    )
     who = next((p[1] for p in pairs if p[1] != "nobody"), "nobody")
     until = str(first.get("deadline") or "")[:10]
     sentence = said if said.lower().startswith("waiting") else f"Waiting on {said}"
-    return _out("waiting_person", sentence + (f" (until {until})." if until else "."), who,
-                stuck["note"])
+    return _out(
+        "waiting_person", sentence + (f" (until {until})." if until else "."), who, stuck["note"]
+    )
 
 
 MR_KEY = "kanban_pro.mr"
@@ -782,8 +786,8 @@ def _card_state(
         ]
         if answered:
             qid = str(answered[-1].get("id") or "the question")
-            at = _parse(answered[-1].get("answered_at"))
-            if at is not None and timedelta(0) <= now - at < ANSWER_GRACE:
+            answered_at = _parse(answered[-1].get("answered_at"))
+            if answered_at is not None and timedelta(0) <= now - answered_at < ANSWER_GRACE:
                 return _out(
                     "queued",
                     f"Your answer to {qid} is in; verde acts on it on its next pass.",

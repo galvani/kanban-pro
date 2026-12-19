@@ -64,7 +64,8 @@ def test_tools_registered_match_methods_doc() -> None:
         "list_relations", "add_relation", "delete_relation",
         "list_changes", "list_transitions", "list_flows",
         "set_flow", "set_transitions", "set_route", "clear_flow", "init_board",
-        "set_check_gate", "set_board_instructions", "list_work", "claim_card", "heartbeat_claim", "release_claim",
+        "set_check_gate", "set_board_instructions", "list_work", "claim_card",
+        "heartbeat_claim", "release_claim",
         "raise_attention", "clear_attention", "wait_changes", "capabilities",
         "add_wait", "cancel_wait", "mark_wait_met", "resolve_wait", "list_open_waits",
     }  # fmt: skip
@@ -114,11 +115,18 @@ async def _poller_lifespan() -> None:
             return []
 
     PollsChanges.register(Remote)
-    route = Route(backend=Remote(), boards=frozenset({"REM"}), owns_card_id=lambda c: False,
-                  poll_minutes=1)
-    stack = BackendStack(profile="memory", adapter=MemoryBackend(), inner=MemoryBackend(),
-                         changelog=ChangeLog(None), claims=ClaimStore(None),
-                         dedupe=DedupeStore(None), routes=[route])
+    route = Route(
+        backend=Remote(), boards=frozenset({"REM"}), owns_card_id=lambda c: False, poll_minutes=1
+    )
+    stack = BackendStack(
+        profile="memory",
+        adapter=MemoryBackend(),
+        inner=MemoryBackend(),
+        changelog=ChangeLog(None),
+        claims=ClaimStore(None),
+        dedupe=DedupeStore(None),
+        routes=[route],
+    )
     seen: list[str] = []
 
     async def inner_app(scope, receive, send):
@@ -268,8 +276,11 @@ async def _writes_return_a_receipt_and_reads_project() -> None:
     assert flagged["ext"]["kanban_pro.attention"]["reason"] == "look"
     assert len(json.dumps(flagged)) < 2_000
     slim = await kmcp.get_card(card.id, fields=["title", "ext.work_report.handoff"])
-    assert slim == {"id": card.id, "title": card.title,
-                    "ext": {"work_report": {"handoff": written["value"]}}}
+    assert slim == {
+        "id": card.id,
+        "title": card.title,
+        "ext": {"work_report": {"handoff": written["value"]}},
+    }
     assert isinstance(await kmcp.get_card(card.id), Card)
     with pytest.raises(ToolError, match=r"^invalid: "):
         await kmcp.get_card(card.id, fields=["titel"])
@@ -744,10 +755,16 @@ async def _last_comment_rides_the_listing() -> None:
     """One `list_cards` answers "has anyone spoken since I last did?" for every card — the
     question jay's board review used to ask with one `list_comments` round trip per card."""
     board, judged = await _make_board_with_card()
-    fresh = await kmcp.create_card(Card(
-        title="fresh", placements=[Placement(board_id=board.id, column_id=board.columns[0].id)]))
-    silent = await kmcp.create_card(Card(
-        title="silent", placements=[Placement(board_id=board.id, column_id=board.columns[0].id)]))
+    fresh = await kmcp.create_card(
+        Card(
+            title="fresh", placements=[Placement(board_id=board.id, column_id=board.columns[0].id)]
+        )
+    )
+    silent = await kmcp.create_card(
+        Card(
+            title="silent", placements=[Placement(board_id=board.id, column_id=board.columns[0].id)]
+        )
+    )
     await kmcp.add_comment(judged.id, "arrival\nbody", "estes")
     await kmcp.add_comment(judged.id, "reaction: none\nnothing to send", "agent:jay")
     await kmcp.add_comment(fresh.id, "reaction: reply\n---\ndraft", "agent:jay")

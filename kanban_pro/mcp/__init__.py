@@ -603,7 +603,7 @@ async def get_board(board_id: str) -> Board:
     return await _call((await _get_backend()).get_board(board_id))
 
 
-async def _refuse_existing_board(backend, board_id: str | None) -> None:
+async def _refuse_existing_board(backend: core.CoreBackend, board_id: str | None) -> None:
     """The store saves a board whole, so writing an existing id replaces its columns and flow
     and orphans the cards standing in them."""
     if not board_id:

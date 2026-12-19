@@ -26,3 +26,6 @@ venv/
 
 # Serena MCP's per-project state (machine-local; it ships its own .gitignore too)
 .serena/
+
+# Nested git worktrees checked out under the repo — separate branches, not this tree's files
+_wt/

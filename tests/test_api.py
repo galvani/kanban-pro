@@ -1205,23 +1205,43 @@ async def _tracker_cards_tree() -> None:
     )
     col = board.columns[0].id
     assert col == "vlm:ready", "native boards prefix their column ids, as the adapter does"
-    ticket = await backend.create_card(Card(
-        title="VLM-7: t", ext={"jira": {"key": "VLM-7"}, "work_report": {"questions": [
-            {"id": "q1", "text": "Close it?", "for_actor": "human:jan", **ASK}]}},
-        placements=[Placement(board_id=board.id, column_id=col)]))
-    build = await backend.create_card(Card(
-        title="[BUILD] VLM-7", placements=[Placement(board_id=board.id, column_id=col)]))
-    other = await backend.create_card(Card(
-        title="VLM-8: t", ext={"jira": {"key": "VLM-8"}},
-        placements=[Placement(board_id=board.id, column_id=col)]))
+    ticket = await backend.create_card(
+        Card(
+            title="VLM-7: t",
+            ext={
+                "jira": {"key": "VLM-7"},
+                "work_report": {
+                    "questions": [
+                        {"id": "q1", "text": "Close it?", "for_actor": "human:jan", **ASK}
+                    ]
+                },
+            },
+            placements=[Placement(board_id=board.id, column_id=col)],
+        )
+    )
+    build = await backend.create_card(
+        Card(title="[BUILD] VLM-7", placements=[Placement(board_id=board.id, column_id=col)])
+    )
+    other = await backend.create_card(
+        Card(
+            title="VLM-8: t",
+            ext={"jira": {"key": "VLM-8"}},
+            placements=[Placement(board_id=board.id, column_id=col)],
+        )
+    )
     await backend.add_relation(Relation(kind=RK.PARENT, from_card=ticket.id, to_card=build.id))
 
-    jira = Card(id="VLM-7", title="t", ext={"jira": {"status_name": "In Progress"}},
-                placements=[Placement(board_id="VLM", column_id="3")])
+    jira = Card(
+        id="VLM-7",
+        title="t",
+        ext={"jira": {"status_name": "In Progress"}},
+        placements=[Placement(board_id="VLM", column_id="3")],
+    )
     assert tracker_key(jira) == "VLM-7"
     assert tracker_key(ticket) == "", "a native card is not a tracker card"
 
     from kanban_pro.api import create_app  # noqa: F401 — the endpoint under test
+
     real_get = backend.get_card
 
     async def get_card(cid: str) -> Card:
@@ -1233,7 +1253,8 @@ async def _tracker_cards_tree() -> None:
     ids = {n["card"]["id"] for n in tree["nodes"]}
     assert {ticket.id, build.id} <= ids and other.id not in ids
     assert {("VLM-7", ticket.id), (ticket.id, build.id)} <= {
-        (e["parent"], e["child"]) for e in tree["edges"]}
+        (e["parent"], e["child"]) for e in tree["edges"]
+    }
     lead = next(n["card"]["ext"]["_state"] for n in tree["nodes"] if n["card"]["id"] == "VLM-7")
     assert lead["state"] == "needs_you" and lead["sentence"].startswith("On VLM-7: t: ")
     assert lead["action"] is None, "a button from another card would answer on this one"

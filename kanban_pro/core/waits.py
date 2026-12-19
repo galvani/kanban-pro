@@ -14,7 +14,7 @@ import string
 from collections.abc import Mapping
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 from kanban_pro.core.changelog import ChangeEvent
 from kanban_pro.core.protected import WAITS_EXT_KEY, internal_write
@@ -350,7 +350,7 @@ async def _dedupe_hit(backend: KanbanBackend, key: str | None) -> dict[str, Any]
     if rec and key and (hit := await rec.dedupe.get("wait", key)):
         import json
 
-        return json.loads(hit)
+        return cast("dict[str, Any]", json.loads(hit))
     return None
 
 
